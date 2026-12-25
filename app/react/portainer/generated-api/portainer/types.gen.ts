@@ -2093,6 +2093,10 @@ export type PortainerApiKey = {
    * Digest represents SHA256 hash of the raw API key
    */
   digest?: string;
+  /**
+   * ExpiresAt is the Unix timestamp (UTC) from which the API key is refused. 0 means that it does not expire.
+   */
+  expiresAt?: number;
   id?: number;
   /**
    * Unix timestamp (UTC) when the API key was last used
@@ -2102,6 +2106,10 @@ export type PortainerApiKey = {
    * API key identifier (7 char prefix)
    */
   prefix?: string;
+  /**
+   * ReadOnly restricts the API key to requests that read: no method but GET and HEAD, and none of the GET routes that write, hand out a credential or open a session.
+   */
+  readOnly?: boolean;
   userId?: number;
 };
 
@@ -5771,7 +5779,15 @@ export type UsersThemePayload = {
 
 export type UsersUserAccessTokenCreatePayload = {
   description: string;
+  /**
+   * Unix timestamp (UTC) from which the key is refused; leave out or 0 for a key that does not expire
+   */
+  expiresAt?: number;
   password: string;
+  /**
+   * Restrict the key to requests that read
+   */
+  readOnly?: boolean;
 };
 
 export type UsersUserCreatePayload = {

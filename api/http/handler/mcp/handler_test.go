@@ -52,6 +52,9 @@ type testServer struct {
 	adminKey    string
 	standardKey string
 	adminJWT    string
+	// readOnlyKey and expiredKey are API keys of the administrator.
+	readOnlyKey string
+	expiredKey  string
 }
 
 type serverOptions struct {
@@ -105,6 +108,12 @@ func newTestServer(t *testing.T, enabled bool, opts serverOptions) *testServer {
 	standardKey, _, err := apiKeyService.GenerateApiKey(*standard, "standard key")
 	require.NoError(t, err)
 
+	readOnlyKey, _, err := apiKeyService.GenerateApiKey(*admin, "read-only key", apikey.Options{ReadOnly: true})
+	require.NoError(t, err)
+
+	expiredKey, _, err := apiKeyService.GenerateApiKey(*admin, "expired key", apikey.Options{ExpiresAt: time.Now().Unix() - 1})
+	require.NoError(t, err)
+
 	adminJWT, _, err := jwtService.GenerateToken(&portainer.TokenData{ID: admin.ID, Username: admin.Username, Role: admin.Role})
 	require.NoError(t, err)
 
@@ -152,6 +161,8 @@ func newTestServer(t *testing.T, enabled bool, opts serverOptions) *testServer {
 		adminKey:    adminKey,
 		standardKey: standardKey,
 		adminJWT:    adminJWT,
+		readOnlyKey: readOnlyKey,
+		expiredKey:  expiredKey,
 	}
 }
 

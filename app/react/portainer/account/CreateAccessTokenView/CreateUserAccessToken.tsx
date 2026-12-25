@@ -18,6 +18,9 @@ import { DisplayUserAccessToken } from './DisplayUserAccessToken';
 const initialValues: ApiKeyFormValues = {
   password: '',
   description: '',
+  expiry: 'never',
+  expiryDate: '',
+  readOnly: false,
 };
 
 export function CreateUserAccessToken() {

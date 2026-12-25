@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/apikey"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -17,6 +19,10 @@ import (
 type userAccessTokenCreatePayload struct {
 	Password    string `validate:"required" example:"password" json:"password"`
 	Description string `validate:"required" example:"github-api-key" json:"description"`
+	// Unix timestamp (UTC) from which the key is refused; leave out or 0 for a key that does not expire
+	ExpiresAt int64 `json:"expiresAt" example:"0"`
+	// Restrict the key to requests that read
+	ReadOnly bool `json:"readOnly" example:"false"`
 }
 
 func (payload *userAccessTokenCreatePayload) Validate(r *http.Request) error {
@@ -28,6 +34,9 @@ func (payload *userAccessTokenCreatePayload) Validate(r *http.Request) error {
 	}
 	if validate.MinStringLength(payload.Description, 128) {
 		return errors.New("invalid description: cannot be longer than 128 characters")
+	}
+	if payload.ExpiresAt != 0 && payload.ExpiresAt <= time.Now().Unix() {
+		return errors.New("invalid expiry: must be in the future")
 	}
 	return nil
 }
@@ -109,7 +118,7 @@ func (handler *Handler) userCreateAccessToken(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	rawAPIKey, apiKey, err := handler.apiKeyService.GenerateApiKey(*user, payload.Description)
+	rawAPIKey, apiKey, err := handler.apiKeyService.GenerateApiKey(*user, payload.Description, apikey.Options{ExpiresAt: payload.ExpiresAt, ReadOnly: payload.ReadOnly})
 	if err != nil {
 		return httperror.InternalServerError("Internal Server Error", err)
 	}

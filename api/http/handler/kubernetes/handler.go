@@ -44,7 +44,8 @@ func NewHandler(bouncer security.BouncerService, authorizationService *authoriza
 
 	kubeRouter := h.PathPrefix("/kubernetes").Subrouter()
 	kubeRouter.Use(bouncer.AuthenticatedAccess)
-	kubeRouter.PathPrefix("/config").Handler(
+	// An exact path: as a prefix it also served "/configx" and "/config/x".
+	kubeRouter.Path("/config").Handler(
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.getKubernetesConfig))).Methods(http.MethodGet)
 
 	// endpoints

@@ -443,6 +443,16 @@ angular
         },
       };
 
+      var settingsMcp = {
+        name: 'portainer.settings.mcp',
+        url: '/mcp',
+        views: {
+          'content@': {
+            component: 'settingsMcpView',
+          },
+        },
+      };
+
       var tags = {
         name: 'portainer.tags',
         url: '/tags',
@@ -510,6 +520,7 @@ angular
       $stateRegistryProvider.register(settings);
       $stateRegistryProvider.register(settingsAuthentication);
       $stateRegistryProvider.register(settingsEdgeCompute);
+      $stateRegistryProvider.register(settingsMcp);
       $stateRegistryProvider.register(tags);
       $stateRegistryProvider.register(users);
       $stateRegistryProvider.register(user);

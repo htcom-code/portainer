@@ -4,7 +4,7 @@ import axios, { parseAxiosError } from '@/portainer/services/axios/axios';
 import { withError } from '@/react-tools/react-query';
 import { notifySuccess } from '@/portainer/services/notifications';
 
-import { ApiKeyFormValues } from './types';
+import { ApiKeyFormValues, toApiKeyPayload } from './types';
 
 export interface ApiKeyResponse {
   rawAPIKey: string;
@@ -30,7 +30,7 @@ async function createUserAccessToken({
   try {
     const response = await axios.post<ApiKeyResponse>(
       `/users/${userid}/tokens`,
-      values
+      toApiKeyPayload(values)
     );
     return response.data.rawAPIKey;
   } catch (e) {

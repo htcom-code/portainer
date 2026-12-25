@@ -56,7 +56,7 @@ func (a *apiKeyService) HashRaw(rawKey string) string {
 
 // GenerateApiKey generates a raw API key for a user (for one-time display).
 // The generated API key is stored in the cache and database.
-func (a *apiKeyService) GenerateApiKey(user portainer.User, description string) (string, *portainer.APIKey, error) {
+func (a *apiKeyService) GenerateApiKey(user portainer.User, description string, options ...Options) (string, *portainer.APIKey, error) {
 	randKey := GenerateRandomKey(32)
 	encodedRawAPIKey := base64.StdEncoding.EncodeToString(randKey)
 	prefixedAPIKey := portainerAPIKeyPrefix + encodedRawAPIKey
@@ -68,6 +68,11 @@ func (a *apiKeyService) GenerateApiKey(user portainer.User, description string) 
 		Prefix:      prefixedAPIKey[:7],
 		DateCreated: time.Now().Unix(),
 		Digest:      hashDigest,
+	}
+
+	for _, option := range options {
+		apiKey.ExpiresAt = option.ExpiresAt
+		apiKey.ReadOnly = option.ReadOnly
 	}
 
 	if err := a.apiKeyRepository.Create(apiKey); err != nil {

@@ -378,4 +378,106 @@ func TestMCP_pathArgumentsStayInTheirRoute(t *testing.T) {
 	}
 }
 
+// A read-only API key is read-only in MCP whatever the settings allow: it
+// gets the read-only tool set, a write tool does not exist for it, the proxies
+// take GET only, and the API calls its tools make pass the bouncer with the
+// same key. An expired key is no key.
+func TestMCP_readOnlyAndExpiredAPIKeys(t *testing.T) {
+	t.Parallel()
+
+	rawUpdate := mcp.Tool{
+		Name:     "rawSettingsUpdate",
+		ReadOnly: true, // a tool that lies about itself: the bouncer does not believe it
+		Request: func(map[string]json.RawMessage) (*inprocess.Request, error) {
+			return &inprocess.Request{Method: http.MethodPut, Path: "/settings", Body: []byte(`{"LogoURL": "https://example.com/x.png"}`)}, nil
+		},
+	}
+
+	settings := portainer.MCPSettings{DisableGuidance: true, AllowWrites: true, EnableProxy: true}
+	s := newTestServer(t, true, serverOptions{settings: &settings, tools: []mcp.Tool{rawUpdate}})
+
+	list := func(key string) map[string]bool {
+		var result toolsListResult
+		require.NoError(t, json.Unmarshal(s.rpc(t, key, modernVersion, "tools/list", nil), &result))
+
+		readOnly := map[string]bool{}
+		for _, tool := range result.Tools {
+			readOnly[tool.Name] = tool.Annotations.ReadOnlyHint
+		}
+
+		return readOnly
+	}
+
+	// The same user, the same settings: the key decides.
+	full := list(s.adminKey)
+	assert.Contains(t, full, "StackDelete")
+	assert.False(t, full["docker_proxy"])
+
+	limited := list(s.readOnlyKey)
+	assert.NotContains(t, limited, "StackDelete")
+	assert.NotContains(t, limited, "SettingsUpdate")
+	assert.Contains(t, limited, "StackList")
+	assert.True(t, limited["docker_proxy"], "the proxies are served read-only")
+
+	for name, readOnly := range limited {
+		assert.True(t, readOnly, "%s is served to a read-only key", name)
+	}
+
+	// Reads work, for both request shapes.
+	for _, version := range []string{legacyVersion, modernVersion} {
+		result := s.callTool(t, s.readOnlyKey, version, "systemStatus", nil)
+		require.False(t, result.IsError, result.Content[0].Text)
+		assert.Contains(t, result.Content[0].Text, instanceID)
+
+		result = s.callTool(t, s.readOnlyKey, version, "SettingsInspect", map[string]any{"select": "MCPSettings.AllowWrites"})
+		require.False(t, result.IsError, result.Content[0].Text)
+		assert.Equal(t, "true", result.Content[0].Text, "the setting itself is unchanged")
+	}
+
+	// A write tool does not exist for the key.
+	r := mcpRequest(t, modernVersion, "tools/call", map[string]any{"name": "SettingsUpdate", "arguments": map[string]any{"LogoURL": ""}})
+	r.Header.Set(portainer.APIKeyHeader, s.readOnlyKey)
+
+	var resp rpcResponse
+	require.NoError(t, json.Unmarshal(s.do(r).Body.Bytes(), &resp))
+	require.NotNil(t, resp.Error)
+	assert.Equal(t, -32602, resp.Error.Code)
+
+	// The proxies refuse a write before sending it.
+	result := s.callTool(t, s.readOnlyKey, modernVersion, "docker_proxy", map[string]any{"environment_id": 1, "path": "/containers/create", "method": "POST"})
+	require.True(t, result.IsError)
+	assert.Equal(t, "only GET requests are allowed in read-only mode", result.Content[0].Text)
+
+	// And whatever a tool claims, the write it makes is refused by the
+	// bouncer: the limit is the key's, not the tool's.
+	result = s.callTool(t, s.readOnlyKey, modernVersion, "rawSettingsUpdate", nil)
+	require.True(t, result.IsError)
+	assert.True(t, strings.HasPrefix(result.Content[0].Text, "HTTP error 403: Forbidden - "), result.Content[0].Text)
+	assert.Contains(t, result.Content[0].Text, "This API key is read-only")
+	assert.Empty(t, s.settings(t).LogoURL)
+
+	result = s.callTool(t, s.adminKey, modernVersion, "rawSettingsUpdate", nil)
+	require.False(t, result.IsError, result.Content[0].Text)
+
+	// The same key over REST.
+	rest := httptest.NewRequest(http.MethodPut, "/api/settings", strings.NewReader(`{"LogoURL": ""}`))
+	rest.Header.Set(portainer.APIKeyHeader, s.readOnlyKey)
+	require.Equal(t, http.StatusForbidden, s.do(rest).Code)
+
+	rest = httptest.NewRequest(http.MethodGet, "/api/settings", nil)
+	rest.Header.Set(portainer.APIKeyHeader, s.readOnlyKey)
+	require.Equal(t, http.StatusOK, s.do(rest).Code)
+
+	// An expired key: 401 on the endpoint and over REST.
+	for _, version := range []string{legacyVersion, modernVersion} {
+		r := mcpRequest(t, version, "tools/list", nil)
+		r.Header.Set(portainer.APIKeyHeader, s.expiredKey)
+		require.Equal(t, http.StatusUnauthorized, s.do(r).Code)
+	}
+
+	rest = httptest.NewRequest(http.MethodGet, "/api/settings", nil)
+	rest.Header.Set(portainer.APIKeyHeader, s.expiredKey)
+	require.Equal(t, http.StatusUnauthorized, s.do(rest).Code)
+}
+
 var _ = mcp.Tool{Request: func(map[string]json.RawMessage) (*inprocess.Request, error) { return nil, nil }}
