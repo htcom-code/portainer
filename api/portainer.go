@@ -1205,6 +1205,10 @@ type (
 		DateCreated int64    `json:"dateCreated"`      // Unix timestamp (UTC) when the API key was created
 		LastUsed    int64    `json:"lastUsed"`         // Unix timestamp (UTC) when the API key was last used
 		Digest      string   `json:"digest,omitempty"` // Digest represents SHA256 hash of the raw API key
+		// ExpiresAt is the Unix timestamp (UTC) from which the API key is refused. 0 means that it does not expire.
+		ExpiresAt int64 `json:"expiresAt" example:"0"`
+		// ReadOnly restricts the API key to requests that read: no method but GET and HEAD, and none of the GET routes that write, hand out a credential or open a session.
+		ReadOnly bool `json:"readOnly" example:"false"`
 	}
 
 	// Schedule represents a scheduled job.
@@ -1714,6 +1718,8 @@ type (
 		// EndpointID is the single environment a kubeconfig-scoped token may reach.
 		// UnscopedToken means unrestricted.
 		EndpointID EndpointID
+		// ReadOnly is set for a read-only API key: the identity may only read.
+		ReadOnly bool
 	}
 
 	// TunnelDetails represents information associated to a tunnel

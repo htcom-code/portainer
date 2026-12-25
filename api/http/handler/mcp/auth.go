@@ -66,12 +66,23 @@ func withCaller(next http.Handler) http.Handler {
 			user = "user:" + strconv.Itoa(int(tokenData.ID))
 		}
 
-		ctx := context.WithValue(r.Context(), callContextKey{}, callInfo{
+		// A read-only API key is served as if writes were not allowed,
+		// whatever the setting: it gets the read-only tool set, and the
+		// proxies accept GET only. The bouncer holds every API call the tools
+		// make to the same rule.
+		settings := settingsFromContext(r.Context())
+		if scoped, err := security.RetrieveScopedTokenData(r); err == nil && scoped != nil && scoped.ReadOnly {
+			settings.AllowWrites = false
+		}
+
+		ctx := context.WithValue(r.Context(), settingsContextKey{}, settings)
+
+		ctx = context.WithValue(ctx, callContextKey{}, callInfo{
 			credential: credential,
 			user:       user,
 			remoteAddr: r.RemoteAddr,
 			host:       r.Host,
-			settings:   settingsFromContext(r.Context()),
+			settings:   settings,
 		})
 
 		next.ServeHTTP(w, r.WithContext(ctx))

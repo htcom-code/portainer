@@ -416,6 +416,16 @@ func (bouncer *RequestBouncer) mwAuthenticateFirst(tokenLookups []tokenLookup, n
 			return
 		}
 
+		// The one place where a read-only API key is held to reading, for the
+		// whole API: every authenticated route passes here.
+		if token.ReadOnly {
+			if err := CheckReadOnlyRequest(r); err != nil {
+				httperror.WriteError(w, http.StatusForbidden, "This API key is read-only", err)
+
+				return
+			}
+		}
+
 		if !slices.Contains(allowedScopes, token.Scope) {
 			httperror.WriteError(w, http.StatusForbidden, "Access denied", ErrTokenScopeNotAllowed)
 
@@ -525,13 +535,19 @@ func (bouncer *RequestBouncer) apiKeyLookup(r *http.Request) (*portainer.ScopedT
 		return nil, ErrInvalidKey
 	}
 
+	// An expired key is no key, on every route.
+	if apikey.IsExpired(&apiKey, time.Now()) {
+		return nil, ErrInvalidKey
+	}
+
 	tokenData := &portainer.ScopedTokenData{
 		TokenData: &portainer.TokenData{
 			ID:       user.ID,
 			Username: user.Username,
 			Role:     user.Role,
 		},
-		Scope: portainer.DefaultTokenScope,
+		Scope:    portainer.DefaultTokenScope,
+		ReadOnly: apiKey.ReadOnly,
 	}
 	if _, _, err := bouncer.jwtService.GenerateToken(tokenData.TokenData); err != nil {
 		log.Debug().Err(err).Msg("Failed to generate token")
