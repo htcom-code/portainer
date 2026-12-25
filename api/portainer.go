@@ -116,6 +116,7 @@ type (
 		KubectlShellImage         *string
 		KubectlShellImageSet      bool
 		PullLimitCheckDisabled    *bool
+		HTTP2Disabled             *bool
 		TrustedOrigins            *string
 		NoSetupToken              *bool
 		SetupToken                *string
@@ -2220,6 +2221,8 @@ const (
 	KubectlShellImageEnvVar = "KUBECTL_SHELL_IMAGE"
 	// PullLimitCheckDisabledEnvVar is the environment variable used to disable the pull limit check
 	PullLimitCheckDisabledEnvVar = "PULL_LIMIT_CHECK_DISABLED"
+	// HTTP2DisabledEnvVar is the environment variable used to disable HTTP/2 on the HTTPS listener
+	HTTP2DisabledEnvVar = "HTTP2_DISABLED"
 	// FeatureFlagEnvVar is the environment variable used to set the list of enabled feature flags
 	FeatureFlagEnvVar = "FEATURE_FLAG"
 	// LicenseServerBaseURL represents the base URL of the API used to validate

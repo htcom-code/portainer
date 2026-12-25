@@ -676,6 +676,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		PendingActionsService:       pendingActionsService,
 		PlatformService:             platformService,
 		PullLimitCheckDisabled:      *flags.PullLimitCheckDisabled,
+		HTTP2Disabled:               *flags.HTTP2Disabled,
 		TrustedOrigins:              trustedOrigins,
 		SetupToken:                  setupToken,
 	}
