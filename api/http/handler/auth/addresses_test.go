@@ -325,6 +325,35 @@ func TestAddresses_SessionFromBeforeThePublicURL(t *testing.T) {
 	assert.Empty(t, b.cookiesSentTo("https://gateway.example.com/other/"), "the logout removed the old cookie too")
 }
 
+// Clearing the public URL, or moving it, leaves the cookie of the old path in browsers that were signed in.
+// After a logout that cookie is dead but still sent, and first: it must not hide the next session.
+func TestAddresses_PublicURLRemovedOrMovedWhileSignedIn(t *testing.T) {
+	t.Parallel()
+
+	for _, newPublicURL := range []string{"", "https://gateway.example.com"} {
+		s, dataStore := newSite(t, gatewayAddress)
+		b := newBrowser(t, s)
+
+		require.Equal(t, http.StatusOK, b.login(gatewayAddress))
+		require.True(t, b.signedIn(gatewayAddress))
+
+		changeSettings(t, dataStore, func(settings *portainer.Settings) { settings.PublicURL = newPublicURL })
+		assert.True(t, b.signedIn(gatewayAddress), "the session survives the change (%q)", newPublicURL)
+
+		// The logout cannot remove the cookie of the old path: it no longer knows that path
+		require.Equal(t, http.StatusNoContent, b.logout(gatewayAddress))
+		assert.False(t, b.signedIn(gatewayAddress))
+		assert.Equal(t, []string{portainer.AuthCookieKey}, b.cookiesSentTo(gatewayAddress+"/api/users/me"), "the dead cookie is still in the browser")
+
+		require.Equal(t, http.StatusOK, b.login(gatewayAddress))
+		assert.Len(t, b.cookiesSentTo(gatewayAddress+"/api/users/me"), 2)
+		assert.True(t, b.signedIn(gatewayAddress), "the new session is found behind the dead cookie (%q)", newPublicURL)
+
+		require.Equal(t, http.StatusNoContent, b.logout(gatewayAddress))
+		assert.False(t, b.signedIn(gatewayAddress))
+	}
+}
+
 // A gateway that sends another Host is not recognised unless it is a trusted proxy saying which host it
 // was asked for. Unrecognised, sessions still work: the cookie is the one of a direct access.
 func TestAddresses_GatewayThatRewritesHost(t *testing.T) {
