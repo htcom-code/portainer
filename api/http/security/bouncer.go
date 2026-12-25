@@ -569,9 +569,11 @@ func (scope AuthCookieScope) path() string {
 }
 
 // AddAuthCookie adds the jwt token to the response cookie.
+//
+// It does not touch a session cookie of another path: the host-wide cookie may be the session of the
+// same browser at Portainer's own address, on the same host name as the gateway (cookies ignore ports).
+// When both are sent to the public path, the one with the longer path comes first and is the one used.
 func AddAuthCookie(w http.ResponseWriter, token string, expirationTime time.Time, scope AuthCookieScope) {
-	expireHostWideAuthCookie(w, scope)
-
 	http.SetCookie(w, &http.Cookie{
 		Name:     portainer.AuthCookieKey,
 		Value:    token,
@@ -584,19 +586,16 @@ func AddAuthCookie(w http.ResponseWriter, token string, expirationTime time.Time
 }
 
 // RemoveAuthCookie removes the jwt token from the response cookie.
+//
+// Under a public path it also removes the host-wide session cookie: the browser sends that one to the
+// public path too (a session opened before the public URL was set, or at Portainer's own address on the
+// same host name), and it would otherwise keep the user signed in after the logout.
 func RemoveAuthCookie(w http.ResponseWriter, scope AuthCookieScope) {
-	expireHostWideAuthCookie(w, scope)
-	expireAuthCookie(w, scope.path(), scope.Secure)
-}
-
-// expireHostWideAuthCookie removes the session cookie that was set with Path=/ before Portainer was
-// given a public URL with a path. A browser keeps cookies of the same name and different paths side by
-// side: without this, a session opened before the upgrade would stay next to the new one, keep being
-// sent to the other applications of the host, and survive a logout.
-func expireHostWideAuthCookie(w http.ResponseWriter, scope AuthCookieScope) {
 	if scope.path() != "/" {
 		expireAuthCookie(w, "/", scope.Secure)
 	}
+
+	expireAuthCookie(w, scope.path(), scope.Secure)
 }
 
 func expireAuthCookie(w http.ResponseWriter, path string, secure bool) {

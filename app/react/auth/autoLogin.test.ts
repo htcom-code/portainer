@@ -98,6 +98,30 @@ describe('autoLoginProvider', () => {
     ).toBeUndefined();
   });
 
+  it('does not leave an address the provider does not come back to', () => {
+    const viaGateway = {
+      ...gateway,
+      RedirectURI: 'https://gateway.example.com/portainer/',
+    };
+
+    // Portainer's own address, next to the gateway: the login could not complete here
+    expect(
+      autoLoginProvider({
+        oauthActive: true,
+        providers: [viaGateway],
+        here: 'https://10.0.0.5:9443/',
+      })
+    ).toBeUndefined();
+
+    expect(
+      autoLoginProvider({
+        oauthActive: true,
+        providers: [viaGateway],
+        here: 'https://gateway.example.com/portainer/',
+      })
+    ).toBe(viaGateway);
+  });
+
   it('signs in automatically again once a session was opened', () => {
     markLoggedOut();
     markAutoLoginAttempted();

@@ -18821,6 +18821,13 @@ components:
         Name:
           example: Google
           type: string
+        RedirectURI:
+          description: >-
+            The address the provider sends the browser back to. A login only
+            completes at that address: the
+
+            login screen compares it with its own
+          type: string
       type: object
     settings.publicSettingsResponse:
       properties:

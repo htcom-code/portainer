@@ -1,5 +1,7 @@
 import { PublicOAuthProvider } from '@/react/portainer/settings/types';
 
+import { completesHere } from './loginAddress';
+
 /**
  * Automatic sign-in: when a provider is marked for it, the login screen goes to that provider without
  * waiting for a click, so that a user who already has a session at the provider (from the gateway in
@@ -11,7 +13,10 @@ import { PublicOAuthProvider } from '@/react/portainer/settings/types';
  *  - the user logged out in this tab: sending them straight back in would undo the logout;
  *  - an automatic attempt was already made in this tab and did not end in a session: the provider
  *    returned an error, the account was refused, the user came back... Trying again would loop;
- *  - there is a message to show (a refused login, an expired session).
+ *  - there is a message to show (a refused login, an expired session);
+ *  - the provider does not send the browser back to this address (Portainer reached at its own address
+ *    while the provider returns to the gateway): the login could not complete here, and this address is
+ *    the one an administrator uses when the gateway or the provider is broken.
  *
  * The two markers live in sessionStorage: they belong to the tab, survive the trip to the provider and
  * back, and are gone with the tab, so that the next visit signs in automatically again.
@@ -31,6 +36,8 @@ interface Context {
   /** window.location.search and window.location.hash */
   search?: string;
   hash?: string;
+  /** The address of the application in this browser; defaults to the current one */
+  here?: string;
 }
 
 /** The provider to go to right away, or undefined to show the login screen */
@@ -40,6 +47,7 @@ export function autoLoginProvider({
   reason,
   search = '',
   hash = '',
+  here,
 }: Context) {
   if (!oauthActive || reason) {
     return undefined;
@@ -49,7 +57,10 @@ export function autoLoginProvider({
     return undefined;
   }
 
-  return providers.find((provider) => provider.AutoLogin && provider.LoginURL);
+  return providers.find(
+    (provider) =>
+      provider.AutoLogin && provider.LoginURL && completesHere(provider, here)
+  );
 }
 
 /** auto_login=false (or 0, no, off) in the query string, or after the route: #!/auth?auto_login=false */

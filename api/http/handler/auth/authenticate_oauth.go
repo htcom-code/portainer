@@ -27,7 +27,7 @@ import (
 // There is one cookie per login, named after its state, so that several tabs do not overwrite each other.
 // It is only needed by the two endpoints under api/auth/oauth, and is scoped to them as far as possible:
 //
-//   - A public URL with a path is configured (Portainer shares a host with other applications): the
+//   - The request came through a public URL with a path (Portainer shares a host with other applications): the
 //     cookie gets that exact Path, <path>/api/auth/oauth, so that the other applications never receive it,
 //     and over HTTPS the __Secure- prefix. __Host- is not used there: it imposes Path=/, which would hand
 //     the cookie to every application of the host, and what it adds, that another host of the site
@@ -56,9 +56,13 @@ type oauthCookieScope struct {
 func (handler *Handler) oauthCookieScope(r *http.Request, settings *portainer.Settings) oauthCookieScope {
 	scope := oauthCookieScope{secure: handler.isSecureCookie(r, settings)}
 
+	// Only for a request that came through the public URL: at Portainer's own address the public path
+	// does not exist, and a cookie scoped to it would never come back
+	publicURL := handler.publicURLOf(r, settings)
+
 	switch {
-	case publicurl.Path(settings.PublicURL) != "":
-		scope.path = publicurl.CookiePath(settings.PublicURL, "api/auth/oauth")
+	case publicurl.Path(publicURL) != "":
+		scope.path = publicurl.CookiePath(publicURL, "api/auth/oauth")
 	case scope.secure:
 		scope.path = "/"
 	}

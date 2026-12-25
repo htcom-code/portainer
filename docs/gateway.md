@@ -29,8 +29,38 @@ are therefore configured explicitly.
 - the `Secure` attribute of cookies: an `https://` public URL makes them `Secure` whatever the gateway
   forwards.
 
-After the public URL is set or changed, a browser that still holds the previous session cookie keeps
-working; the old cookie is removed at the next login or logout.
+The public URL only applies to requests that came in through it. Portainer recognises them by the host
+the browser asked for (the `Host` header, which the gateway must forward; see the rules below). A request
+for any other host, Portainer's own address for instance, is handled as if no public URL were set. A
+gateway that sends another `Host` is not recognised: its users still sign in, with host-wide cookies. Such
+a gateway can be declared in `--trusted-proxies` and send the original host in `X-Forwarded-Host`.
+
+After the public URL is set or changed, a browser that still holds the previous host-wide session cookie
+keeps working. A new login through the gateway uses a new, narrower cookie, and a logout through the
+gateway removes both.
+
+## Portainer's own address stays usable
+
+Publishing Portainer through a gateway does not close its own address (`https://10.0.0.5:9443/`,
+`http://10.0.0.5:9000/`...). Whether it should stay reachable is a network decision; when it is:
+
+- **Password login works there** as before, for the users the internal login policy allows. This is the
+  way back in for the initial administrator when the gateway, the provider or the public URL is wrong: a
+  mistyped public URL never affects this address.
+- **An OAuth login completes at the provider's redirect URL only.** A provider sends the browser back to
+  one fixed address. If that is the gateway address, the provider buttons shown at Portainer's own
+  address start the login at the gateway address, and the user ends up signed in there. To sign in with
+  OAuth at Portainer's own address, register a provider whose redirect URL is that address.
+- **Automatic sign-in does not fire** at an address the provider does not return to, so the login screen
+  is always shown there.
+- Sessions are separate per address. On one host name with two ports (gateway on 443, Portainer on 9443)
+  the browser keeps both; logging out through the gateway also ends the session opened at Portainer's own
+  address on that host name, because browsers do not separate cookies by port.
+
+The path of the public URL cannot be checked against a request (the gateway removes it). If it is
+mistyped, users coming through the gateway sign in and are immediately signed out; correct it from
+Portainer's own address. The settings page warns when the public URL is not the address it is being
+viewed through.
 
 **Trusted proxies.** The addresses or CIDR ranges the gateway connects from. When the list is set,
 `X-Forwarded-Proto` and `X-Forwarded-For` are only believed from those addresses, and the login rate limit
@@ -180,8 +210,9 @@ internal login policy:
 
 - [ ] The gateway removes the prefix and `https://gateway.example.com/portainer/` (with the slash) shows
       the login screen.
-- [ ] Public URL is set; after a login the browser shows `portainer_api_key` with `Path=/portainer`, and
-      another application of the host does not receive it.
+- [ ] Public URL is set; after a login through the gateway the browser shows `portainer_api_key` with
+      `Path=/portainer`, and another application of the host does not receive it.
+- [ ] A password login at Portainer's own address still works and stays signed in.
 - [ ] `--trusted-proxies` lists the gateway; a request sent straight to Portainer with
       `X-Forwarded-Proto: https` does not get `Secure` cookies.
 - [ ] A container console opens (WebSocket upgrade).

@@ -86,3 +86,44 @@ func TestPaths(t *testing.T) {
 
 	assert.False(t, IsHTTPS("http://192.168.1.10:9000"))
 }
+
+func TestMatchesHost(t *testing.T) {
+	t.Parallel()
+
+	f := func(publicURL, host string, expected bool) {
+		t.Helper()
+		assert.Equal(t, expected, MatchesHost(publicURL, host), "%s <- %s", publicURL, host)
+	}
+
+	// Default ports, written or not on either side
+	f("https://gateway.example.com/portainer", "gateway.example.com", true)
+	f("https://gateway.example.com/portainer", "Gateway.Example.COM", true)
+	f("https://gateway.example.com/portainer", "gateway.example.com:443", true)
+	f("https://gateway.example.com:443/portainer", "gateway.example.com", true)
+	f("http://gateway.example.com", "gateway.example.com:80", true)
+	f("http://gateway.example.com", "gateway.example.com", true)
+
+	// Another port
+	f("https://gateway.example.com:8443/portainer", "gateway.example.com:8443", true)
+	f("https://gateway.example.com:8443/portainer", "gateway.example.com:9443", false)
+	f("https://gateway.example.com/portainer", "gateway.example.com:9443", false)
+	f("https://gateway.example.com/portainer", "gateway.example.com:80", false)
+	f("http://gateway.example.com", "gateway.example.com:443", false)
+
+	// A Host without port is the default port: not a public URL on another port. A gateway on another
+	// port must forward the port (nginx: $http_host, not $host), or its users get host-wide cookies
+	f("https://gateway.example.com:8443/portainer", "gateway.example.com", false)
+
+	// Another host
+	f("https://gateway.example.com/portainer", "10.0.0.5:9443", false)
+	f("https://gateway.example.com/portainer", "10.0.0.5", false)
+	f("https://gateway.example.com/portainer", "gateway.example.com.evil.example.org", false)
+	f("https://gateway.example.com/portainer", "evil-gateway.example.com", false)
+	f("https://[2001:db8::1]:8443", "[2001:db8::1]:8443", true)
+	f("https://[2001:db8::1]:8443", "[2001:db8::2]:8443", false)
+
+	// Nothing to compare
+	f("", "gateway.example.com", false)
+	f("https://gateway.example.com", "", false)
+	f("https://gateway.example.com", "not a host", false)
+}

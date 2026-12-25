@@ -2195,6 +2195,7 @@ export const zSettingsPublicOAuthProvider = z.object({
   LoginURL: z.string().optional(),
   LogoutURI: z.string().optional(),
   Name: z.string().optional(),
+  RedirectURI: z.string().optional(),
 });
 
 export const zSettingsPublicSettingsResponse = z.object({

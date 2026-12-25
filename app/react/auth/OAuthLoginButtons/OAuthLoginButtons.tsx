@@ -10,6 +10,8 @@ import {
 
 import { Icon } from '@@/Icon';
 
+import { loginHref } from '../loginAddress';
+
 interface Props {
   providers?: PublicOAuthProvider[];
   /** Called before the browser leaves for the provider */
@@ -26,7 +28,8 @@ const icons = {
 /**
  * One button per OAuth provider of the public settings. A button is a plain link to the server,
  * which starts the login (state, PKCE, nonce) and redirects to the provider. The link is relative
- * so that it follows the base of the page when Portainer is served under a sub-path.
+ * so that it follows the base of the page when Portainer is served under a sub-path; at an address the
+ * provider does not return to, it leads to the address it does return to (see loginAddress.ts).
  */
 export function OAuthLoginButtons({ providers = [], onSelect }: Props) {
   if (providers.length === 0) {
@@ -38,7 +41,7 @@ export function OAuthLoginButtons({ providers = [], onSelect }: Props) {
       {providers.map((provider) => (
         <a
           key={provider.ID}
-          href={provider.LoginURL}
+          href={loginHref(provider)}
           className="btn btn-primary btn-lg btn-block !ml-0 flex items-center justify-center gap-2"
           data-cy={`auth-oauth-login-${provider.ID}`}
           onClick={() => onSelect?.(provider)}

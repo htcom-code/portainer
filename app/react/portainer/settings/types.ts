@@ -120,6 +120,8 @@ export interface PublicOAuthProvider {
   LogoutURI: string;
   /** The login screen goes to this provider at once, unless it was told not to */
   AutoLogin?: boolean;
+  /** The address the provider sends the browser back to: a login only completes there */
+  RedirectURI?: string;
 }
 
 export enum AuthenticationMethod {

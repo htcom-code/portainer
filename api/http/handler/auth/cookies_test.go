@@ -83,7 +83,7 @@ func TestSessionCookie_ScopedToThePublicURL(t *testing.T) {
 
 	// A public URL at the root of a host changes nothing to the path; https makes the cookie Secure
 	// whatever the request looks like (the proxy may not say)
-	handler, _ = newCookieTestHandler(t, "https://portainer.example.com")
+	handler, _ = newCookieTestHandler(t, "https://example.com")
 	live, expired = sessionCookies(passwordLogin(t, handler, nil))
 	require.Len(t, live, 1)
 	assert.Empty(t, expired)
@@ -91,7 +91,7 @@ func TestSessionCookie_ScopedToThePublicURL(t *testing.T) {
 	assert.True(t, live[0].Secure)
 
 	// Under a sub-path the other applications of the host no longer receive the session
-	handler, _ = newCookieTestHandler(t, "https://gateway.example.com/portainer")
+	handler, _ = newCookieTestHandler(t, "https://example.com/portainer")
 	live, expired = sessionCookies(passwordLogin(t, handler, nil))
 	require.Len(t, live, 1)
 	assert.Equal(t, "/portainer", live[0].Path)
@@ -99,11 +99,9 @@ func TestSessionCookie_ScopedToThePublicURL(t *testing.T) {
 	assert.True(t, live[0].HttpOnly)
 	assert.Equal(t, http.SameSiteStrictMode, live[0].SameSite)
 
-	// ...and the cookie a browser still holds from before the public URL was set (Path=/) is removed, so
-	// that it has one session, not two
-	require.Len(t, expired, 1)
-	assert.Equal(t, "/", expired[0].Path)
-	assert.Empty(t, expired[0].Value)
+	// A login leaves the host-wide cookie alone: it may be the session of the same browser at Portainer's
+	// own address, on the same host name. The narrower cookie comes first where both are sent.
+	assert.Empty(t, expired)
 }
 
 func TestLogout_RemovesBothGenerationsOfTheSessionCookie(t *testing.T) {
@@ -118,7 +116,7 @@ func TestLogout_RemovesBothGenerationsOfTheSessionCookie(t *testing.T) {
 	require.Len(t, old, 1)
 
 	// ...and one opened after
-	changeSettings(t, dataStore, func(settings *portainer.Settings) { settings.PublicURL = "https://gateway.example.com/portainer" })
+	changeSettings(t, dataStore, func(settings *portainer.Settings) { settings.PublicURL = "https://example.com/portainer" })
 	current, _ := sessionCookies(passwordLogin(t, handler, nil))
 	require.Len(t, current, 1)
 	require.NotEqual(t, old[0].Value, current[0].Value)
@@ -164,7 +162,7 @@ func TestOAuthLoginCookie_ScopedToThePublicURL(t *testing.T) {
 
 	// Sub-path over HTTPS: only the two OAuth endpoints of Portainer receive the login, not the other
 	// applications of the host. __Host- would impose Path=/.
-	cookie := start("https://gateway.example.com/portainer", false)
+	cookie := start("https://example.com/portainer", false)
 	assert.Equal(t, "/portainer/api/auth/oauth", cookie.Path)
 	assert.True(t, strings.HasPrefix(cookie.Name, "__Secure-portainer_oauth_login_"), cookie.Name)
 	assert.True(t, cookie.Secure)
@@ -172,13 +170,13 @@ func TestOAuthLoginCookie_ScopedToThePublicURL(t *testing.T) {
 	assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
 
 	// Sub-path over plain HTTP: same path, stated instead of left to the browser, no prefix possible
-	cookie = start("http://gateway.example.com/portainer", false)
+	cookie = start("http://example.com/portainer", false)
 	assert.Equal(t, "/portainer/api/auth/oauth", cookie.Path)
 	assert.True(t, strings.HasPrefix(cookie.Name, "portainer_oauth_login_"), cookie.Name)
 	assert.False(t, cookie.Secure)
 
 	// Root of a host over HTTPS: Portainer owns the host, __Host- protects the login from its sibling hosts
-	cookie = start("https://portainer.example.com", false)
+	cookie = start("https://example.com", false)
 	assert.Equal(t, "/", cookie.Path)
 	assert.True(t, strings.HasPrefix(cookie.Name, "__Host-portainer_oauth_login_"), cookie.Name)
 	assert.True(t, cookie.Secure)
@@ -216,7 +214,7 @@ func TestOAuthLoginCookie_SurvivesAChangeOfScope(t *testing.T) {
 	require.True(t, strings.HasPrefix(cookies[0].Name, "__Host-"))
 
 	changeSettings(t, dataStore, func(settings *portainer.Settings) {
-		settings.PublicURL = "https://gateway.example.com/portainer"
+		settings.PublicURL = "https://example.com/portainer"
 		settings.OAuthProviders[0].OAuthAutoCreateUsers = true
 	})
 	handler.OAuthService = stubOAuthService{info: portainer.OAuthUserInfo{Subject: "s", Username: "alice"}}

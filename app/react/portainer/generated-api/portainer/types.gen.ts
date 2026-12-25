@@ -4844,6 +4844,11 @@ export type SettingsPublicOAuthProvider = {
    */
   LogoutURI?: string;
   Name?: string;
+  /**
+   * The address the provider sends the browser back to. A login only completes at that address: the
+   * login screen compares it with its own
+   */
+  RedirectURI?: string;
 };
 
 export type SettingsPublicSettingsResponse = {

@@ -12,6 +12,7 @@ import (
 	"github.com/portainer/portainer/api/internal/authorization"
 	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/api/publicurl"
+	"github.com/portainer/portainer/pkg/libhttp"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -180,21 +181,55 @@ func (handler *Handler) persistAndWriteToken(w http.ResponseWriter, r *http.Requ
 	return response.JSON(w, &authenticateResponse{JWT: token})
 }
 
-// isSecureCookie tells whether the user reaches Portainer over HTTPS: the listener is TLS, the public URL
-// says so, a proxy says so (any peer when no trusted proxy is configured, as before; only the trusted
-// ones otherwise), or the administrator forces it.
+// throughPublicURL tells whether the request came in through the public URL, as opposed to Portainer's
+// own address, which stays usable next to a gateway (and is the way back in when the public URL is wrong).
+// The signal is the host the browser asked for: the Host header, which a gateway is expected to forward,
+// or X-Forwarded-Host when it comes from a trusted proxy that rewrites Host. A gateway that rewrites Host
+// without being declared is not recognised, and its users get the cookies of a direct access: wider, but
+// sent back, where a cookie scoped to the wrong address would never be.
+func (handler *Handler) throughPublicURL(r *http.Request, settings *portainer.Settings) bool {
+	if !publicurl.IsSet(settings.PublicURL) {
+		return false
+	}
+
+	host := r.Host
+
+	if len(handler.TrustedProxies) > 0 {
+		if peer := libhttp.ParseRequestIP(r.RemoteAddr); peer != nil && libhttp.IsTrustedProxy(peer, handler.TrustedProxies) {
+			if forwarded := libhttp.LastCommaSeparated(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
+				host = forwarded
+			}
+		}
+	}
+
+	return publicurl.MatchesHost(settings.PublicURL, host)
+}
+
+// publicURLOf returns the public URL when it applies to the request, and "" otherwise: everything derived
+// from it then falls back to what Portainer does without one.
+func (handler *Handler) publicURLOf(r *http.Request, settings *portainer.Settings) string {
+	if handler.throughPublicURL(r, settings) {
+		return settings.PublicURL
+	}
+
+	return ""
+}
+
+// isSecureCookie tells whether the user reaches Portainer over HTTPS: the listener is TLS, the request
+// came through an https public URL, a proxy says so (any peer when no trusted proxy is configured, as
+// before; only the trusted ones otherwise), or the administrator forces it.
 func (handler *Handler) isSecureCookie(r *http.Request, settings *portainer.Settings) bool {
 	return r.TLS != nil ||
-		publicurl.IsHTTPS(settings.PublicURL) ||
+		publicurl.IsHTTPS(handler.publicURLOf(r, settings)) ||
 		middlewares.IsHTTPSRequest(r, handler.TrustedProxies) ||
 		settings.ForceSecureCookies
 }
 
-// authCookieScope scopes the session cookie to the public URL when there is one
+// authCookieScope scopes the session cookie to the public URL for the requests that came through it
 func (handler *Handler) authCookieScope(r *http.Request, settings *portainer.Settings) security.AuthCookieScope {
 	return security.AuthCookieScope{
 		Secure: handler.isSecureCookie(r, settings),
-		Path:   publicurl.CookiePath(settings.PublicURL),
+		Path:   publicurl.CookiePath(handler.publicURLOf(r, settings)),
 	}
 }
 

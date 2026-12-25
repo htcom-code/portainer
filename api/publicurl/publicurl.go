@@ -57,6 +57,44 @@ func Normalize(raw string) (string, error) {
 	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host) + path, nil
 }
 
+// MatchesHost tells whether a request addressed to host (the Host header: "name" or "name:port") came in
+// through the public URL. The public URL is one way into Portainer, not necessarily the only one: an
+// instance published by a gateway is usually still reachable at its own address, and what is derived
+// from the public URL (cookie path, Secure) is only right for requests that used it.
+//
+// Host names are compared without case. Ports must agree: a Host without port stands for the default
+// port, so it only matches a public URL on the default port of its scheme. When in doubt the answer is
+// false, and the caller falls back to what works at any address.
+func MatchesHost(publicURL string, host string) bool {
+	u, err := url.Parse(publicURL)
+	if err != nil || u.Host == "" || host == "" {
+		return false
+	}
+
+	requested, err := url.Parse("//" + strings.TrimSpace(host))
+	if err != nil || !strings.EqualFold(requested.Hostname(), u.Hostname()) {
+		return false
+	}
+
+	defaultPort := "80"
+	if u.Scheme == "https" {
+		defaultPort = "443"
+	}
+
+	publicPort := u.Port()
+	if publicPort == "" {
+		publicPort = defaultPort
+	}
+
+	requestedPort := requested.Port()
+	if requestedPort == "" {
+		// The browser, or a gateway forwarding the host without its port, left it out
+		return publicPort == defaultPort
+	}
+
+	return requestedPort == publicPort
+}
+
 // IsSet tells whether a public URL is configured
 func IsSet(publicURL string) bool {
 	return publicURL != ""

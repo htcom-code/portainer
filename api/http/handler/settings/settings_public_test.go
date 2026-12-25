@@ -2,9 +2,12 @@ package settings
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,7 +51,7 @@ func TestGeneratePublicSettings_OAuthProviders(t *testing.T) {
 	assert.Equal(t, portainer.InternalAuthPolicyEveryone, publicSettings.InternalAuthPolicy)
 
 	assert.Equal(t, []publicOAuthProvider{
-		{ID: "google-3f9a1c", Name: "Google", Kind: portainer.OAuthProviderKindGoogle, LoginURL: "api/auth/oauth/login?provider=google-3f9a1c", LogoutURI: "https://example.com/google-logout"},
+		{ID: "google-3f9a1c", Name: "Google", Kind: portainer.OAuthProviderKindGoogle, LoginURL: "api/auth/oauth/login?provider=google-3f9a1c", LogoutURI: "https://example.com/google-logout", RedirectURI: "https://portainer.example.com/"},
 		{ID: "github-0a1b2c", Name: "GitHub", Kind: portainer.OAuthProviderKindGitHub, LoginURL: "api/auth/oauth/login?provider=github-0a1b2c", LogoutURI: "https://github.com/logout"},
 	}, publicSettings.OAuthProviders)
 
@@ -78,4 +81,55 @@ func TestGeneratePublicSettings_NoProviderWhenOAuthIsOff(t *testing.T) {
 	assert.Empty(t, publicSettings.OAuthLoginURI)
 	assert.Empty(t, publicSettings.OAuthLogoutURI)
 	assert.Equal(t, portainer.InternalAuthPolicyNobody, publicSettings.InternalAuthPolicy, "an unset policy is reported as what it means")
+}
+
+// The public settings tell the login screen where each provider sends the browser back, and ask the
+// provider to return to the public URL after a logout only for a browser that came through it.
+func TestSettingsPublic_FollowsTheAddressOfTheRequest(t *testing.T) {
+	t.Parallel()
+
+	handler, dataStore := newSettingsTestHandler(t)
+
+	require.NoError(t, dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		settings, err := tx.Settings().Settings()
+		if err != nil {
+			return err
+		}
+
+		settings.AuthenticationMethod = portainer.AuthenticationOAuth
+		settings.PublicURL = "https://gateway.example.com/portainer"
+		settings.OAuthProviders = []portainer.OAuthProvider{{
+			ID: "sso", Name: "SSO", Kind: portainer.OAuthProviderKindCustom, Issuer: "https://sso.example.com", ClientID: "client",
+			RedirectURI: "https://gateway.example.com/portainer/", LogoutURI: "https://sso.example.com/logout", AutoLogin: true,
+		}}
+
+		return tx.Settings().UpdateSettings(settings)
+	}))
+
+	public := func(host string) publicOAuthProvider {
+		t.Helper()
+
+		req := httptest.NewRequest(http.MethodGet, "/settings/public", nil)
+		req.Host = host
+
+		rr := httptest.NewRecorder()
+		require.Nil(t, handler.settingsPublic(rr, req))
+
+		var answer publicSettingsResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answer))
+		require.Len(t, answer.OAuthProviders, 1)
+
+		return answer.OAuthProviders[0]
+	}
+
+	gateway := public("gateway.example.com")
+	assert.Equal(t, "https://gateway.example.com/portainer/", gateway.RedirectURI)
+	assert.True(t, gateway.AutoLogin)
+	assert.Contains(t, gateway.LogoutURI, "post_logout_redirect_uri=https%3A%2F%2Fgateway.example.com%2Fportainer%2F")
+
+	// At Portainer's own address: the same redirect URL, for the login screen to see that a login would
+	// not come back here, and a logout that does not send the browser to the gateway
+	direct := public("10.0.0.5:9443")
+	assert.Equal(t, "https://gateway.example.com/portainer/", direct.RedirectURI)
+	assert.Equal(t, "https://sso.example.com/logout", direct.LogoutURI)
 }

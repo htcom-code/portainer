@@ -5,6 +5,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/oauth"
+	"github.com/portainer/portainer/api/publicurl"
 	"github.com/portainer/portainer/pkg/featureflags"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -63,6 +64,9 @@ type publicOAuthProvider struct {
 	LogoutURI string `json:"LogoutURI"`
 	// The login screen goes to this provider at once, unless it was told not to
 	AutoLogin bool `json:"AutoLogin"`
+	// The address the provider sends the browser back to. A login only completes at that address: the
+	// login screen compares it with its own
+	RedirectURI string `json:"RedirectURI"`
 }
 
 // @id SettingsPublic
@@ -78,6 +82,12 @@ func (handler *Handler) settingsPublic(w http.ResponseWriter, r *http.Request) *
 	settings, err := handler.DataStore.Settings().Settings()
 	if err != nil {
 		return httperror.InternalServerError("Unable to retrieve the settings from the database", err)
+	}
+
+	// The logout return address is the public URL only for a browser that came through it; a browser at
+	// Portainer's own address is not sent to the gateway after its logout
+	if !publicurl.MatchesHost(settings.PublicURL, r.Host) {
+		settings.PublicURL = ""
 	}
 
 	publicSettings := generatePublicSettings(settings)
@@ -111,12 +121,13 @@ func generatePublicSettings(appSettings *portainer.Settings) *publicSettingsResp
 	if publicSettings.AuthenticationMethod == portainer.AuthenticationOAuth {
 		for _, provider := range appSettings.OAuthProviders {
 			publicSettings.OAuthProviders = append(publicSettings.OAuthProviders, publicOAuthProvider{
-				ID:        provider.ID,
-				Name:      provider.Name,
-				Kind:      provider.Kind,
-				LoginURL:  oauth.LoginPath(provider.ID),
-				LogoutURI: oauth.LogoutURL(&provider, appSettings.PublicURL),
-				AutoLogin: provider.AutoLogin,
+				ID:          provider.ID,
+				Name:        provider.Name,
+				Kind:        provider.Kind,
+				LoginURL:    oauth.LoginPath(provider.ID),
+				LogoutURI:   oauth.LogoutURL(&provider, appSettings.PublicURL),
+				AutoLogin:   provider.AutoLogin,
+				RedirectURI: provider.RedirectURI,
 			})
 		}
 
