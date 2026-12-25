@@ -240,8 +240,14 @@ func restrictDockerRequest(call *proxyCall) error {
 		segments = segments[1:]
 	}
 
+	// The container is named by everything between "containers" and the last
+	// segment: a name can contain slashes (legacy links: /parent/alias), so
+	// the operation is told by the last segment and not by its position.
+	underContainers := len(segments) >= 3 && segments[0] == "containers"
+	last := segments[len(segments)-1]
+
 	switch {
-	case len(segments) == 3 && segments[0] == "containers" && segments[2] == "top":
+	case underContainers && last == "top":
 		// The arguments go to ps as they are.
 		for key, values := range call.req.Query {
 			if strings.ToLower(key) != "ps_args" {
@@ -254,9 +260,9 @@ func restrictDockerRequest(call *proxyCall) error {
 				}
 			}
 		}
-	case len(segments) == 3 && segments[0] == "containers" && (segments[2] == "archive" || segments[2] == "export"):
+	case underContainers && (last == "archive" || last == "export"):
 		return errors.New("the files of a container are not available while secret values are hidden: they include the environment of its processes (/proc/*/environ)" + howToExpose)
-	case len(segments) == 2 && segments[0] == "swarm" && segments[1] == "unlockkey":
+	case len(segments) >= 2 && segments[0] == "swarm" && last == "unlockkey":
 		return errors.New("the swarm unlock key is not available while secret values are hidden" + howToExpose)
 	}
 

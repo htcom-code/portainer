@@ -211,6 +211,12 @@ func TestProxyBuildRequest_unredactableResponses(t *testing.T) {
 		{name: "container archive, versioned", kind: "docker", arguments: `{"environment_id": 1, "path": "/v1.24/containers/web/archive", "query_params": {"path": "/"}}`, wantErr: "the files of a container are not available"},
 		{name: "container export", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/export"}`, wantErr: "the files of a container are not available"},
 		{name: "swarm unlock key", kind: "docker", arguments: `{"environment_id": 1, "path": "/swarm/unlockkey"}`, wantErr: "the swarm unlock key is not available while secret values are hidden"},
+		// A legacy link gives a container a name with a slash in it.
+		{name: "top of a linked container", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/parent/alias/top", "query_params": {"ps_args": "e"}}`, wantErr: "is not available while secret values are hidden"},
+		{name: "top of a linked container, versioned", kind: "docker", arguments: `{"environment_id": 1, "path": "/v1.44/containers/parent/alias/top", "query_params": {"ps_args": "auxe"}}`, wantErr: "is not available while secret values are hidden"},
+		{name: "archive of a linked container", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/parent/alias/archive", "query_params": {"path": "/proc/1/environ"}}`, wantErr: "the files of a container are not available"},
+		{name: "export of a linked container", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/a/b/c/export"}`, wantErr: "the files of a container are not available"},
+		{name: "inspect of a linked container named like an operation", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/top/archive/json"}`},
 		{name: "other container routes", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/top/json"}`},
 		{name: "container logs", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/logs", "query_params": {"stdout": true}}`},
 		// A workload answers what it likes.

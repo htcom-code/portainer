@@ -4,14 +4,17 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/inprocess"
+	"github.com/portainer/portainer/api/http/security"
 
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/segmentio/encoding/json"
@@ -58,6 +61,7 @@ func (p *pipeline) call(t *testing.T, tool Tool, arguments string) (texts []stri
 
 	ctx := context.WithValue(t.Context(), callContextKey{}, callInfo{
 		credential: inprocess.APIKeyCredential("ptr_test"),
+		user:       "user:1",
 		remoteAddr: "192.0.2.1:1",
 		settings:   p.settings,
 	})
@@ -179,7 +183,7 @@ func TestCallTool_proxyResults(t *testing.T) {
 		},
 		{
 			name: "long upstream error is cut at 2,000 characters", api: respond(500, "text/plain", strings.Repeat("é", 5000)), arguments: `{"environment_id": 3, "path": "/x", "method": "post"}`,
-			want: "docker API request failed (HTTP 500) for POST /x: " + strings.Repeat("é", 2000), wantError: true,
+			want: "docker API request failed (HTTP 500) for POST /x: " + strings.Repeat("é", 2000-len("docker API request failed (HTTP 500) for POST /x: ")), wantError: true,
 		},
 		{name: "invalid input never reaches the API", api: func(http.ResponseWriter, *http.Request) { panic("called") }, arguments: `{"environment_id": 3, "path": "/a/../b"}`, want: "path must not contain '.' or '..' segments", wantError: true},
 	}
@@ -229,13 +233,15 @@ func TestCallTool_errorBodiesAreBounded(t *testing.T) {
 
 	texts, isError := p.call(t, operationTool(http.MethodPost, "/stacks"), `{}`)
 	require.True(t, isError)
-	assert.Equal(t, []string{"HTTP error 500: Internal Server Error - " + strings.Repeat("é", 2000)}, texts)
+	// The body is cut at 2,000 characters, and so is the error as a whole.
+	assert.True(t, strings.HasPrefix(texts[0], "HTTP error 500: Internal Server Error - ééé"))
+	assert.Equal(t, 2000, utf8.RuneCountInString(texts[0]))
 
 	p = newPipeline(respond(400, "application/json", `{"message":"`+strings.Repeat("x", 100_000)+`"}`))
 
 	texts, isError = p.call(t, operationTool(http.MethodPost, "/stacks"), `{}`)
 	require.True(t, isError)
-	assert.Len(t, texts[0], len("HTTP error 400: Bad Request - ")+2000)
+	assert.Len(t, texts[0], 2000)
 }
 
 // The SDK runs tool handlers outside the server's panic handling: a panic in
@@ -259,7 +265,7 @@ func TestCallTool_recoversFromPanic(t *testing.T) {
 	// A hostile select is an ordinary error of the call.
 	texts, isError = p.call(t, operationTool(http.MethodGet, "/things"), `{"select": "`+strings.Repeat("[@,@]|", 30)+`[@,@]`+strings.Repeat("[]", 30)+`"}`)
 	require.True(t, isError)
-	assert.Contains(t, texts[0], "`select` is too expensive to evaluate")
+	assert.Contains(t, texts[0], "`select` is not supported as written: a multi-select list or hash cannot be applied to the result of another one")
 
 	texts, isError = p.call(t, dockerProxy(true), `{"environment_id": 1, "path": "/info", "select": "`+strings.Repeat("a", 2001)+`"}`)
 	require.True(t, isError)
@@ -410,7 +416,7 @@ func TestCallLimiter(t *testing.T) {
 	require.NoError(t, err)
 	release()
 
-	assert.Equal(t, 4, maxCallsPerCaller)
+	assert.Equal(t, 3, maxCallsPerCaller)
 	assert.Equal(t, 8, maxCallsInProgress)
 }
 
@@ -488,7 +494,7 @@ func TestHandler_largeResponsesAreShapedOneAtATime(t *testing.T) {
 
 	done := make(chan []string, 1)
 
-	callContext := context.WithValue(t.Context(), callContextKey{}, callInfo{credential: inprocess.APIKeyCredential("ptr_test"), settings: p.settings})
+	callContext := context.WithValue(t.Context(), callContextKey{}, callInfo{credential: inprocess.APIKeyCredential("ptr_test"), user: "user:1", settings: p.settings})
 
 	go func() {
 		result := p.handler.callTool(callContext, &tool, json.RawMessage(`{"select": "length(@)"}`))
@@ -532,7 +538,12 @@ func TestHandler_largeResponsesAreShapedOneAtATime(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := p.handler.shape(ctx, large, shapeOptions{})
+	// A second call of the same user does not queue behind the first.
+	_, err := p.handler.shape(t.Context(), "user:1", large, shapeOptions{})
+	require.EqualError(t, err, "Another large response of yours is still being processed; wait for that call to finish, then try again")
+
+	// Another user waits, gives up when its request ends, and leaves no trace.
+	_, err = p.handler.shape(ctx, "user:2", large, shapeOptions{})
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorContains(t, err, "gave up waiting to process a large response")
 	assert.Len(t, p.handler.largeShaping, 1, "only the first holder is still there")
@@ -550,7 +561,71 @@ func TestHandler_largeResponsesAreShapedOneAtATime(t *testing.T) {
 	assert.Empty(t, p.handler.largeShaping, "the slot is free again")
 
 	// Also after a shaping that failed.
-	_, err = p.handler.shape(t.Context(), large, shapeOptions{selectExpression: "["})
+	assert.Empty(t, p.handler.waitingLarge, "nobody is waiting any more")
+
+	_, err = p.handler.shape(t.Context(), "user:1", large, shapeOptions{selectExpression: "["})
 	require.Error(t, err)
 	assert.Empty(t, p.handler.largeShaping)
+}
+
+// Every tool error is bounded, whatever produced it.
+func TestErrorResult_isBounded(t *testing.T) {
+	t.Parallel()
+
+	result := errorResult(strings.Repeat("é", 10_000))
+	require.True(t, result.IsError)
+
+	text, ok := result.Content[0].(*mcpsdk.TextContent)
+	require.True(t, ok)
+	assert.Equal(t, 2000, utf8.RuneCountInString(text.Text))
+
+	assert.Equal(t, "short", errorResult("short").Content[0].(*mcpsdk.TextContent).Text)
+}
+
+// Limits are counted per user, not per API key: a user can create keys.
+func TestWithCaller_identifiesTheUser(t *testing.T) {
+	t.Parallel()
+
+	var got callInfo
+
+	handler := withCaller(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, _ = callFromContext(r.Context())
+	}))
+
+	userOf := func(apiKey string, tokenData *portainer.TokenData) string {
+		r := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+		r.Header.Set(portainer.APIKeyHeader, apiKey)
+
+		if tokenData != nil {
+			r = r.WithContext(security.StoreTokenData(r, tokenData))
+		}
+
+		handler.ServeHTTP(httptest.NewRecorder(), r)
+
+		return got.user
+	}
+
+	bob := &portainer.TokenData{ID: 2, Username: "bob"}
+
+	assert.Equal(t, "user:2", userOf("ptr_first", bob))
+	assert.Equal(t, "user:2", userOf("ptr_second", bob), "a second key of the same user is the same caller")
+	assert.Equal(t, "user:1", userOf("ptr_first", &portainer.TokenData{ID: 1, Username: "admin"}))
+	assert.NotEqual(t, got.credential, inprocess.APIKeyCredential("ptr_second"))
+
+	// Without an authenticated user there is still something to count by.
+	assert.Equal(t, inprocess.APIKeyCredential("ptr_first").Fingerprint(), userOf("ptr_first", nil))
+
+	// Two keys of one user share the slots.
+	limiter := newCallLimiter(maxCallsPerCaller, maxCallsInProgress)
+
+	for _, key := range []string{"ptr_first", "ptr_second", "ptr_first"} {
+		_, err := limiter.acquire(userOf(key, bob))
+		require.NoError(t, err)
+	}
+
+	_, err := limiter.acquire(userOf("ptr_third", bob))
+	require.ErrorContains(t, err, "Too many tool calls in progress for this caller (limit 3)")
+
+	_, err = limiter.acquire(userOf("ptr_admin", &portainer.TokenData{ID: 1}))
+	require.NoError(t, err, "another user still has slots")
 }

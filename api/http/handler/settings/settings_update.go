@@ -90,7 +90,7 @@ func protectedFieldIn(payload *settingsUpdatePayload) string {
 }
 
 type mcpSettingsUpdatePayload struct {
-	// AllowWrites serves the tools that change state; when false the endpoint is read-only
+	// AllowWrites serves the tools that change state; when false the endpoint is read-only. With writes allowed a caller can start containers or run commands that print secrets, whatever ExposeSecretValues says
 	AllowWrites *bool `example:"false"`
 	// EnableProxy serves the docker_proxy and kubernetes_proxy tools
 	EnableProxy *bool `example:"false"`

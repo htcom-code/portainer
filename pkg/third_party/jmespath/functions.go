@@ -381,7 +381,9 @@ func (a *argSpec) typeCheck(arg interface{}) error {
 			}
 		}
 	}
-	return fmt.Errorf("Invalid type for: %v, expected: %#v", arg, a.types)
+	// Only the types are named: the value can be the whole document, and
+	// formatting it costs as much as serializing it.
+	return fmt.Errorf("invalid argument type %s, expected one of: %s", typeName(arg), expectedTypes(a.types))
 }
 
 func (f *functionCaller) CallFunction(name string, arguments []interface{}, intr *treeInterpreter) (interface{}, error) {
@@ -411,7 +413,7 @@ func (f *functionCaller) CallFunction(name string, arguments []interface{}, intr
 				}
 			}
 		case map[string]interface{}:
-			err = intr.budget.alloc(len(typed))
+			err = intr.budget.entries(len(typed))
 		case string:
 			err = intr.budget.text(len(typed))
 		}
@@ -466,7 +468,7 @@ func (f *functionCaller) CallFunction(name string, arguments []interface{}, intr
 			err = intr.budget.alloc(len(typed))
 		}
 	case map[string]interface{}:
-		err = intr.budget.alloc(len(typed))
+		err = intr.budget.entries(len(typed))
 	}
 	if err != nil {
 		return nil, err
@@ -836,7 +838,10 @@ func jpfSort(arguments []interface{}) (interface{}, error) {
 }
 func jpfSortBy(arguments []interface{}) (interface{}, error) {
 	intr := arguments[0].(*treeInterpreter)
-	arr := arguments[1].([]interface{})
+	// Sorted as a copy: upstream sorted the list of the document in place,
+	// so that an expression changed what the next one saw.
+	arr := make([]interface{}, len(arguments[1].([]interface{})))
+	copy(arr, arguments[1].([]interface{}))
 	exp := arguments[2].(expRef)
 	node := exp.ref
 	if len(arr) == 0 {

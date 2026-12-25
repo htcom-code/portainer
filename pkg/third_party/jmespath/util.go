@@ -195,3 +195,41 @@ func jsonMarshal(value interface{}) ([]byte, error) {
 func sortStrings(values []string) {
 	sort.Strings(values)
 }
+
+// typeName names the JMESPath type of a value, never the value.
+func typeName(value interface{}) string {
+	switch value.(type) {
+	case nil:
+		return "null"
+	case string:
+		return "string"
+	case float64:
+		return "number"
+	case bool:
+		return "boolean"
+	case []interface{}:
+		return "array"
+	case map[string]interface{}:
+		return "object"
+	case expRef:
+		return "expression"
+	default:
+		return "unknown"
+	}
+}
+
+func expectedTypes(types []jpType) string {
+	names := make([]string, 0, len(types))
+	for _, t := range types {
+		names = append(names, string(t))
+	}
+	sort.Strings(names)
+	text := ""
+	for i, name := range names {
+		if i > 0 {
+			text += ", "
+		}
+		text += name
+	}
+	return text
+}

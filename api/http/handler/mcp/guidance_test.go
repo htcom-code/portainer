@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -135,4 +136,56 @@ func TestGuide(t *testing.T) {
 
 	assert.Less(t, len(serverInstructions), 2000, "clients truncate the instructions at about 2 KB")
 	assert.Contains(t, serverInstructions, "`get_guidance`")
+}
+
+// Every select the guide and the tool descriptions show is one the endpoint
+// accepts: the subset must not make the documentation wrong.
+func TestGuide_selectExamplesAreSupported(t *testing.T) {
+	t.Parallel()
+
+	examples := regexp.MustCompile(`select="([^"]+)"`).FindAllStringSubmatch(guide, -1)
+	require.Greater(t, len(examples), 10)
+
+	for _, match := range examples {
+		_, err := project(t.Context(), map[string]any{}, match[1])
+		require.NoError(t, err, match[1])
+	}
+
+	// The examples in the descriptions of the select argument and of the
+	// proxy tools.
+	proxies := proxyTools(true)
+	descriptions := selectDescription + selectSubsetHelp + proxies[0].Description + proxies[1].Description
+
+	for _, expression := range []string{
+		"[].{id:Id,name:Name,type:Type}",
+		"{kind:Kind,name:metadata.name,phase:status.phase}",
+		"items[?status.phase!='Running'].metadata.name",
+		"[].{id:Id,name:Names[0],state:State,image:Image}",
+		"items[].{name:metadata.name,ns:metadata.namespace,phase:status.phase,node:spec.nodeName}",
+		"[].{id:Id,name:Name}",
+		"items[?status.phase=='Running'].metadata.name",
+		"sort_by(@, &Name)[0:5].Name",
+	} {
+		require.Contains(t, descriptions, expression)
+
+		// Whether the data fits is not the point here: the expression must
+		// be one that is evaluated at all.
+		if _, err := project(t.Context(), map[string]any{}, expression); err != nil {
+			require.NotContains(t, err.Error(), "not supported as written", expression)
+			require.Contains(t, err.Error(), "invalid argument type", expression)
+		}
+	}
+
+	for _, expression := range []string{"[].{id:Id,name:Name}", "items[?status.phase=='Running'].metadata.name", "sort_by(@, &Name)[0:5].Name", "length(items)", "[].{id: Id, meta: {name: metadata.name}}"} {
+		require.Contains(t, guide, expression)
+
+		if _, err := project(t.Context(), []any{}, expression); err != nil {
+			require.NotContains(t, err.Error(), "not supported as written", expression)
+			require.Contains(t, err.Error(), "invalid argument type", expression)
+		}
+	}
+
+	// The one the guide shows as not working does not work.
+	_, err := project(t.Context(), []any{}, "[].{id: Id, m: metadata} | [].{id: id, name: m.name}")
+	require.ErrorContains(t, err, "`select` is not supported as written")
 }

@@ -17,17 +17,25 @@ type Limits struct {
 	// and one per element visited by a projection, filter, comparison,
 	// function or slice.
 	Steps int64
-	// Elements is the number of list elements and object entries that the
-	// evaluation may allocate.
-	Elements int64
-	// Bytes is the number of bytes of strings that the evaluation may build.
+	// Bytes is the memory that the evaluation may allocate, in one total:
+	// lists by their elements, objects by their entries, strings by their
+	// length. The sizes charged are those of the Go values, rounded up.
 	Bytes int64
 	// Depth is the nesting of the expression, for parsing and for evaluation.
 	Depth int
 }
 
 // DefaultLimits suit expressions that project API responses of a few megabytes.
-var DefaultLimits = Limits{Steps: 5_000_000, Elements: 2_000_000, Bytes: 8 << 20, Depth: 64}
+var DefaultLimits = Limits{Steps: 5_000_000, Bytes: 32 << 20, Depth: 64}
+
+// What the values of a decoded JSON document cost in memory, rounded up: a
+// list element is an interface value, an object entry a key, an interface
+// value and its share of the hash table, and a list or object has a header.
+const (
+	bytesPerElement = 16
+	bytesPerEntry   = 80
+	bytesPerValue   = 48
+)
 
 // LimitError reports which limit an evaluation exceeded.
 type LimitError struct {
@@ -46,13 +54,12 @@ const contextCheckInterval = 4096
 // kept: parts of the interpreter drop the errors of their operands, and an
 // exhausted budget must end the evaluation whatever they do.
 type budget struct {
-	ctx      context.Context
-	limits   Limits
-	steps    int64
-	elements int64
-	bytes    int64
-	depth    int
-	err      error
+	ctx    context.Context
+	limits Limits
+	steps  int64
+	bytes  int64
+	depth  int
+	err    error
 }
 
 func newBudget(ctx context.Context, limits Limits) *budget {
@@ -91,27 +98,48 @@ func (b *budget) step(n int) error {
 	return nil
 }
 
-// alloc charges n allocated elements, and as many steps.
-func (b *budget) alloc(n int) error {
+// memory charges n bytes of the one total.
+func (b *budget) memory(n int64) error {
 	if b.err != nil {
 		return b.err
 	}
 
-	if b.elements += int64(n); b.elements > b.limits.Elements {
-		return b.fail("allocated elements", b.limits.Elements)
+	if n < 0 || n > b.limits.Bytes-b.bytes {
+		return b.fail("bytes of memory", b.limits.Bytes)
+	}
+
+	b.bytes += n
+
+	return nil
+}
+
+// alloc charges n elements of a list, and as many steps.
+func (b *budget) alloc(n int) error {
+	if err := b.memory(int64(n) * bytesPerElement); err != nil {
+		return err
 	}
 
 	return b.step(n)
 }
 
-// text charges n bytes of built strings.
-func (b *budget) text(n int) error {
-	if b.err != nil {
-		return b.err
+// entries charges n entries of an object, and as many steps.
+func (b *budget) entries(n int) error {
+	if err := b.memory(int64(n) * bytesPerEntry); err != nil {
+		return err
 	}
 
-	if b.bytes += int64(n); b.bytes > b.limits.Bytes {
-		return b.fail("bytes of text", b.limits.Bytes)
+	return b.step(n)
+}
+
+// value charges the header of a new list or object.
+func (b *budget) value() error {
+	return b.memory(bytesPerValue)
+}
+
+// text charges n bytes of built strings.
+func (b *budget) text(n int) error {
+	if err := b.memory(int64(n)); err != nil {
+		return err
 	}
 
 	return b.step(1 + n/64)
@@ -120,15 +148,11 @@ func (b *budget) text(n int) error {
 // textSize charges a number of bytes that does not fit an int on every
 // platform, before anything of that size is built.
 func (b *budget) textSize(n int64) error {
-	if b.err != nil {
-		return b.err
+	if err := b.memory(n); err != nil {
+		return err
 	}
 
-	if n < 0 || n > b.limits.Bytes-b.bytes {
-		return b.fail("bytes of text", b.limits.Bytes)
-	}
-
-	return b.text(int(n))
+	return b.step(1)
 }
 
 // enter and leave count the nesting of the evaluation.

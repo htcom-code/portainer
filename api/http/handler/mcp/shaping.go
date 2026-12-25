@@ -36,20 +36,32 @@ const (
 
 const selectDescription = "Optional JMESPath expression to project the response server-side. " +
 	"Use it on noisy endpoints to drop fields you don't need — e.g. " +
-	"`[].{id:Id,name:Name,type:Type}` for a list of environments, or " +
-	"`{kind:Kind,name:metadata.name,phase:status.phase}` for a single K8s object. " +
+	"`[].{id:Id,name:Name,type:Type}` for a list of environments, " +
+	"`{kind:Kind,name:metadata.name,phase:status.phase}` for a single K8s object, or " +
+	"`items[?status.phase!='Running'].metadata.name` to filter. " +
+	"A subset of JMESPath is supported: fields, indexes, slices, `[*]`/`[]` projections, " +
+	"`[?…]` filters with comparisons and &&, ||, !, pipes, one level of multi-select " +
+	"(`[a,b]` or `{k:a}`, nesting allowed, but not applied to the result of another multi-select), " +
+	"and the functions length, contains, starts_with, ends_with, keys, values, sort, sort_by, " +
+	"min_by, max_by, reverse, sum, avg, min, max, abs, ceil, floor, type, to_number and join. " +
 	"Omit to receive the full response (subject to the global size cap)."
+
+// selectSubsetHelp ends the refusal of an expression outside the subset.
+const selectSubsetHelp = "Supported: fields, indexes, slices, [*] and [] projections, [?…] filters, pipes, " +
+	"string/number/boolean/null literals, a multi-select ([a,b] or {k:a}) that is not applied to the result of another one, " +
+	"and the functions length, contains, starts_with, ends_with, keys, values, sort, sort_by, min_by, max_by, reverse, " +
+	"sum, avg, min, max, abs, ceil, floor, type, to_number and join. " +
+	"Examples: `[].{id:Id,name:Name}` · `items[?status.phase=='Running'].metadata.name` · `sort_by(@, &Name)[0:5].Name`"
 
 var (
 	errNotJSON       = errors.New("response was not JSON")
 	errSelectTooLong = fmt.Errorf("`select` is longer than %d characters", maxSelectLength)
 )
 
-// project applies a JMESPath expression to a decoded JSON document. The
-// evaluation is bounded by the evaluator itself: it counts the steps it
-// takes, the elements and the text it allocates and its nesting, and it stops
-// when the context ends. No property of the expression's text is relied on
-// beyond its length.
+// project applies a JMESPath expression to a decoded JSON document. Only the
+// subset of the language is accepted whose cost is linear in the document by
+// construction; the evaluator refuses everything else before it evaluates
+// anything, and keeps a budget of steps and memory as a second line.
 func project(ctx context.Context, data any, expression string) (any, error) {
 	if utf8.RuneCountInString(expression) > maxSelectLength {
 		return nil, errSelectTooLong
@@ -57,9 +69,14 @@ func project(ctx context.Context, data any, expression string) (any, error) {
 
 	result, err := jmespath.Search(ctx, expression, data, jmespath.DefaultLimits)
 
-	var limit *jmespath.LimitError
+	var (
+		subset *jmespath.SubsetError
+		limit  *jmespath.LimitError
+	)
 
 	switch {
+	case errors.As(err, &subset):
+		return nil, fmt.Errorf("`select` is not supported as written: %s. %s", subset.Reason, selectSubsetHelp)
 	case errors.As(err, &limit):
 		return nil, fmt.Errorf("`select` is too expensive to evaluate: %w. Select fewer fields at once, or filter less", err)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

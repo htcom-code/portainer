@@ -18,7 +18,7 @@ import (
 
 // testLimits are small enough that an expression which exceeds them does so
 // within milliseconds.
-var testLimits = Limits{Steps: 200_000, Elements: 100_000, Bytes: 1 << 20, Depth: 64}
+var testLimits = Limits{Steps: 200_000, Bytes: 4 << 20, Depth: 64}
 
 func nest(depth int, wrap func(inner string) string) string {
 	expression := "`0`"
@@ -39,7 +39,7 @@ func measure(t *testing.T, expression string, data any, limits Limits) (elapsed 
 	runtime.ReadMemStats(&before)
 
 	start := time.Now()
-	_, err = Search(context.Background(), expression, data, limits)
+	_, err = search(context.Background(), expression, data, limits, false)
 	elapsed = time.Since(start)
 
 	runtime.ReadMemStats(&after)
@@ -47,17 +47,12 @@ func measure(t *testing.T, expression string, data any, limits Limits) (elapsed 
 	return elapsed, after.TotalAlloc - before.TotalAlloc, err
 }
 
-// Expressions that ask for exponentially more work than their length. Each is
-// refused by the budget, whichever construct does the multiplying: nothing
-// here depends on recognising the expression.
-func TestSearch_expensiveExpressionsAreStopped(t *testing.T) {
+// expensiveExpressions ask for exponentially more work than their length, or
+// for a multiple of a large document per character.
+func expensiveExpressions() []struct{ name, expression, data string } {
 	const ten = "`[0,0,0,0,0,0,0,0,0,0]`"
 
-	tests := []struct {
-		name       string
-		expression string
-		data       string
-	}{
+	return []struct{ name, expression, data string }{
 		{name: "nested projections over a literal", expression: nest(10, func(inner string) string { return ten + "[*].[" + inner + "]" }), data: `1`},
 		{name: "nested map over a literal", expression: nest(8, func(inner string) string { return "map(&" + inner + "," + ten + ")" }), data: `1`},
 		{name: "nested filters that keep nothing", expression: nest(9, func(inner string) string { return ten + "[?" + inner + "]" }), data: `1`},
@@ -75,8 +70,13 @@ func TestSearch_expensiveExpressionsAreStopped(t *testing.T) {
 		{name: "values of values", expression: strings.Repeat("[values(@),values(@)]|[]|", 60) + "@", data: `{"a":1,"b":2}`},
 		{name: "a search per element", expression: "map(&contains(`" + numberList(100) + "`, @), @)", data: numberList(50_000)},
 	}
+}
 
-	for _, tt := range tests {
+// The budget is the second line of defence: with the whole language allowed,
+// as in the compliance tests, each of these is stopped by it, whichever
+// construct does the multiplying.
+func TestBudget_expensiveExpressionsAreStopped(t *testing.T) {
+	for _, tt := range expensiveExpressions() {
 		t.Run(tt.name, func(t *testing.T) {
 			require.LessOrEqual(t, len(tt.expression), 2000, "the cases must fit the length limit of the caller")
 
@@ -91,6 +91,35 @@ func TestSearch_expensiveExpressionsAreStopped(t *testing.T) {
 			assert.Less(t, allocated, uint64(64<<20), "allocated %d MiB", allocated>>20)
 		})
 	}
+}
+
+// The first line: Search does not evaluate them at all. Nearly all are outside
+// the subset; the few that are inside it (the same linear operation written
+// many times over a large document) reach a limit.
+func TestSearch_expensiveExpressionsAreRefused(t *testing.T) {
+	refused := 0
+
+	for _, tt := range expensiveExpressions() {
+		var data any
+		require.NoError(t, json.Unmarshal([]byte(tt.data), &data))
+
+		start := time.Now()
+		_, err := Search(context.Background(), tt.expression, data, testLimits)
+
+		var (
+			subset *SubsetError
+			limit  *LimitError
+		)
+
+		require.True(t, errors.As(err, &subset) || errors.As(err, &limit), "%s: got %v", tt.name, err)
+		assert.Less(t, time.Since(start), time.Second, tt.name)
+
+		if subset != nil {
+			refused++
+		}
+	}
+
+	assert.GreaterOrEqual(t, refused, 12)
 }
 
 func wideObject(n int) string {
@@ -111,7 +140,7 @@ func numberList(n int) string {
 	return "[" + strings.Join(items, ",") + "]"
 }
 
-func TestSearch_limitsAreNamed(t *testing.T) {
+func TestBudget_limitsAreNamed(t *testing.T) {
 	big := make([]any, 1000)
 	for i := range big {
 		big[i] = "0123456789"
@@ -123,36 +152,39 @@ func TestSearch_limitsAreNamed(t *testing.T) {
 		limits     Limits
 		want       string
 	}{
-		{name: "steps", expression: "[*].[@,@,@]", limits: Limits{Steps: 100, Elements: 1 << 20, Bytes: 1 << 20, Depth: 64}, want: "expression exceeds the limit of 100 evaluation steps"},
-		{name: "elements", expression: "[*].[@,@,@]", limits: Limits{Steps: 1 << 20, Elements: 500, Bytes: 1 << 20, Depth: 64}, want: "expression exceeds the limit of 500 allocated elements"},
-		{name: "bytes", expression: "to_string(@)", limits: Limits{Steps: 1 << 20, Elements: 1 << 20, Bytes: 4096, Depth: 64}, want: "expression exceeds the limit of 4096 bytes of text"},
-		{name: "evaluation depth", expression: strings.Repeat("[", 20) + "@" + strings.Repeat("]", 20), limits: Limits{Steps: 1 << 20, Elements: 1 << 20, Bytes: 1 << 20, Depth: 8}, want: "expression exceeds the limit of 8 levels of nesting"},
-		{name: "parser depth", expression: strings.Repeat("(", 1000) + "@" + strings.Repeat(")", 1000), limits: Limits{Steps: 1 << 20, Elements: 1 << 20, Bytes: 1 << 20, Depth: 16}, want: "expression exceeds the limit of 16 levels of nesting"},
+		{name: "steps", expression: "[*].[@,@,@]", limits: Limits{Steps: 100, Bytes: 1 << 20, Depth: 64}, want: "expression exceeds the limit of 100 evaluation steps"},
+		{name: "memory of lists", expression: "[*].[@,@,@]", limits: Limits{Steps: 1 << 20, Bytes: 8000, Depth: 64}, want: "expression exceeds the limit of 8000 bytes of memory"},
+		{name: "memory of objects", expression: "[*].{a:@,b:@}", limits: Limits{Steps: 1 << 20, Bytes: 8000, Depth: 64}, want: "expression exceeds the limit of 8000 bytes of memory"},
+		{name: "memory of text", expression: "to_string(@)", limits: Limits{Steps: 1 << 20, Bytes: 4096, Depth: 64}, want: "expression exceeds the limit of 4096 bytes of memory"},
+		{name: "evaluation depth", expression: strings.Repeat("[", 20) + "@" + strings.Repeat("]", 20), limits: Limits{Steps: 1 << 20, Bytes: 1 << 20, Depth: 8}, want: "expression exceeds the limit of 8 levels of nesting"},
+		{name: "parser depth", expression: strings.Repeat("(", 1000) + "@" + strings.Repeat(")", 1000), limits: Limits{Steps: 1 << 20, Bytes: 1 << 20, Depth: 16}, want: "expression exceeds the limit of 16 levels of nesting"},
 	}
 
 	for _, tt := range tests {
-		_, err := Search(context.Background(), tt.expression, big, tt.limits)
+		_, err := search(context.Background(), tt.expression, big, tt.limits, false)
 		require.EqualError(t, err, tt.want, tt.name)
 	}
 
 	// The same expressions are fine within the default limits.
-	for _, tt := range tests[:3] {
-		_, err := Search(context.Background(), tt.expression, big, DefaultLimits)
+	for _, tt := range tests[:4] {
+		_, err := search(context.Background(), tt.expression, big, DefaultLimits, false)
 		require.NoError(t, err, tt.name)
 	}
+
+	assert.Equal(t, Limits{Steps: 5_000_000, Bytes: 32 << 20, Depth: 64}, DefaultLimits)
 }
 
 // A caller that has gone away stops the evaluation: the context is looked at
 // every few thousand steps.
-func TestSearch_stopsWhenTheContextEnds(t *testing.T) {
+func TestBudget_stopsWhenTheContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	unlimited := Limits{Steps: 1 << 40, Elements: 1 << 40, Bytes: 1 << 40, Depth: 64}
+	unlimited := Limits{Steps: 1 << 40, Bytes: 1 << 40, Depth: 64}
 	expression := nest(9, func(inner string) string { return "`[0,0,0,0,0,0,0,0,0,0]`[?" + inner + "]" })
 
 	start := time.Now()
-	_, err := Search(ctx, expression, nil, unlimited)
+	_, err := search(ctx, expression, nil, unlimited, false)
 
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Less(t, time.Since(start), time.Second)
@@ -161,14 +193,14 @@ func TestSearch_stopsWhenTheContextEnds(t *testing.T) {
 	defer cancel()
 
 	start = time.Now()
-	_, err = Search(ctx, expression, nil, unlimited)
+	_, err = search(ctx, expression, nil, unlimited, false)
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), 2*time.Second)
 }
 
 // The budgeted replacements behave like the functions they replace.
-func TestSearch_budgetedOperationsKeepTheirMeaning(t *testing.T) {
+func TestBudget_operationsKeepTheirMeaning(t *testing.T) {
 	var data any
 	require.NoError(t, json.Unmarshal([]byte(`{"a": [1, "two", null, true, {"k": [1, 2]}, 1.5], "b": {"z": 1, "y": "é\"<>&"}, "s": "text"}`), &data))
 
@@ -193,7 +225,7 @@ func TestSearch_budgetedOperationsKeepTheirMeaning(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		got, err := Search(context.Background(), tt.expression, data, DefaultLimits)
+		got, err := search(context.Background(), tt.expression, data, DefaultLimits, false)
 		require.NoError(t, err, tt.expression)
 
 		encoded, err := json.Marshal(got)
@@ -206,7 +238,7 @@ func TestSearch_budgetedOperationsKeepTheirMeaning(t *testing.T) {
 // projections, filters, flattening, multi-selects, pipes and functions. None
 // may run long or allocate much, whatever it turns out to be; most are valid
 // and many are expensive.
-func TestSearch_randomExpressionsAreBounded(t *testing.T) {
+func TestBudget_randomExpressionsAreBounded(t *testing.T) {
 	var data any
 	require.NoError(t, json.Unmarshal([]byte(`{"items": `+numberList(200)+`, "obj": `+wideObject(50)+`, "s": "some text", "nested": [[1,2],[3,[4,5]]]}`), &data))
 
@@ -215,11 +247,12 @@ func TestSearch_randomExpressionsAreBounded(t *testing.T) {
 	const runs = 3000
 
 	// Tight limits, so that a good share of the expressions reaches one.
-	limits := Limits{Steps: 20_000, Elements: 10_000, Bytes: 64 << 10, Depth: 64}
+	limits := Limits{Steps: 20_000, Bytes: 256 << 10, Depth: 64}
 
-	// 16 bytes per element and per step, the text four times over, and room
-	// for the parser and the literals of a 2,000 character expression.
-	allocationBound := uint64(4*limits.Bytes + 64*limits.Elements + 16*limits.Steps + 2<<20)
+	// Four times what was charged, since slices and tables grow by doubling
+	// and leave garbage behind; a few words per step; and room for the parser
+	// and the literals of a 2,000 character expression.
+	allocationBound := uint64(4*limits.Bytes + 32*limits.Steps + 2<<20)
 
 	stopped, succeeded := 0, 0
 
@@ -325,7 +358,7 @@ func randomExpression(rng *rand.Rand, depth int) string {
 // The result of join repeats its separator once per gap: a long separator and
 // a list of empty strings make it far larger than the arguments. Each stage
 // here multiplies the text by sixty.
-func TestSearch_joinCannotOutgrowTheLimit(t *testing.T) {
+func TestBudget_joinCannotOutgrowTheLimit(t *testing.T) {
 	empties := "`[" + strings.TrimSuffix(strings.Repeat(`"",`, 60), ",") + "]`"
 	expression := "to_string(@) | join(@," + empties + ") | join(@," + empties + ") | join(@," + empties + ")"
 
@@ -335,7 +368,7 @@ func TestSearch_joinCannotOutgrowTheLimit(t *testing.T) {
 
 	var limit *LimitError
 	require.ErrorAs(t, err, &limit, "got %v", err)
-	assert.Equal(t, "bytes of text", limit.Limit)
+	assert.Equal(t, "bytes of memory", limit.Limit)
 	assert.Less(t, elapsed, time.Second)
 	assert.Less(t, allocated, uint64(2*DefaultLimits.Bytes), "allocated %d MiB", allocated>>20)
 
@@ -349,20 +382,20 @@ func TestSearch_joinCannotOutgrowTheLimit(t *testing.T) {
 	assert.Less(t, allocated, uint64(2*DefaultLimits.Bytes), "allocated %d MiB", allocated>>20)
 
 	// Within the limit it is the join it always was.
-	result, err := Search(context.Background(), "join(', ', @)", []any{"a", "b", "c"}, DefaultLimits)
+	result, err := search(context.Background(), "join(', ', @)", []any{"a", "b", "c"}, DefaultLimits, false)
 	require.NoError(t, err)
 	assert.Equal(t, "a, b, c", result)
 
-	result, err = Search(context.Background(), "[join('-', `[]`), join('-', `[\"x\"]`)]", true, DefaultLimits)
+	result, err = search(context.Background(), "[join('-', `[]`), join('-', `[\"x\"]`)]", true, DefaultLimits, false)
 	require.NoError(t, err)
 	assert.Equal(t, []any{"", "x"}, result)
 }
 
 // The upstream interpreter panics on some badly typed function calls, for
 // example merge() of something that is not an object. That is an error here.
-func TestSearch_panicsBecomeErrors(t *testing.T) {
+func TestBudget_panicsBecomeErrors(t *testing.T) {
 	for _, expression := range []string{"merge(@, `[1]`)", "merge(`1`, `2`)"} {
-		_, err := Search(context.Background(), expression, map[string]any{"a": 1}, DefaultLimits)
+		_, err := search(context.Background(), expression, map[string]any{"a": 1}, DefaultLimits, false)
 		require.ErrorContains(t, err, "invalid expression", expression)
 	}
 }
@@ -439,4 +472,32 @@ func randomChain(rng *rand.Rand, stages int) string {
 	}
 
 	return expression
+}
+
+// An error never contains a value. Upstream formatted the offending argument
+// into its type errors: for a value that shares a sub-value in two million
+// places that is gigabytes of text, and for any value it is data in an error.
+func TestBudget_errorsNameTypesNotValues(t *testing.T) {
+	expression := strings.Repeat("[@,@]|", 21) + "abs(@)"
+
+	elapsed, allocated, err := measure(t, expression, "secret-value", testLimits)
+	require.EqualError(t, err, "invalid argument type array, expected one of: number")
+	assert.Less(t, elapsed, time.Second)
+	assert.Less(t, allocated, uint64(1<<20))
+
+	for expression, want := range map[string]string{
+		"abs(@)":            "invalid argument type string, expected one of: number",
+		"length(`5`)":       "invalid argument type number, expected one of: array, object, string",
+		"sort_by(@, &a)":    "invalid argument type string, expected one of: array",
+		"starts_with(@, a)": "invalid argument type null, expected one of: string",
+		"nope(@)":           "unknown function: nope",
+	} {
+		_, err := search(context.Background(), expression, "secret-value", DefaultLimits, false)
+		require.EqualError(t, err, want, expression)
+	}
+
+	// Syntax errors quote the expression, which is the caller's own text.
+	_, err = Search(context.Background(), "a.[", "secret-value", DefaultLimits)
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "secret-value")
 }

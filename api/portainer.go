@@ -1330,7 +1330,8 @@ type (
 		// endpoint is read-only: only GET and HEAD operations are served and
 		// the proxy tools accept GET only. With writes allowed a caller can
 		// deploy arbitrary workloads, so the other restrictions no longer
-		// bound what it can reach.
+		// bound what it can reach: it can start a container or run a command
+		// that prints secrets, whatever ExposeSecretValues says.
 		AllowWrites bool `json:"AllowWrites" example:"false"`
 		// EnableProxy serves the docker_proxy and kubernetes_proxy tools,
 		// which forward arbitrary requests to the Docker and Kubernetes API

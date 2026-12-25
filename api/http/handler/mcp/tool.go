@@ -160,7 +160,7 @@ func (h *Handler) callTool(ctx context.Context, tool *Tool, rawArguments json.Ra
 
 	// Serving the guide costs nothing; everything else takes a slot.
 	if tool.local == nil {
-		release, limited := h.limiter.acquire(call.credential.Fingerprint())
+		release, limited := h.limiter.acquire(call.user)
 		if limited != nil {
 			return errorResult(limited.Error())
 		}
@@ -218,7 +218,7 @@ func (h *Handler) callOperation(ctx context.Context, call callInfo, tool *Tool, 
 
 	selectExpression := scalarText(arguments[selectArgument])
 
-	result, err := h.shape(ctx, body, shapeOptions{
+	result, err := h.shape(ctx, call.user, body, shapeOptions{
 		selectExpression:   selectExpression,
 		exposeSecretValues: call.settings.ExposeSecretValues,
 		redact:             redact,
@@ -263,7 +263,7 @@ func (h *Handler) callProxy(ctx context.Context, call callInfo, tool *Tool, argu
 		return []string{emptyBodyText(resp)}, false, nil
 	}
 
-	result, err := h.shape(ctx, body, shapeOptions{
+	result, err := h.shape(ctx, call.user, body, shapeOptions{
 		selectExpression:   scalarText(arguments[selectArgument]),
 		exposeSecretValues: call.settings.ExposeSecretValues,
 	})
@@ -294,21 +294,56 @@ const largeBodyBytes = 1 << 20
 // One large response at a time is shaped in the whole process, so that the
 // calls in progress hold their bodies and no more. A call that waits for its
 // turn gives up when its request ends.
-func (h *Handler) shape(ctx context.Context, body string, options shapeOptions) (shaped, error) {
+func (h *Handler) shape(ctx context.Context, user, body string, options shapeOptions) (shaped, error) {
 	passedThrough := options.exposeSecretValues && options.selectExpression == ""
 
 	if h.largeShaping == nil || len(body) < largeBodyBytes || passedThrough {
 		return shapeBody(ctx, body, options)
 	}
 
+	// One waiting call per user: a waiting call holds its response, and a
+	// user who could queue several would hold as many of them as there are
+	// slots, and keep everyone else's large responses waiting behind them.
+	if !h.startWaiting(user) {
+		return shaped{}, errors.New("Another large response of yours is still being processed; wait for that call to finish, then try again")
+	}
+
 	select {
 	case h.largeShaping <- struct{}{}:
+		h.stopWaiting(user)
+
 		defer func() { <-h.largeShaping }()
 	case <-ctx.Done():
+		h.stopWaiting(user)
+
 		return shaped{}, fmt.Errorf("gave up waiting to process a large response: %w", ctx.Err())
 	}
 
 	return shapeBody(ctx, body, options)
+}
+
+func (h *Handler) startWaiting(user string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if h.waitingLarge[user] {
+		return false
+	}
+
+	if h.waitingLarge == nil {
+		h.waitingLarge = map[string]bool{}
+	}
+
+	h.waitingLarge[user] = true
+
+	return true
+}
+
+func (h *Handler) stopWaiting(user string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	delete(h.waitingLarge, user)
 }
 
 // errorBody prepares the body of a failed response for an error text: secret
@@ -317,7 +352,7 @@ func (h *Handler) shape(ctx context.Context, body string, options shapeOptions) 
 // megabytes of upstream output.
 func (h *Handler) errorBody(ctx context.Context, body string, call callInfo, redact redactOptions) string {
 	if !call.settings.ExposeSecretValues {
-		if result, err := h.shape(ctx, body, shapeOptions{redact: redact}); err == nil {
+		if result, err := h.shape(ctx, call.user, body, shapeOptions{redact: redact}); err == nil {
 			body = result.text
 		}
 	}
@@ -383,8 +418,12 @@ func textResult(texts ...string) *mcpsdk.CallToolResult {
 	return &mcpsdk.CallToolResult{Content: content}
 }
 
+// maxErrorText bounds every tool error, whatever produced it: the response
+// cap does not apply to errors.
+const maxErrorText = 2000
+
 func errorResult(text string) *mcpsdk.CallToolResult {
-	result := textResult(text)
+	result := textResult(truncateRunes(text, maxErrorText))
 	result.IsError = true
 
 	return result

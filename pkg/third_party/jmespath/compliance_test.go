@@ -96,7 +96,7 @@ func runTestSuite(assert *assert.Assertions, testsuite TestSuite, filename strin
 func runSyntaxTestCase(assert *assert.Assertions, given interface{}, testcase TestCase, filename string) {
 	// Anything with an .Error means that we expect that JMESPath should return
 	// an error when we try to evaluate the expression.
-	_, err := Search(context.Background(), testcase.Expression, given, DefaultLimits)
+	_, err := search(context.Background(), testcase.Expression, given, DefaultLimits, false)
 	assert.NotNil(err, fmt.Sprintf("Expression: %s", testcase.Expression))
 }
 
@@ -116,7 +116,7 @@ func runTestCase(assert *assert.Assertions, given interface{}, testcase TestCase
 		assert.Fail(errMsg)
 		return
 	}
-	actual, err := Search(context.Background(), testcase.Expression, given, DefaultLimits)
+	actual, err := search(context.Background(), testcase.Expression, given, DefaultLimits, false)
 	if assert.Nil(err, fmt.Sprintf("Expression: %s", testcase.Expression)) {
 		assert.Equal(testcase.Result, actual, fmt.Sprintf("Expression: %s", testcase.Expression))
 	}

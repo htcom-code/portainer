@@ -3,15 +3,20 @@ package mcp
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/inprocess"
+	"github.com/portainer/portainer/api/http/security"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 )
 
 // callInfo is what a tool call needs to know about the MCP request it serves.
 type callInfo struct {
 	credential inprocess.Credential
+	// user identifies the Portainer user behind the credential. Limits are
+	// counted per user, not per credential: a user can create API keys.
+	user       string
 	remoteAddr string
 	host       string
 	// settings are the MCP settings in effect for the request.
@@ -55,8 +60,15 @@ func withCaller(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		credential, _ := credentialFromRequest(r)
 
+		// The bouncer has authenticated the request by now.
+		user := credential.Fingerprint()
+		if tokenData, err := security.RetrieveTokenData(r); err == nil && tokenData != nil {
+			user = "user:" + strconv.Itoa(int(tokenData.ID))
+		}
+
 		ctx := context.WithValue(r.Context(), callContextKey{}, callInfo{
 			credential: credential,
+			user:       user,
 			remoteAddr: r.RemoteAddr,
 			host:       r.Host,
 			settings:   settingsFromContext(r.Context()),

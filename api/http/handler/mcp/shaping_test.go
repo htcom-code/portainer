@@ -205,10 +205,11 @@ func TestCapText(t *testing.T) {
 	assert.Equal(t, 50_000, maxResponseCharacters)
 }
 
-// A select must not be able to exhaust the server. The evaluator bounds its
-// own work, so nothing here depends on what the expression looks like: the
-// same error comes back whichever construct does the multiplying. The
-// evaluator's own tests cover many more shapes, random ones included.
+// A select must not be able to exhaust the server. Only the part of JMESPath
+// whose cost is linear in the response is accepted; every expression that
+// multiplies is outside it and is refused before anything is evaluated. The
+// evaluator's own tests cover the subset, its linearity and the budget behind
+// it.
 func TestProject_expensiveExpressions(t *testing.T) {
 	t.Parallel()
 
@@ -243,8 +244,8 @@ func TestProject_expensiveExpressions(t *testing.T) {
 			start := time.Now()
 
 			_, err := project(t.Context(), decode(t, `[1, 2, 3]`), tt.expression)
-			require.ErrorContains(t, err, "`select` is too expensive to evaluate: expression exceeds the limit of ")
-			require.ErrorContains(t, err, "Select fewer fields at once")
+			require.ErrorContains(t, err, "`select` is not supported as written: ")
+			require.ErrorContains(t, err, "Examples: `[].{id:Id,name:Name}`")
 			assert.Less(t, time.Since(start), 10*time.Second)
 		})
 	}
@@ -286,17 +287,12 @@ func TestProject_expensiveExpressions(t *testing.T) {
 func TestShapeBody_hostileInput(t *testing.T) {
 	t.Parallel()
 
-	// A value that shares one sub-value in many places is small in memory
-	// and huge once serialized: the result is never written out past the
-	// output bound.
-	const stages = 14
+	// An accepted expression that repeats a linear operation very often over
+	// a large response still meets the budget behind the subset.
+	numbers := "[" + strings.TrimSuffix(strings.Repeat("1,", 200_000), ",") + "]"
 
-	body := `"` + strings.Repeat("x", 1000) + `"`
-
-	result, err := shapeBody(t.Context(), body, shapeOptions{selectExpression: strings.Repeat("[@,@]|", stages) + "[@,@]"})
-	require.NoError(t, err)
-	assert.True(t, result.partial, "2^15 copies of a kilobyte are cut at the output bound")
-	assert.Less(t, len(result.text), maxShapedBytes+2000)
+	_, err := shapeBody(t.Context(), numbers, shapeOptions{selectExpression: strings.Repeat("sort(@)|", 20) + "length(@)"})
+	require.ErrorContains(t, err, "`select` is too expensive to evaluate: expression exceeds the limit of 5000000 evaluation steps")
 
 	// A response nested deeper than the decoder and the redaction should
 	// follow is refused, with and without select.
@@ -309,7 +305,7 @@ func TestShapeBody_hostileInput(t *testing.T) {
 	}
 
 	// Brackets inside strings are text, not nesting.
-	result, err = shapeBody(t.Context(), `{"a": "`+strings.Repeat("[", 1000)+`", "b": "\"[[["}`, shapeOptions{selectExpression: "b"})
+	result, err := shapeBody(t.Context(), `{"a": "`+strings.Repeat("[", 1000)+`", "b": "\"[[["}`, shapeOptions{selectExpression: "b"})
 	require.NoError(t, err)
 	assert.Equal(t, `"\"[[["`, result.text)
 }

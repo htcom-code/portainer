@@ -48,6 +48,9 @@ type Handler struct {
 	// The settings can change at any time, the tools of a server cannot.
 	mu      sync.Mutex
 	servers map[string]*mcpsdk.Server
+	// waitingLarge holds the users with a call waiting for its turn to have
+	// a large response shaped.
+	waitingLarge map[string]bool
 }
 
 // Option configures a Handler.

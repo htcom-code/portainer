@@ -6,9 +6,10 @@ import (
 )
 
 const (
-	// maxCallsPerCaller is how many tool calls one caller may have in
-	// progress. A model works through its calls a few at a time.
-	maxCallsPerCaller = 4
+	// maxCallsPerCaller is how many tool calls one user may have in progress,
+	// with whatever credentials: a user can create API keys, so a limit per
+	// key would be no limit. It leaves most of the slots to others.
+	maxCallsPerCaller = 3
 	// maxCallsInProgress is how many tool calls may be in progress in all.
 	// A call can hold a response of several megabytes and its decoded form
 	// while it is shaped, so the number in progress bounds the memory the

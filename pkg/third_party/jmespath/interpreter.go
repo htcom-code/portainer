@@ -114,6 +114,9 @@ func (intr *treeInterpreter) execute(node ASTNode, value interface{}) (interface
 			return nil, nil
 		}
 		compareNode := node.children[2]
+		if err := intr.budget.value(); err != nil {
+			return nil, err
+		}
 		collected := []interface{}{}
 		for _, element := range sliceType {
 			result, err := intr.Execute(compareNode, element)
@@ -148,6 +151,9 @@ func (intr *treeInterpreter) execute(node ASTNode, value interface{}) (interface
 				return intr.flattenWithReflection(left)
 			}
 			return nil, nil
+		}
+		if err := intr.budget.value(); err != nil {
+			return nil, err
 		}
 		flattened := []interface{}{}
 		for _, element := range sliceType {
@@ -205,13 +211,16 @@ func (intr *treeInterpreter) execute(node ASTNode, value interface{}) (interface
 		if value == nil {
 			return nil, nil
 		}
+		if err := intr.budget.value(); err != nil {
+			return nil, err
+		}
 		collected := make(map[string]interface{})
 		for _, child := range node.children {
 			current, err := intr.Execute(child, value)
 			if err != nil {
 				return nil, err
 			}
-			if err := intr.budget.alloc(1); err != nil {
+			if err := intr.budget.entries(1); err != nil {
 				return nil, err
 			}
 			key := child.value.(string)
@@ -221,6 +230,9 @@ func (intr *treeInterpreter) execute(node ASTNode, value interface{}) (interface
 	case ASTMultiSelectList:
 		if value == nil {
 			return nil, nil
+		}
+		if err := intr.budget.value(); err != nil {
+			return nil, err
 		}
 		collected := []interface{}{}
 		for _, child := range node.children {
@@ -286,6 +298,9 @@ func (intr *treeInterpreter) execute(node ASTNode, value interface{}) (interface
 			}
 			return nil, nil
 		}
+		if err := intr.budget.value(); err != nil {
+			return nil, err
+		}
 		collected := []interface{}{}
 		var current interface{}
 		for _, element := range sliceType {
@@ -343,6 +358,9 @@ func (intr *treeInterpreter) execute(node ASTNode, value interface{}) (interface
 		values := make([]interface{}, len(mapType))
 		for _, value := range mapType {
 			values = append(values, value)
+		}
+		if err := intr.budget.value(); err != nil {
+			return nil, err
 		}
 		collected := []interface{}{}
 		for _, element := range values {
