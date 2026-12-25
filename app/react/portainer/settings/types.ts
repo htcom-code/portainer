@@ -289,4 +289,21 @@ export interface McpSettings {
   DisableGuidance: boolean;
   /** BASE, DOCKER, KUBERNETES, GITOPS, EDGE, ADMIN or ALL; empty means the default */
   Profiles: string[] | null;
+  /** Sign-in to the MCP endpoint with OAuth, next to access tokens */
+  OAuth?: McpOAuthSettings;
+}
+
+export interface McpOAuthSettings {
+  /** Serve the authorization server and accept its tokens at the MCP endpoint */
+  Enabled: boolean;
+  /** Hosts whose client ID metadata documents are fetched; null means the default, an empty list none */
+  ClientDocumentHosts: string[] | null;
+  /** Clients registered by an administrator */
+  Clients: McpOAuthClient[] | null;
+}
+
+export interface McpOAuthClient {
+  ID: string;
+  Name: string;
+  RedirectURIs: string[];
 }

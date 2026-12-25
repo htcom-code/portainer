@@ -33,8 +33,10 @@ export async function getSettings() {
   }
 }
 
-type OptionalSettings = Omit<Partial<Settings>, 'Edge'> & {
+type OptionalSettings = Omit<Partial<Settings>, 'Edge' | 'MCPSettings'> & {
   Edge?: Partial<Settings['Edge']>;
+  // Only the fields that are sent are changed
+  MCPSettings?: Partial<Settings['MCPSettings']>;
 };
 
 export async function updateSettings(settings: OptionalSettings) {
