@@ -74,6 +74,12 @@ linear operation hundreds of times over a large document still reaches it.
 
 ## What every built-in function can return
 
+What a function does with its arguments is charged before it runs, by the
+kind of work it does (`functionWork`): nothing for the functions that look at
+one value (`length` of a list of a million elements costs nothing), a step per
+element for the ones that scan, the elements for the ones that copy, and more
+steps for a sort. A slice is charged by what it copies.
+
 Nothing here is left to the premise that a function returns no more than it
 was given: the result of every function is charged after it returns (strings
 by their bytes, new lists and objects by their elements), and where a result

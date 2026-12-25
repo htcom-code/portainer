@@ -395,27 +395,37 @@ func (f *functionCaller) CallFunction(name string, arguments []interface{}, intr
 	if err != nil {
 		return nil, err
 	}
-	// The arguments are charged before the function runs: a function does
-	// work in proportion to them. Sorting compares more often than that,
-	// hence the factor. This says nothing about the size of the result: see
-	// the table in README.md for why each function's result is bounded by
-	// what is charged here, and the cases below for the ones it is not.
+	// What a function does with its arguments is charged before it runs, by
+	// the kind of work it does: nothing for the ones that look at one value,
+	// a step per element for the ones that scan a list, the elements for the
+	// ones that copy it, and more steps for a sort, which compares more often
+	// than once per element. This says nothing about the size of the result:
+	// see the table in README.md, and the cases below.
+	work, known := functionWork[name]
+	if !known {
+		work = worksCopy // the most expensive assumption
+	}
 	for _, arg := range resolvedArgs {
 		var err error
 		switch typed := arg.(type) {
 		case []interface{}:
-			if err = intr.budget.alloc(len(typed)); err == nil {
-				err = intr.budget.step(sortFactor * len(typed))
-			}
-			for _, item := range typed {
-				if text, ok := item.(string); ok && err == nil {
-					err = intr.budget.text(len(text))
+			switch work {
+			case worksScan:
+				err = intr.budget.step(len(typed))
+			case worksCopy:
+				err = intr.budget.alloc(len(typed))
+			case worksSort:
+				if err = intr.budget.alloc(len(typed)); err == nil {
+					err = intr.budget.step(sortFactor * len(typed))
 				}
 			}
 		case map[string]interface{}:
-			err = intr.budget.entries(len(typed))
-		case string:
-			err = intr.budget.text(len(typed))
+			switch work {
+			case worksScan:
+				err = intr.budget.step(len(typed))
+			case worksCopy, worksSort:
+				err = intr.budget.alloc(len(typed))
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -464,7 +474,10 @@ func (f *functionCaller) CallFunction(name string, arguments []interface{}, intr
 	case string:
 		err = intr.budget.text(len(typed))
 	case []interface{}:
-		if !sameList(typed, resolvedArgs) {
+		// The functions that copy or sort were charged for their result
+		// above; anything else that returns a list it was not given is
+		// charged here.
+		if work != worksCopy && work != worksSort && !sameList(typed, resolvedArgs) {
 			err = intr.budget.alloc(len(typed))
 		}
 	case map[string]interface{}:
@@ -490,6 +503,33 @@ func sameList(list []interface{}, arguments []interface{}) bool {
 // sortFactor is the number of steps charged per element of a list argument,
 // to account for the comparisons of a sort.
 const sortFactor = 24
+
+// functionWork says what a function does with a list or object argument.
+type workKind int
+
+const (
+	// worksOnOne: looks at the argument as one value, whatever its size.
+	worksOnOne workKind = iota
+	// worksScan: visits every element once.
+	worksScan
+	// worksCopy: builds a new list or object of the same size.
+	worksCopy
+	// worksSort: copies and sorts.
+	worksSort
+)
+
+var functionWork = map[string]workKind{
+	"abs": worksOnOne, "ceil": worksOnOne, "floor": worksOnOne, "length": worksOnOne,
+	"type": worksOnOne, "to_number": worksOnOne, "to_array": worksOnOne, "not_null": worksOnOne,
+	"starts_with": worksOnOne, "ends_with": worksOnOne,
+	// contains compares through the budget, to_string serializes through it,
+	// and the *_by functions evaluate their expression per element, each
+	// evaluation charged: one more step per element covers the loop.
+	"contains": worksScan, "to_string": worksScan, "max_by": worksScan, "min_by": worksScan,
+	"sum": worksScan, "avg": worksScan, "max": worksScan, "min": worksScan, "join": worksScan,
+	"keys": worksCopy, "values": worksCopy, "reverse": worksCopy, "merge": worksCopy, "map": worksCopy,
+	"sort": worksSort, "sort_by": worksSort,
+}
 
 // containsWithBudget is jpfContains with a comparison that is charged to the
 // budget and that does not panic on values that Go cannot compare with ==.

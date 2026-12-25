@@ -338,11 +338,19 @@ func (intr *treeInterpreter) execute(node ASTNode, value interface{}) (interface
 				sliceParams[i].N = *part
 			}
 		}
-		// A slice copies at most the list it is taken from.
-		if err := intr.budget.alloc(len(sliceType)); err != nil {
+		// A slice copies at most the list it is taken from, which is in
+		// memory already; what it copied is charged.
+		sliced, err := slice(sliceType, sliceParams)
+		if err != nil {
 			return nil, err
 		}
-		return slice(sliceType, sliceParams)
+		if err := intr.budget.value(); err != nil {
+			return nil, err
+		}
+		if err := intr.budget.alloc(len(sliced)); err != nil {
+			return nil, err
+		}
+		return sliced, nil
 	case ASTValueProjection:
 		left, err := intr.Execute(node.children[0], value)
 		if err != nil {

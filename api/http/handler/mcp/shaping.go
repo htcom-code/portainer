@@ -26,6 +26,9 @@ const maxResponseCharacters = 50_000
 const (
 	// maxSelectLength bounds the select expression, in characters.
 	maxSelectLength = 2000
+	// stepsPerResponseByte is how many evaluation steps a select gets per
+	// byte of the response, on top of the fixed allowance.
+	stepsPerResponseByte = 8
 	// maxJSONDepth bounds the nesting of a response that is decoded, because
 	// redaction and projection recurse over it.
 	maxJSONDepth = 200
@@ -62,12 +65,19 @@ var (
 // subset of the language is accepted whose cost is linear in the document by
 // construction; the evaluator refuses everything else before it evaluates
 // anything, and keeps a budget of steps and memory as a second line.
-func project(ctx context.Context, data any, expression string) (any, error) {
+func project(ctx context.Context, data any, expression string, bodySize int) (any, error) {
 	if utf8.RuneCountInString(expression) > maxSelectLength {
 		return nil, errSelectTooLong
 	}
 
-	result, err := jmespath.Search(ctx, expression, data, jmespath.DefaultLimits)
+	// The accepted expressions take a number of steps that is linear in the
+	// response, so the allowance grows with it: a filter over a list of
+	// millions of small values is honest work. The memory an evaluation may
+	// allocate does not grow.
+	limits := jmespath.DefaultLimits
+	limits.Steps += stepsPerResponseByte * int64(bodySize)
+
+	result, err := jmespath.Search(ctx, expression, data, limits)
 
 	var (
 		subset *jmespath.SubsetError
@@ -147,7 +157,7 @@ func shapeBody(ctx context.Context, body string, options shapeOptions) (shaped, 
 
 	if options.selectExpression != "" {
 		var err error
-		if data, err = project(ctx, data, options.selectExpression); err != nil {
+		if data, err = project(ctx, data, options.selectExpression, len(body)); err != nil {
 			return shaped{}, err
 		}
 	}

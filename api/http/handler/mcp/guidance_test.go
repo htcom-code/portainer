@@ -147,7 +147,7 @@ func TestGuide_selectExamplesAreSupported(t *testing.T) {
 	require.Greater(t, len(examples), 10)
 
 	for _, match := range examples {
-		_, err := project(t.Context(), map[string]any{}, match[1])
+		_, err := project(t.Context(), map[string]any{}, match[1], 2)
 		require.NoError(t, err, match[1])
 	}
 
@@ -170,7 +170,7 @@ func TestGuide_selectExamplesAreSupported(t *testing.T) {
 
 		// Whether the data fits is not the point here: the expression must
 		// be one that is evaluated at all.
-		if _, err := project(t.Context(), map[string]any{}, expression); err != nil {
+		if _, err := project(t.Context(), map[string]any{}, expression, 2); err != nil {
 			require.NotContains(t, err.Error(), "not supported as written", expression)
 			require.Contains(t, err.Error(), "invalid argument type", expression)
 		}
@@ -179,13 +179,13 @@ func TestGuide_selectExamplesAreSupported(t *testing.T) {
 	for _, expression := range []string{"[].{id:Id,name:Name}", "items[?status.phase=='Running'].metadata.name", "sort_by(@, &Name)[0:5].Name", "length(items)", "[].{id: Id, meta: {name: metadata.name}}"} {
 		require.Contains(t, guide, expression)
 
-		if _, err := project(t.Context(), []any{}, expression); err != nil {
+		if _, err := project(t.Context(), []any{}, expression, 2); err != nil {
 			require.NotContains(t, err.Error(), "not supported as written", expression)
 			require.Contains(t, err.Error(), "invalid argument type", expression)
 		}
 	}
 
 	// The one the guide shows as not working does not work.
-	_, err := project(t.Context(), []any{}, "[].{id: Id, m: metadata} | [].{id: id, name: m.name}")
+	_, err := project(t.Context(), []any{}, "[].{id: Id, m: metadata} | [].{id: id, name: m.name}", 2)
 	require.ErrorContains(t, err, "`select` is not supported as written")
 }

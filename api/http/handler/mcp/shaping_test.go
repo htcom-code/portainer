@@ -44,7 +44,7 @@ func TestProject(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		got, err := project(t.Context(), data, tt.expression)
+		got, err := project(t.Context(), data, tt.expression, 1000)
 
 		if tt.wantErr != nil {
 			require.Error(t, err, tt.expression)
@@ -243,7 +243,7 @@ func TestProject_expensiveExpressions(t *testing.T) {
 
 			start := time.Now()
 
-			_, err := project(t.Context(), decode(t, `[1, 2, 3]`), tt.expression)
+			_, err := project(t.Context(), decode(t, `[1, 2, 3]`), tt.expression, 9)
 			require.ErrorContains(t, err, "`select` is not supported as written: ")
 			require.ErrorContains(t, err, "Examples: `[].{id:Id,name:Name}`")
 			assert.Less(t, time.Since(start), 10*time.Second)
@@ -256,7 +256,8 @@ func TestProject_expensiveExpressions(t *testing.T) {
 		items[i] = `{"Id": 1, "Name": "n", "Type": 1, "URL": "u", "Status": 1, "Snapshots": [{"DockerVersion": "29"}], "metadata": {"name": "foo-1"}}`
 	}
 
-	large := decode(t, "["+strings.Join(items, ",")+"]")
+	largeText := "[" + strings.Join(items, ",") + "]"
+	large := decode(t, largeText)
 
 	for _, expression := range []string{
 		"[].{id:Id,name:Name,type:Type,url:URL,status:Status,docker:Snapshots[0].DockerVersion}",
@@ -264,42 +265,60 @@ func TestProject_expensiveExpressions(t *testing.T) {
 		"sort_by(@, &Name)[0:10].Name",
 		"length(@)",
 	} {
-		_, err := project(t.Context(), large, expression)
+		_, err := project(t.Context(), large, expression, len(largeText))
 		require.NoError(t, err, expression)
 	}
 
 	// The length limit stays: it bounds what is parsed at all.
-	_, err := project(t.Context(), large, strings.Repeat("a", maxSelectLength+1))
+	_, err := project(t.Context(), large, strings.Repeat("a", maxSelectLength+1), len(largeText))
 	require.EqualError(t, err, "`select` is longer than 2000 characters")
 
 	// It counts characters, not bytes.
-	_, err = project(t.Context(), large, `"`+strings.Repeat("é", maxSelectLength-2)+`"`)
+	_, err = project(t.Context(), large, `"`+strings.Repeat("é", maxSelectLength-2)+`"`, len(largeText))
 	require.NoError(t, err)
 
 	// A caller that is gone stops the evaluation.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err = project(ctx, large, "[].{id:Id,name:Name}")
+	_, err = project(ctx, large, "[].{id:Id,name:Name}", len(largeText))
 	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestShapeBody_hostileInput(t *testing.T) {
 	t.Parallel()
 
-	// An accepted expression that repeats a linear operation very often over
-	// a large response still meets the budget behind the subset.
-	numbers := "[" + strings.TrimSuffix(strings.Repeat("1,", 200_000), ",") + "]"
+	// A response of millions of small values, the worst case per byte: what
+	// reads, counts, slices or filters it works, what would copy all of it
+	// into new values meets the memory limit behind the subset.
+	numbers := "[" + strings.TrimSuffix(strings.Repeat("1,", 1_000_000), ",") + "]"
 
-	_, err := shapeBody(t.Context(), numbers, shapeOptions{selectExpression: strings.Repeat("sort(@)|", 20) + "length(@)"})
-	require.ErrorContains(t, err, "`select` is too expensive to evaluate: expression exceeds the limit of 5000000 evaluation steps")
+	for expression, want := range map[string]string{
+		"length(@)":               "1000000",
+		"[0]":                     "1",
+		"length([0:10])":          "10",
+		"sum(@)":                  "1000000",
+		"max(@)":                  "1",
+		"[?@ > `1`]":              "[]",
+		"[?@ == `2` || @ == `3`]": "[]",
+		"length(reverse(@))":      "1000000",
+	} {
+		result, err := shapeBody(t.Context(), numbers, shapeOptions{selectExpression: expression})
+		require.NoError(t, err, expression)
+		assert.Equal(t, want, result.text, expression)
+	}
+
+	for _, expression := range []string{"[*].{a:@}", "[*].[@,@,@]", "sort(@)", strings.Repeat("reverse(@)|", 20) + "length(@)"} {
+		_, err := shapeBody(t.Context(), numbers, shapeOptions{selectExpression: expression})
+		require.ErrorContains(t, err, "`select` is too expensive to evaluate: expression exceeds the limit of ", expression)
+	}
 
 	// A response nested deeper than the decoder and the redaction should
 	// follow is refused, with and without select.
 	deep := strings.Repeat("[", 100_000) + strings.Repeat("]", 100_000)
 
 	for _, expression := range []string{"", "[0]"} {
-		_, err = shapeBody(t.Context(), deep, shapeOptions{selectExpression: expression})
+		_, err := shapeBody(t.Context(), deep, shapeOptions{selectExpression: expression})
 		require.ErrorContains(t, err, "nested more than 200 levels deep", expression)
 		require.NotErrorIs(t, err, errNotJSON)
 	}
