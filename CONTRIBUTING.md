@@ -1,5 +1,17 @@
 # Contributing Guidelines
 
+## This fork
+
+This repository is `htcom-code/portainer`, a fork of Portainer Community Edition 2.45 LTS that carries its own features. Contributions to the fork follow the flow below. The rest of this document is upstream's guide and still applies to code style and commit format.
+
+1. **Issue first.** Open an issue in this repository before starting. Trivial changes that alter no behaviour (typos, formatting, comments) may skip it.
+2. **Branch** from `main`: `<type>/<issue-number>-<short-desc>`, for example `feat/12-mcp-endpoint`. The `release/2.45` branch mirrors upstream and receives no direct commits.
+3. **Commit** using the format in **Commit Message Format** below. This fork has no ticket ids, so leave out the `[XX-000]` suffix.
+4. **Pull request** against `main` with `Closes #N` (or `Refs #N` when the issue should stay open). Pull requests are squashed, so the title becomes the commit subject.
+5. **Local checks** before asking for review, since there is no CI yet: `make test-server`, `pnpm typecheck`, `pnpm lint`, `pnpm test`.
+
+Do not open issues or pull requests against `portainer/portainer` on behalf of this fork.
+
 Some basic conventions for contributing to this project.
 
 ## General
