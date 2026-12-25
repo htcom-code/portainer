@@ -6,6 +6,8 @@ import { storeReturnUrl, getReturnUrl, cleanReturnUrl } from '@/react/portainer/
 import { setLoginOAuthProvider } from '@/react/auth/loginMethod';
 import { autoLoginProvider, markAutoLoginAttempted, sessionDidNotHold } from '@/react/auth/autoLogin';
 
+const NO_RETURN_STATES = ['portainer.logout', 'portainer.auth', 'portainer.init'];
+
 class AuthenticationController {
   /* @ngInject */
   constructor(
@@ -113,6 +115,12 @@ class AuthenticationController {
     const path = new URL(returnUrl, this.$window.location.href).hash.replace(/^#!/, '');
     const match = this.$urlService.match({ path });
     if (match?.rule?.type !== 'STATE' || match.rule.state.name === this.$state.current.name) {
+      return false;
+    }
+
+    // A login never leads to the logout, to a login screen or to the first set-up, whatever was stored
+    // and however it was spelled: the router says which state the address is, and that is what is checked.
+    if (NO_RETURN_STATES.some((name) => match.rule.state.name === name || match.rule.state.name.startsWith(`${name}.`))) {
       return false;
     }
 

@@ -1,10 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getReturnUrl } from '@/react/portainer/helpers/returnUrl';
+import { suppressConsoleLogs } from '@/setup-tests/suppress-console';
 
 import {
+  leaveForLogin,
   rememberRoute,
-  routeOf,
+  resetLeaving,
   routeRequiresAuthentication,
 } from './unauthenticated';
 
@@ -27,12 +29,6 @@ describe('routeRequiresAuthentication', () => {
     ['', true],
   ])('%s -> %s', (hash, expected) => {
     expect(routeRequiresAuthentication(hash)).toBe(expected);
-  });
-
-  it('reads the route out of the hash', () => {
-    expect(routeOf('#!/settings/auth?x=1')).toBe('/settings/auth');
-    expect(routeOf('#!/')).toBe('/');
-    expect(routeOf('')).toBe('/');
   });
 });
 
@@ -65,4 +61,37 @@ describe('rememberRoute', () => {
       expect(getReturnUrl()).toBeNull();
     }
   );
+});
+
+describe('leaveForLogin', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    resetLeaving();
+    suppressConsoleLogs();
+  });
+
+  it('remembers the route, goes to the logout route and reloads, once', () => {
+    window.location.hash = '#!/users';
+    const reload = vi.fn();
+
+    expect(leaveForLogin(reload)).toBe(true);
+    expect(window.location.hash).toBe('#!/logout');
+    expect(getReturnUrl()).toBe('#!/users');
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    // further 401s of the same page change nothing, and above all do not remember the logout route
+    expect(leaveForLogin(reload)).toBe(false);
+    expect(getReturnUrl()).toBe('#!/users');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing on a route that needs no session', () => {
+    window.location.hash = '#!/auth';
+    const reload = vi.fn();
+
+    expect(leaveForLogin(reload)).toBe(false);
+    expect(window.location.hash).toBe('#!/auth');
+    expect(getReturnUrl()).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
 });

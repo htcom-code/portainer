@@ -19,7 +19,7 @@ import {
 } from '@/portainer/services/http-request.helper';
 import { dockerMaxAPIVersionInterceptor } from '@/portainer/services/dockerMaxApiVersionInterceptor';
 
-import { rememberRoute, routeRequiresAuthentication } from './unauthenticated';
+import { leaveForLogin } from './unauthenticated';
 
 export { parseAxiosError } from './utils/parseAxiosError';
 
@@ -127,24 +127,13 @@ export function agentInterceptor(config: InternalAxiosRequestConfig) {
 axios.interceptors.request.use(dockerMaxAPIVersionInterceptor);
 axios.interceptors.request.use(agentInterceptor);
 
-let isRedirectingToLogout = false;
-
 axios.interceptors.response.use(undefined, (error) => {
   if (
     error.response?.status === 401 &&
     !error.config.url.includes('/v2/') && // docker proxy through agent
-    !error.config.url.includes('/api/v4/') && // gitlab proxy
-    !isRedirectingToLogout &&
-    routeRequiresAuthentication()
+    !error.config.url.includes('/api/v4/') // gitlab proxy
   ) {
-    isRedirectingToLogout = true;
-    // eslint-disable-next-line no-console
-    console.error('Unauthorized request, logging out');
-    // The session is gone (expired, revoked, never there). Leave through the logout route, which cleans
-    // up and shows the login screen; it only calls the provider's logout for a logout the user asked for.
-    rememberRoute();
-    window.location.hash = '!/logout';
-    window.location.reload();
+    leaveForLogin();
   }
 
   return Promise.reject(error);

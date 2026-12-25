@@ -1,20 +1,5 @@
 import { storeReturnUrl } from '@/react/portainer/helpers/returnUrl';
-
-/**
- * Routes that do not need a session. A 401 received while one of them is displayed is not a lost
- * session: there is nothing to leave.
- */
-const UNAUTHENTICATED_ROUTES = [
-  '/logout',
-  '/internal-auth',
-  '/auth',
-  '/init/admin',
-];
-
-/** The route in a location hash: "#!/settings/auth?x=1" -> "/settings/auth" */
-export function routeOf(hash: string) {
-  return hash.replace(/^#!?/, '').split('?')[0].replace(/\/+$/, '') || '/';
-}
+import { isPublicRoute } from '@/react/auth/publicRoutes';
 
 /**
  * Whether the displayed route needs a session. The route is compared whole: "/settings/auth" is the
@@ -22,15 +7,48 @@ export function routeOf(hash: string) {
  * like anywhere else.
  */
 export function routeRequiresAuthentication(hash = window.location.hash) {
-  return !UNAUTHENTICATED_ROUTES.includes(routeOf(hash));
+  return !isPublicRoute(hash || '#');
 }
 
 /**
  * Remembers the displayed route so that the login that follows comes back to it. Only a route of this
  * application is kept ("#!/..."), never an address: it is replayed through the router after the login.
+ * What may be stored at all is decided by storeReturnUrl.
  */
 export function rememberRoute(hash = window.location.hash) {
-  if (/^#!\/[^/]/.test(hash) && routeRequiresAuthentication(hash)) {
+  if (/^#!\/[^/]/.test(hash)) {
     storeReturnUrl(hash);
   }
+}
+
+let isLeaving = false;
+
+/**
+ * The session is gone (expired, revoked, never there) while a route that needs one is displayed: remember
+ * the route, and leave through the logout route, which cleans up and shows the login screen. That route
+ * only calls the provider's logout for a logout the user asked for.
+ * Returns whether the application is leaving. `reload` is replaced in tests.
+ */
+export function leaveForLogin(reload: () => void = reloadPage) {
+  if (isLeaving || !routeRequiresAuthentication()) {
+    return false;
+  }
+
+  isLeaving = true;
+  // eslint-disable-next-line no-console
+  console.error('Unauthorized request, logging out');
+  rememberRoute();
+  window.location.hash = '!/logout';
+  reload();
+
+  return true;
+}
+
+/** A new page starts with a clean slate; tests that simulate the reload call this */
+export function resetLeaving() {
+  isLeaving = false;
+}
+
+function reloadPage() {
+  window.location.reload();
 }
