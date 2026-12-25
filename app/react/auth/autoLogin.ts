@@ -144,6 +144,12 @@ export function tooManyAutoLogins(now = Date.now()) {
  * says so instead of silently doing nothing.
  */
 export function autoLoginGaveUp(now = Date.now()) {
+  // After a logout the user asked for, automatic sign-in is held back because of that logout. The session
+  // did last: it was ended on purpose, however recently it had been opened.
+  if (wasLoggedOut()) {
+    return false;
+  }
+
   return sessionDidNotHold(now) || tooManyAutoLogins(now);
 }
 
@@ -191,6 +197,10 @@ export function resetAutoLogin() {
     if (window.sessionStorage.getItem(ATTEMPTED_KEY) !== null) {
       // this session was opened automatically: remember when, to notice if it does not hold
       window.sessionStorage.setItem(SUCCEEDED_KEY, String(Date.now()));
+    } else {
+      // this session was opened by hand: what becomes of it says nothing about automatic sign-in. The
+      // count of automatic sign-ins is kept, it is what bounds a loop.
+      window.sessionStorage.removeItem(SUCCEEDED_KEY);
     }
 
     window.sessionStorage.removeItem(ATTEMPTED_KEY);

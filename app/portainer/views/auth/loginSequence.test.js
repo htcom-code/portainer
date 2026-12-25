@@ -580,3 +580,50 @@ describe('a 401 that does not come from Portainer', () => {
     expect(page.auth.state.AuthenticationError).toMatch(/automatic sign-in has stopped/);
   });
 });
+
+describe('a logout the user asked for, right after an automatic sign-in', () => {
+  // The login screen said "You were signed in automatically, but the session did not last" to a user who
+  // had just chosen "Log out": the marker of the automatic sign-in was less than a minute old.
+  async function signInAutomatically() {
+    world = newWorld({ authenticationMethod: 3, providers: [{ ...PROVIDER, AutoLogin: true }] });
+    await open('/');
+    expect(world.leftFor).toHaveLength(1);
+    await returnFromProvider();
+    expect(currentState()).toBe('portainer.home');
+  }
+
+  async function logOutFromTheMenu() {
+    page.injector.get('$state').go('portainer.logout', { explicit: true });
+    await follow();
+  }
+
+  it('shows the login screen without a message, and does not sign in again', async () => {
+    await signInAutomatically();
+
+    await logOutFromTheMenu();
+
+    // the provider's logout page was the next stop; the browser then comes back to the application
+    expect(world.leftFor).toEqual([PROVIDER.LoginURL, PROVIDER.LogoutURI]);
+    await open('/');
+
+    expect(currentState()).toBe('portainer.auth');
+    expect(page.auth.state.AuthenticationError).toBe('');
+    expect(page.auth.state.loginInProgress).toBe(false);
+    expect(world.leftFor).toHaveLength(2);
+    expect(world.logins).toBe(1);
+  });
+
+  it('shows no message either after signing in again with the provider button and logging out', async () => {
+    await signInAutomatically();
+    await logOutFromTheMenu();
+    await open('/');
+
+    await returnFromProvider();
+    expect(world.logins).toBe(2);
+    await logOutFromTheMenu();
+    await open('/');
+
+    expect(currentState()).toBe('portainer.auth');
+    expect(page.auth.state.AuthenticationError).toBe('');
+  });
+});

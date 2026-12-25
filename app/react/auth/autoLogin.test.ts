@@ -209,6 +209,104 @@ describe('counting automatic sign-ins', () => {
   });
 });
 
+describe('autoLoginGaveUp after a logout the user asked for', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+  });
+
+  // what leaving a session does to the session storage
+  function leaveSession() {
+    keepAutoLoginMarkers(() => window.sessionStorage.clear());
+  }
+
+  it('is false when the user logs out within a minute of an automatic sign-in: the session did last', () => {
+    markAutoLoginAttempted();
+    resetAutoLogin();
+
+    leaveSession();
+    markLoggedOut();
+
+    expect(autoLoginGaveUp()).toBe(false);
+    // and the logout still keeps the tab from signing in again
+    expect(autoLoginProvider({ oauthActive: true, providers })).toBeUndefined();
+  });
+
+  it('is false after three automatic sign-ins in five minutes followed by a logout', () => {
+    const start = Date.now();
+    for (let round = 0; round < MAX_AUTO_LOGINS; round += 1) {
+      markAutoLoginAttempted(start + round * 90 * 1000);
+      resetAutoLogin();
+      leaveSession();
+    }
+    const now = start + MAX_AUTO_LOGINS * 90 * 1000;
+    expect(autoLoginGaveUp(now)).toBe(true);
+
+    markLoggedOut();
+
+    expect(autoLoginGaveUp(now)).toBe(false);
+    expect(
+      autoLoginProvider({ oauthActive: true, providers, now })
+    ).toBeUndefined();
+  });
+
+  it('is false after signing in by hand and logging out, within a minute of an earlier automatic sign-in', () => {
+    markAutoLoginAttempted();
+    resetAutoLogin();
+    leaveSession();
+    markLoggedOut();
+
+    // password or provider button
+    resetAutoLogin();
+    leaveSession();
+    markLoggedOut();
+
+    expect(autoLoginGaveUp()).toBe(false);
+  });
+
+  it('forgets the automatic sign-in once the user signed in by hand: losing that session is not its failure', () => {
+    markAutoLoginAttempted();
+    resetAutoLogin();
+    expect(sessionDidNotHold()).toBe(true);
+
+    // logs out, signs in by hand
+    leaveSession();
+    markLoggedOut();
+    resetAutoLogin();
+
+    expect(sessionDidNotHold()).toBe(false);
+  });
+
+  it('still counts a session that is lost without a logout', () => {
+    markAutoLoginAttempted();
+    resetAutoLogin();
+
+    leaveSession();
+
+    expect(autoLoginGaveUp()).toBe(true);
+    expect(autoLoginProvider({ oauthActive: true, providers })).toBeUndefined();
+  });
+
+  it('keeps the count through a logout: the sign-ins made before it still count afterwards', () => {
+    const start = Date.now();
+    for (let round = 0; round < MAX_AUTO_LOGINS; round += 1) {
+      markAutoLoginAttempted(start + round * 90 * 1000);
+      resetAutoLogin();
+      leaveSession();
+    }
+    markLoggedOut();
+
+    // the user signs in by hand, and that session is lost
+    resetAutoLogin();
+    leaveSession();
+
+    const now = start + MAX_AUTO_LOGINS * 90 * 1000;
+    expect(tooManyAutoLogins(now)).toBe(true);
+    expect(
+      autoLoginProvider({ oauthActive: true, providers, now })
+    ).toBeUndefined();
+  });
+});
+
 describe('keepAutoLoginMarkers', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
