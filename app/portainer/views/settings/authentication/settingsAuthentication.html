@@ -27,6 +27,7 @@
             is-loading="state.actionInProgress"
             value="settings.InternalAuthSettings"
             on-change="(onChangePasswordLength)"
+            disabled="!isPublicURLValid()"
           ></internal-auth>
 
           <ldap-settings

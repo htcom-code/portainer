@@ -5,6 +5,11 @@ import { buildLdapSettingsModel, buildAdSettingsModel } from '@/portainer/settin
 import { SERVER_TYPES } from '@/react/portainer/settings/AuthenticationView/ldap-options';
 import { AuthenticationMethod } from '@/react/portainer/settings/types';
 import { getDefaultValue as getDefaultSessionValue } from '@/react/portainer/settings/AuthenticationView/SessionLifetimeSelect';
+import { publicUrlPathMismatch, validatePublicURL } from '@/react/portainer/settings/AuthenticationView/OAuth/validation';
+import { baseHref } from '@/portainer/helpers/pathHelper';
+import { ModalType } from '@@/modals';
+import { confirm } from '@@/modals/confirm';
+import { buildConfirmButton } from '@@/modals/utils';
 
 angular.module('portainer.app').controller('SettingsAuthenticationController', SettingsAuthenticationController);
 
@@ -125,7 +130,40 @@ function SettingsAuthenticationController($q, $scope, $state, Notifications, Set
       });
   }
 
+  $scope.isPublicURLValid = function isPublicURLValid() {
+    return !$scope.settings || !validatePublicURL($scope.settings.PublicURL || '');
+  };
+
+  // A public URL on the host this page is viewed through, with another path than the page's own, cannot be
+  // right, and saving it signs out everyone who comes through that host at their next login.
+  async function confirmPublicURL() {
+    const mismatch = publicUrlPathMismatch($scope.settings.PublicURL || '', window.location.origin, baseHref());
+    if (!mismatch) {
+      return true;
+    }
+
+    return confirm({
+      title: 'This public URL does not match the address you are using',
+      message: `You are viewing Portainer under "${mismatch.pagePath}" on this host, and the public URL says "${mismatch.configuredPath}". If you save it, everyone who comes through this host, you included, will be signed out right after signing in: the browser will not send the session cookie back. To recover you would have to open Portainer at its own address (not through the gateway) and correct the public URL there. Save it anyway?`,
+      confirmButton: buildConfirmButton('Save anyway', 'danger'),
+      modalType: ModalType.Warn,
+    });
+  }
+
   $scope.saveSettings = function () {
+    if (!$scope.isPublicURLValid()) {
+      Notifications.error('Failure', {}, 'The public URL is not valid');
+      return;
+    }
+
+    confirmPublicURL().then((confirmed) => {
+      if (confirmed) {
+        $scope.$evalAsync(save);
+      }
+    });
+  };
+
+  function save() {
     const settings = angular.copy($scope.settings);
 
     const { settings: ldapSettings, uploadRequired, tlscaFile } = prepareLDAPSettings();
@@ -159,7 +197,7 @@ function SettingsAuthenticationController($q, $scope, $state, Notifications, Set
         $scope.state.uploadInProgress = false;
         $scope.state.actionInProgress = false;
       });
-  };
+  }
 
   function prepareLDAPSettings() {
     const tlscaCert = $scope.formValues.TLSCACert;

@@ -4,7 +4,7 @@ import { dispatchCacheRefreshEvent } from '@/portainer/services/http-request.hel
 import { isSameDocumentUrl, isValidReturnUrl } from '@/portainer/helpers/url-utils';
 import { storeReturnUrl, getReturnUrl, cleanReturnUrl } from '@/react/portainer/helpers/returnUrl';
 import { setLoginOAuthProvider } from '@/react/auth/loginMethod';
-import { autoLoginProvider, markAutoLoginAttempted } from '@/react/auth/autoLogin';
+import { autoLoginProvider, markAutoLoginAttempted, sessionDidNotHold } from '@/react/auth/autoLogin';
 
 class AuthenticationController {
   /* @ngInject */
@@ -298,6 +298,12 @@ class AuthenticationController {
         // relative, like the buttons: it follows the base of the page under a sub-path
         this.$window.location.href = provider.LoginURL;
         return;
+      }
+
+      // Signed in automatically moments ago, and here again without a session: say why nothing happens
+      if (!error && !this.Authentication.isAuthenticated() && this.state.showOAuthLogin && sessionDidNotHold()) {
+        this.state.AuthenticationError =
+          'You were signed in, but this browser did not keep the session. The public URL of Portainer may be wrong: an administrator can check it from the address of Portainer itself.';
       }
 
       this.state.loginInProgress = false;

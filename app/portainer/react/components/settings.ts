@@ -25,7 +25,13 @@ export const settingsModule = angular
   )
   .component(
     'internalAuth',
-    r2a(InternalAuth, ['onSaveSettings', 'isLoading', 'value', 'onChange'])
+    r2a(InternalAuth, [
+      'onSaveSettings',
+      'isLoading',
+      'value',
+      'onChange',
+      'disabled',
+    ])
   )
   .component(
     'authenticationMethodSelector',

@@ -2,6 +2,7 @@ import angular from 'angular';
 import { dispatchCacheRefreshEvent } from '@/portainer/services/http-request.helper';
 import { cleanReturnUrl } from '@/react/portainer/helpers/returnUrl';
 import { getLoginMethod, getLoginOAuthProvider, LoginMethod } from '@/react/auth/loginMethod';
+import { markLoggedOut } from '@/react/auth/autoLogin';
 
 const INITIAL_ADMIN_ID = 1;
 
@@ -29,7 +30,7 @@ class LogoutController {
    * UTILS FUNCTIONS SECTION
    */
   async logoutAsync() {
-    const error = this.$transition$.params().error;
+    const { error, explicit } = this.$transition$.params();
     const settings = await this.SettingsService.publicSettings();
     const isPasswordSession = this.isPasswordSession();
     const oauthLogoutURI = this.oauthLogoutURI(settings);
@@ -40,9 +41,18 @@ class LogoutController {
       // always clear the kubernetes cache
       dispatchCacheRefreshEvent();
 
-      cleanReturnUrl();
       this.LocalStorage.storeLogoutReason(error);
-      if (oauthLogoutURI && !isPasswordSession) {
+
+      // Only a logout the user asked for ends the session at the provider. This route is also how the
+      // application leaves when the session expired or was never there: calling the provider's logout
+      // then would end the user's single sign-on session for a page that merely needed a login.
+      if (explicit) {
+        cleanReturnUrl();
+        // the login screen that follows must not sign the user straight back in
+        markLoggedOut();
+      }
+
+      if (explicit && oauthLogoutURI && !isPasswordSession) {
         this.$window.location.href = oauthLogoutURI;
       } else {
         this.$state.go('portainer.auth', { reload: true });

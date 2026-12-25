@@ -13,7 +13,10 @@ import { completesHere } from './loginAddress';
  *  - the user logged out in this tab: sending them straight back in would undo the logout;
  *  - an automatic attempt was already made in this tab and did not end in a session: the provider
  *    returned an error, the account was refused, the user came back... Trying again would loop;
- *  - there is a message to show (a refused login, an expired session);
+ *  - an automatic sign-in succeeded moments ago and the user is back here without a session: the session
+ *    does not hold in this browser (its cookie is not coming back), and signing in again would go round
+ *    in circles through the provider;
+ *  - there is a message to show (a refused login);
  *  - the provider does not send the browser back to this address (Portainer reached at its own address
  *    while the provider returns to the gateway): the login could not complete here, and this address is
  *    the one an administrator uses when the gateway or the provider is broken.
@@ -23,6 +26,10 @@ import { completesHere } from './loginAddress';
  */
 const ATTEMPTED_KEY = 'portainer.OAUTH_AUTO_LOGIN_ATTEMPTED';
 const LOGGED_OUT_KEY = 'portainer.OAUTH_AUTO_LOGIN_LOGGED_OUT';
+const SUCCEEDED_KEY = 'portainer.OAUTH_AUTO_LOGIN_SUCCEEDED_AT';
+
+/** A session opened automatically is expected to last longer than this */
+const MIN_SESSION_MS = 60 * 1000;
 
 /** The parameter that asks for the login screen, in the query string or in the route */
 export const AUTO_LOGIN_PARAMETER = 'auto_login';
@@ -38,6 +45,8 @@ interface Context {
   hash?: string;
   /** The address of the application in this browser; defaults to the current one */
   here?: string;
+  /** The current time, in milliseconds; defaults to now */
+  now?: number;
 }
 
 /** The provider to go to right away, or undefined to show the login screen */
@@ -48,12 +57,17 @@ export function autoLoginProvider({
   search = '',
   hash = '',
   here,
+  now,
 }: Context) {
   if (!oauthActive || reason) {
     return undefined;
   }
 
   if (isAutoLoginSkipped(search, hash) || wasAttempted() || wasLoggedOut()) {
+    return undefined;
+  }
+
+  if (sessionDidNotHold(now)) {
     return undefined;
   }
 
@@ -87,13 +101,32 @@ export function markLoggedOut() {
   write(LOGGED_OUT_KEY);
 }
 
-/** Call when a session opens: the next visit to the login screen may sign in automatically again */
+/**
+ * Call when a session opens: the next time the login screen shows up without a session (expiry, a new
+ * visit), it may sign in automatically again.
+ */
 export function resetAutoLogin() {
   try {
+    if (window.sessionStorage.getItem(ATTEMPTED_KEY) !== null) {
+      // this session was opened automatically: remember when, to notice if it does not hold
+      window.sessionStorage.setItem(SUCCEEDED_KEY, String(Date.now()));
+    }
+
     window.sessionStorage.removeItem(ATTEMPTED_KEY);
     window.sessionStorage.removeItem(LOGGED_OUT_KEY);
   } catch {
     // no storage: nothing was written either
+  }
+}
+
+/** Whether an automatic sign-in succeeded moments ago although there is no session now */
+export function sessionDidNotHold(now = Date.now()) {
+  try {
+    const succeededAt = Number(window.sessionStorage.getItem(SUCCEEDED_KEY));
+
+    return succeededAt > 0 && now - succeededAt < MIN_SESSION_MS;
+  } catch {
+    return true;
   }
 }
 

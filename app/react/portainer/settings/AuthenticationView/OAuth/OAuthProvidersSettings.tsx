@@ -17,7 +17,7 @@ import { TextTip } from '@@/Tip/TextTip';
 
 import { OAuthProviderForm } from './OAuthProviderForm';
 import { kindOptions, newProvider } from './presets';
-import { validateProviders } from './validation';
+import { validateProviders, validatePublicURL } from './validation';
 
 export interface Props {
   providers?: OAuthProvider[];
@@ -60,7 +60,9 @@ export function OAuthProvidersSettings({
   const [editing, setEditing] = useState<number | undefined>();
 
   const errors = validateProviders(providers);
-  const hasErrors = errors.some((e) => Object.keys(e).length > 0);
+  const hasErrors =
+    errors.some((e) => Object.keys(e).length > 0) ||
+    !!validatePublicURL(publicUrl);
 
   return (
     <>

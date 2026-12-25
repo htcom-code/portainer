@@ -358,6 +358,21 @@ describe('onInit', () => {
       expect(controller.state.loginInProgress).toBe(false);
     });
 
+    it('stops and says so when the session opened automatically did not hold (a public URL with a wrong path)', async () => {
+      const { markAutoLoginAttempted, resetAutoLogin } = await import('@/react/auth/autoLogin');
+      // went to the provider, came back, the server answered 200...
+      markAutoLoginAttempted();
+      resetAutoLogin();
+
+      // ...and the next request was a 401: the login screen again
+      const { controller, $window } = buildLoginController({ settings });
+      await controller.onInit();
+
+      expect($window.location.href).toBe(AUTH_URL);
+      expect(controller.state.loginInProgress).toBe(false);
+      expect(controller.state.AuthenticationError).toMatch(/did not keep the session/);
+    });
+
     it('does nothing for a user who is already signed in', async () => {
       const { controller, $window } = buildLoginController({ settings, authenticated: true });
       controller.postLoginSteps = vi.fn();

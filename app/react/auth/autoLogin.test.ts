@@ -11,6 +11,7 @@ import {
   markAutoLoginAttempted,
   markLoggedOut,
   resetAutoLogin,
+  sessionDidNotHold,
 } from './autoLogin';
 
 const google: PublicOAuthProvider = {
@@ -122,12 +123,32 @@ describe('autoLoginProvider', () => {
     ).toBe(viaGateway);
   });
 
-  it('signs in automatically again once a session was opened', () => {
+  it('signs in automatically again once a session was opened by hand', () => {
     markLoggedOut();
-    markAutoLoginAttempted();
     resetAutoLogin();
 
     expect(autoLoginProvider({ oauthActive: true, providers })).toBe(gateway);
+  });
+
+  it('signs in automatically again when a session opened automatically ends later (expiry)', () => {
+    markAutoLoginAttempted();
+    resetAutoLogin();
+
+    const later = Date.now() + 10 * 60 * 1000;
+    expect(sessionDidNotHold(later)).toBe(false);
+    expect(
+      autoLoginProvider({ oauthActive: true, providers, now: later })
+    ).toBe(gateway);
+  });
+
+  it('stops when a session opened automatically is gone at once: its cookie is not coming back', () => {
+    // automatic sign-in, success...
+    markAutoLoginAttempted();
+    resetAutoLogin();
+
+    // ...and the login screen again a moment later, without a session
+    expect(sessionDidNotHold()).toBe(true);
+    expect(autoLoginProvider({ oauthActive: true, providers })).toBeUndefined();
   });
 });
 

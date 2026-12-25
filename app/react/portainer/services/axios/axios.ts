@@ -19,6 +19,8 @@ import {
 } from '@/portainer/services/http-request.helper';
 import { dockerMaxAPIVersionInterceptor } from '@/portainer/services/dockerMaxApiVersionInterceptor';
 
+import { rememberRoute, routeRequiresAuthentication } from './unauthenticated';
+
 export { parseAxiosError } from './utils/parseAxiosError';
 
 const portainerCacheHeader = 'X-Portainer-Cache';
@@ -133,26 +135,17 @@ axios.interceptors.response.use(undefined, (error) => {
     !error.config.url.includes('/v2/') && // docker proxy through agent
     !error.config.url.includes('/api/v4/') && // gitlab proxy
     !isRedirectingToLogout &&
-    isTransitionRequiresAuthentication()
+    routeRequiresAuthentication()
   ) {
     isRedirectingToLogout = true;
     // eslint-disable-next-line no-console
     console.error('Unauthorized request, logging out');
-    window.location.hash = '/logout';
+    // The session is gone (expired, revoked, never there). Leave through the logout route, which cleans
+    // up and shows the login screen; it only calls the provider's logout for a logout the user asked for.
+    rememberRoute();
+    window.location.hash = '!/logout';
     window.location.reload();
   }
 
   return Promise.reject(error);
 });
-
-const UNAUTHENTICATED_ROUTES = [
-  '/logout',
-  '/internal-auth',
-  '/auth',
-  '/init/admin',
-];
-function isTransitionRequiresAuthentication() {
-  return !UNAUTHENTICATED_ROUTES.some((route) =>
-    window.location.hash.includes(route)
-  );
-}

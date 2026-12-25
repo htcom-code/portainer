@@ -161,6 +161,9 @@ angular
         url: '/logout',
         params: {
           error: '',
+          // true when the user asked to log out; false when the session was lost or missing and the
+          // application only leaves through this route
+          explicit: false,
         },
         views: {
           'content@': {

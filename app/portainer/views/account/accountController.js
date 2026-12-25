@@ -25,7 +25,7 @@ angular.module('portainer.app').controller('AccountController', [
           Notifications.success('Success', 'Password successfully updated');
           StateManager.resetPasswordChangeSkips($scope.userID.toString());
           $scope.forceChangePassword = false;
-          $state.go('portainer.logout');
+          $state.go('portainer.logout', { explicit: true });
         } catch (err) {
           Notifications.error('Failure', err, err.msg);
         }

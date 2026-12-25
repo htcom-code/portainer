@@ -77,7 +77,7 @@ angular.module('portainer.app').controller('UserController', [
           Notifications.success('Success', 'Password successfully updated');
 
           if (isCurrentUser) {
-            $state.go('portainer.logout');
+            $state.go('portainer.logout', { explicit: true });
           } else {
             $state.reload();
           }
