@@ -84,6 +84,14 @@ func (w *challengeWriter) WriteHeader(status int) {
 
 func (w *challengeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// Flush keeps streamed answers working for code that asks the writer itself
+// whether it can flush.
+func (w *challengeWriter) Flush() {
+	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
+		flusher.Flush()
+	}
+}
+
 // offerOAuth marks the request as addressed to the MCP endpoint, which is
 // what lets the bouncer accept an OAuth access token on it, and announces
 // the authorization server on answers that refuse the credential. A token
