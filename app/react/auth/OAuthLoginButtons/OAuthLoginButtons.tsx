@@ -10,7 +10,7 @@ import {
 
 import { Icon } from '@@/Icon';
 
-import { loginHref } from '../loginAddress';
+import { completesHere, loginHref } from '../loginAddress';
 
 interface Props {
   providers?: PublicOAuthProvider[];
@@ -36,6 +36,15 @@ export function OAuthLoginButtons({ providers = [], onSelect }: Props) {
     return null;
   }
 
+  // The address the logins of these providers continue at, when it is not this one
+  const elsewhere = [
+    ...new Set(
+      providers
+        .filter((provider) => !completesHere(provider))
+        .map((provider) => provider.RedirectURI)
+    ),
+  ];
+
   return (
     <div className="flex w-full flex-col gap-2">
       {providers.map((provider) => (
@@ -49,6 +58,16 @@ export function OAuthLoginButtons({ providers = [], onSelect }: Props) {
           <Icon icon={icons[provider.Kind] || LogIn} />
           Login with {provider.Name}
         </a>
+      ))}
+
+      {elsewhere.map((address) => (
+        <p
+          key={address}
+          className="text-muted small !mb-0 text-center"
+          data-cy="auth-oauth-continues-at"
+        >
+          Continues at {address}
+        </p>
       ))}
     </div>
   );

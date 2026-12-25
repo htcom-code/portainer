@@ -12,7 +12,6 @@ import (
 	"github.com/portainer/portainer/api/internal/authorization"
 	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/api/publicurl"
-	"github.com/portainer/portainer/pkg/libhttp"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -182,37 +181,15 @@ func (handler *Handler) persistAndWriteToken(w http.ResponseWriter, r *http.Requ
 }
 
 // throughPublicURL tells whether the request came in through the public URL, as opposed to Portainer's
-// own address, which stays usable next to a gateway (and is the way back in when the public URL is wrong).
-// The signal is the host the browser asked for: the Host header, which a gateway is expected to forward,
-// or X-Forwarded-Host when it comes from a trusted proxy that rewrites Host. A gateway that rewrites Host
-// without being declared is not recognised, and its users get the cookies of a direct access: wider, but
-// sent back, where a cookie scoped to the wrong address would never be.
+// own address (see publicurl.ForRequest)
 func (handler *Handler) throughPublicURL(r *http.Request, settings *portainer.Settings) bool {
-	if !publicurl.IsSet(settings.PublicURL) {
-		return false
-	}
-
-	host := r.Host
-
-	if len(handler.TrustedProxies) > 0 {
-		if peer := libhttp.ParseRequestIP(r.RemoteAddr); peer != nil && libhttp.IsTrustedProxy(peer, handler.TrustedProxies) {
-			if forwarded := libhttp.LastCommaSeparated(r.Header.Get("X-Forwarded-Host")); forwarded != "" {
-				host = forwarded
-			}
-		}
-	}
-
-	return publicurl.MatchesHost(settings.PublicURL, host)
+	return handler.publicURLOf(r, settings) != ""
 }
 
 // publicURLOf returns the public URL when it applies to the request, and "" otherwise: everything derived
 // from it then falls back to what Portainer does without one.
 func (handler *Handler) publicURLOf(r *http.Request, settings *portainer.Settings) string {
-	if handler.throughPublicURL(r, settings) {
-		return settings.PublicURL
-	}
-
-	return ""
+	return publicurl.ForRequest(settings.PublicURL, r, handler.TrustedProxies)
 }
 
 // isSecureCookie tells whether the user reaches Portainer over HTTPS: the listener is TLS, the request

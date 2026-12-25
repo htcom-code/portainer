@@ -248,6 +248,7 @@ func (server *Server) Start(ctx context.Context) error {
 	settingsHandler.LDAPService = server.LDAPService
 	settingsHandler.SnapshotService = server.SnapshotService
 	settingsHandler.SetupTokenRequired = server.SetupToken != ""
+	settingsHandler.TrustedProxies = server.TrustedProxies
 
 	var sslHandler = sslhandler.NewHandler(requestBouncer)
 	sslHandler.SSLService = server.SSLService

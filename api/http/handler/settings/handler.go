@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"net"
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
@@ -30,6 +31,8 @@ type Handler struct {
 	LDAPService        portainer.LDAPService
 	SnapshotService    portainer.SnapshotService
 	SetupTokenRequired bool
+	// TrustedProxies are the proxies whose forwarded headers are believed (see publicurl.ForRequest)
+	TrustedProxies []*net.IPNet
 }
 
 // NewHandler creates a handler to manage settings operations.

@@ -1,10 +1,15 @@
 import { currentAddress } from '@/react/auth/loginAddress';
+import { baseHref } from '@/portainer/helpers/pathHelper';
 
 import { FormControl } from '@@/form-components/FormControl';
 import { Input } from '@@/form-components/Input';
 import { TextTip } from '@@/Tip/TextTip';
 
-import { validatePublicURL } from '../OAuth/validation';
+import {
+  normalizePublicURL,
+  publicUrlPathMismatch,
+  validatePublicURL,
+} from '../OAuth/validation';
 
 interface Props {
   value?: string;
@@ -18,9 +23,13 @@ interface Props {
 export function PublicUrlField({ value = '', onChange }: Props) {
   const error = validatePublicURL(value);
   const here = currentAddress();
-  // a typing mistake here scopes the cookies of the gateway's users to an address that does not exist
-  const elsewhere =
-    !!value.trim() && !error && `${value.trim().replace(/\/+$/, '')}/` !== here;
+  const publicUrl = `${normalizePublicURL(value)}/`;
+  const elsewhere = !!value.trim() && !error && publicUrl !== here;
+  // same host as this page, another path: this page is reached through the public URL's host, and what is
+  // about to be saved cannot be its path
+  const wrongPath =
+    elsewhere &&
+    !!publicUrlPathMismatch(value, window.location.origin, baseHref());
 
   return (
     <>
@@ -39,15 +48,29 @@ export function PublicUrlField({ value = '', onChange }: Props) {
         />
       </FormControl>
 
-      {elsewhere && (
+      {wrongPath && (
+        <div className="form-group">
+          <div className="col-sm-12">
+            <TextTip color="red">
+              You are looking at Portainer through {here}, on the same host as
+              this public URL but under another path. Saved like this, everyone
+              who comes through this host, you included, is signed out right
+              after signing in. It could then only be corrected from the address
+              of Portainer itself, not through the gateway.
+            </TextTip>
+          </div>
+        </div>
+      )}
+
+      {elsewhere && !wrongPath && (
         <div className="form-group">
           <div className="col-sm-12">
             <TextTip color="orange">
               You are looking at Portainer through {here}, not through this
               address. Check it carefully before saving: users who come through
               the public URL get cookies for exactly that host and path, and
-              cannot stay signed in if the path is wrong. This address keeps
-              working either way.
+              cannot stay signed in if the path is wrong. The address you are
+              using now is not affected and keeps working.
             </TextTip>
           </div>
         </div>

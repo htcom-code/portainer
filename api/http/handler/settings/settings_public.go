@@ -86,9 +86,7 @@ func (handler *Handler) settingsPublic(w http.ResponseWriter, r *http.Request) *
 
 	// The logout return address is the public URL only for a browser that came through it; a browser at
 	// Portainer's own address is not sent to the gateway after its logout
-	if !publicurl.MatchesHost(settings.PublicURL, r.Host) {
-		settings.PublicURL = ""
-	}
+	settings.PublicURL = publicurl.ForRequest(settings.PublicURL, r, handler.TrustedProxies)
 
 	publicSettings := generatePublicSettings(settings)
 	publicSettings.RequiresSetupToken = handler.SetupTokenRequired
