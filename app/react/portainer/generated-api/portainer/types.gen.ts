@@ -2029,6 +2029,86 @@ export type LdapCheckPayload = {
   LDAPSettings?: PortainerLdapSettings;
 };
 
+export type McpoauthGrantView = {
+  /**
+   * ClientID and ClientName are those of the client at the time of consent.
+   */
+  ClientID?: string;
+  ClientName?: string;
+  CreatedAt?: number;
+  ExpiresAt?: number;
+  Id?: number;
+  LastUsedAt?: number;
+  /**
+   * RedirectHost is where the client received its authorization.
+   */
+  RedirectHost?: string;
+  UserID?: number;
+  Username?: string;
+  /**
+   * Write is true when the application may make changes.
+   */
+  Write?: boolean;
+};
+
+export type McpoauthConsentDecidePayload = {
+  /**
+   * Approve is true to connect the application, false to refuse
+   */
+  Approve?: boolean;
+  /**
+   * Request is the sealed authorization request
+   */
+  Request: string;
+  /**
+   * Write allows the application to make changes. It only has an effect when the application asked for it and the MCP settings allow changes
+   */
+  Write?: boolean;
+};
+
+export type McpoauthConsentDecideResponse = {
+  /**
+   * RedirectURL is where the browser continues: the application's redirect URI, with the result
+   */
+  RedirectURL?: string;
+};
+
+export type McpoauthConsentInspectResponse = {
+  ClientID?: string;
+  /**
+   * ClientKind is "registered" (by an administrator) or "document" (the
+   * client describes itself in a document at the address ClientID).
+   */
+  ClientKind?: string;
+  ClientName?: string;
+  ExpiresAt?: number;
+  /**
+   * LoopbackOnly is true when the client only ever returns to this
+   * computer: any program on it can present itself as this client.
+   */
+  LoopbackOnly?: boolean;
+  /**
+   * RedirectHost is where the browser is sent after the decision.
+   */
+  RedirectHost?: string;
+  /**
+   * Resource is the MCP endpoint the access is for.
+   */
+  Resource?: string;
+  /**
+   * Username is the user the application would act for.
+   */
+  Username?: string;
+  /**
+   * WriteAvailable is true when the MCP settings allow changes.
+   */
+  WriteAvailable?: boolean;
+  /**
+   * WriteRequested is true when the client asked to make changes.
+   */
+  WriteRequested?: boolean;
+};
+
 export type MotdMotd = {
   ContentLayout?: {
     [key: string]: string;
@@ -3057,6 +3137,45 @@ export type PortainerLdapSettings = {
   URL?: string;
 };
 
+export type PortainerMcpoAuthClient = {
+  /**
+   * ID is the client_id the client is configured with.
+   */
+  ID?: string;
+  /**
+   * Name is shown on the consent screen.
+   */
+  Name?: string;
+  /**
+   * RedirectURIs are matched exactly, except for the port of a
+   * loopback address.
+   */
+  RedirectURIs?: Array<string>;
+};
+
+export type PortainerMcpoAuthSettings = {
+  /**
+   * ClientDocumentHosts are the hosts a client may publish its client
+   * ID metadata document on. Portainer fetches such a document when a
+   * client presents its address as client ID. When nil the default
+   * applies: claude.ai and vscode.dev. An empty list fetches nothing,
+   * which leaves the pre-registered clients.
+   */
+  ClientDocumentHosts?: Array<string>;
+  /**
+   * Clients are the clients registered here by an administrator, for
+   * clients without a metadata document and for instances that cannot
+   * reach the internet.
+   */
+  Clients?: Array<PortainerMcpoAuthClient>;
+  /**
+   * Enabled serves the authorization server and accepts its tokens at
+   * the MCP endpoint. It only takes effect while the MCP endpoint is
+   * enabled and a public URL is set.
+   */
+  Enabled?: boolean;
+};
+
 export type PortainerMcpSettings = {
   /**
    * AllowWrites serves the tools that change state. When false the
@@ -3091,6 +3210,11 @@ export type PortainerMcpSettings = {
    * container files unredacted.
    */
   ExposeSecretValues?: boolean;
+  /**
+   * OAuth configures sign-in to the MCP endpoint with OAuth, next to
+   * API keys.
+   */
+  OAuth?: PortainerMcpoAuthSettings;
   /**
    * Profiles selects the groups of tools that are served: BASE, DOCKER,
    * KUBERNETES, GITOPS, EDGE, ADMIN, or ALL. When empty the default
@@ -4813,6 +4937,21 @@ export type RoarRoarPortainerEndpointId = {
   [key: string]: unknown;
 };
 
+export type SettingsMcpOAuthSettingsUpdatePayload = {
+  /**
+   * ClientDocumentHosts are the hosts a client may publish its client ID metadata document on; an empty list accepts pre-registered clients only
+   */
+  ClientDocumentHosts?: Array<string>;
+  /**
+   * Clients are the pre-registered clients; the list replaces the stored one
+   */
+  Clients?: Array<PortainerMcpoAuthClient>;
+  /**
+   * Enabled serves the OAuth authorization server of the MCP endpoint and accepts its tokens there. It needs a public URL with https
+   */
+  Enabled?: boolean;
+};
+
 export type SettingsMcpSettingsUpdatePayload = {
   /**
    * AllowWrites serves the tools that change state; when false the endpoint is read-only. With writes allowed a caller can start containers or run commands that print secrets, whatever ExposeSecretValues says
@@ -4830,6 +4969,10 @@ export type SettingsMcpSettingsUpdatePayload = {
    * ExposeSecretValues returns environment variable values, Kubernetes Secret data, edge keys and webhook tokens instead of [REDACTED]; ConfigMaps, Docker configs, stack files, Helm values, container labels and command arguments, logs and non-JSON responses are never redacted
    */
   ExposeSecretValues?: boolean;
+  /**
+   * OAuth configures sign-in to the MCP endpoint with OAuth; only the fields that are present are changed
+   */
+  OAuth?: SettingsMcpOAuthSettingsUpdatePayload;
   /**
    * Profiles selects the groups of tools that are served: BASE, DOCKER, KUBERNETES, GITOPS, EDGE, ADMIN or ALL; an empty list restores the default
    */
@@ -22550,6 +22693,144 @@ export type MotdResponses = {
 };
 
 export type MotdResponse = MotdResponses[keyof MotdResponses];
+
+export type McpoAuthConsentInspectData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * The sealed authorization request from the address of the consent page
+     */
+    request: string;
+  };
+  url: '/oauth/consent';
+};
+
+export type McpoAuthConsentInspectErrors = {
+  /**
+   * The request is not valid anymore
+   */
+  400: unknown;
+  /**
+   * OAuth sign-in to the MCP endpoint is not enabled
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type McpoAuthConsentInspectResponses = {
+  /**
+   * Success
+   */
+  200: McpoauthConsentInspectResponse;
+};
+
+export type McpoAuthConsentInspectResponse =
+  McpoAuthConsentInspectResponses[keyof McpoAuthConsentInspectResponses];
+
+export type McpoAuthConsentDecideData = {
+  /**
+   * Decision
+   */
+  body: McpoauthConsentDecidePayload;
+  path?: never;
+  query?: never;
+  url: '/oauth/consent';
+};
+
+export type McpoAuthConsentDecideErrors = {
+  /**
+   * The request is not valid anymore
+   */
+  400: unknown;
+  /**
+   * OAuth sign-in to the MCP endpoint is not enabled
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type McpoAuthConsentDecideResponses = {
+  /**
+   * Success
+   */
+  200: McpoauthConsentDecideResponse;
+};
+
+export type McpoAuthConsentDecideResponse =
+  McpoAuthConsentDecideResponses[keyof McpoAuthConsentDecideResponses];
+
+export type McpoAuthGrantListData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * List the applications of every user (administrators only)
+     */
+    all?: boolean;
+  };
+  url: '/oauth/grants';
+};
+
+export type McpoAuthGrantListErrors = {
+  /**
+   * Only administrators can list the applications of every user
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type McpoAuthGrantListResponses = {
+  /**
+   * Success
+   */
+  200: Array<McpoauthGrantView>;
+};
+
+export type McpoAuthGrantListResponse =
+  McpoAuthGrantListResponses[keyof McpoAuthGrantListResponses];
+
+export type McpoAuthGrantDeleteData = {
+  body?: never;
+  path: {
+    /**
+     * Identifier of the connected application
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/oauth/grants/{id}';
+};
+
+export type McpoAuthGrantDeleteErrors = {
+  /**
+   * Connected application not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type McpoAuthGrantDeleteResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type McpoAuthGrantDeleteResponse =
+  McpoAuthGrantDeleteResponses[keyof McpoAuthGrantDeleteResponses];
 
 export type RegistryListData = {
   body?: never;

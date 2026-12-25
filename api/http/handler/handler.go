@@ -153,6 +153,9 @@ type Handler struct {
 // @tag.name ldap
 // @tag.description Manage LDAP settings
 // @tag.x-displayName LDAP
+// @tag.name mcp_oauth
+// @tag.description Answer the authorization requests of MCP clients and manage the applications connected to the MCP endpoint
+// @tag.x-displayName MCP OAuth
 // @tag.name motd
 // @tag.description Fetch the message of the day
 // @tag.x-displayName Message of the day

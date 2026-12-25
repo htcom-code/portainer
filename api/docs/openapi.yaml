@@ -9039,6 +9039,134 @@ paths:
       summary: fetches the message of the day
       tags:
         - motd
+  /oauth/consent:
+    get:
+      description: >-
+        Returns what the consent page shows about the authorization request of
+        an MCP client: the client, where it returns to and what it asks for.
+        From this call on the request belongs to the signed-in user.
+
+        **Access policy**: authenticated
+      operationId: MCPOAuthConsentInspect
+      parameters:
+        - description: The sealed authorization request from the address of the consent page
+          in: query
+          name: request
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/mcpoauth.consentInspectResponse"
+        "400":
+          description: The request is not valid anymore
+        "404":
+          description: OAuth sign-in to the MCP endpoint is not enabled
+        "500":
+          description: Server error
+      security:
+        - jwt: []
+      summary: Inspect an MCP authorization request
+      tags:
+        - mcp_oauth
+    post:
+      description: >-
+        Records the decision of the signed-in user about the authorization
+        request of an MCP client and returns the address the browser continues
+        at. A request is decided once.
+
+        **Access policy**: authenticated
+      operationId: MCPOAuthConsentDecide
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/mcpoauth.consentDecidePayload"
+        description: Decision
+        required: true
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/mcpoauth.consentDecideResponse"
+        "400":
+          description: The request is not valid anymore
+        "404":
+          description: OAuth sign-in to the MCP endpoint is not enabled
+        "500":
+          description: Server error
+      security:
+        - jwt: []
+      summary: Approve or refuse an MCP authorization request
+      tags:
+        - mcp_oauth
+  /oauth/grants:
+    get:
+      description: >-
+        Lists the applications that were given access to the MCP endpoint with
+        OAuth: those of the signed-in user, or those of every user when all is
+        true (administrators only). No token is ever part of the answer.
+
+        **Access policy**: authenticated
+      operationId: MCPOAuthGrantList
+      parameters:
+        - description: List the applications of every user (administrators only)
+          in: query
+          name: all
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/mcpoauth.GrantView"
+                type: array
+        "403":
+          description: Only administrators can list the applications of every user
+        "500":
+          description: Server error
+      security:
+        - jwt: []
+      summary: List connected MCP applications
+      tags:
+        - mcp_oauth
+  "/oauth/grants/{id}":
+    delete:
+      description: >-
+        Ends the access an application was given to the MCP endpoint with OAuth.
+        Its tokens stop working at once. Users disconnect their own
+        applications; administrators disconnect anyone's.
+
+        **Access policy**: authenticated
+      operationId: MCPOAuthGrantDelete
+      parameters:
+        - description: Identifier of the connected application
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Success
+        "404":
+          description: Connected application not found
+        "500":
+          description: Server error
+      security:
+        - jwt: []
+      summary: Disconnect an MCP application
+      tags:
+        - mcp_oauth
   /registries:
     get:
       description: >-
@@ -12157,6 +12285,10 @@ tags:
   - description: Manage LDAP settings
     name: ldap
     x-displayName: LDAP
+  - description: Answer the authorization requests of MCP clients and manage the
+      applications connected to the MCP endpoint
+    name: mcp_oauth
+    x-displayName: MCP OAuth
   - description: Fetch the message of the day
     name: motd
     x-displayName: Message of the day
@@ -15553,6 +15685,102 @@ components:
         LDAPSettings:
           $ref: "#/components/schemas/portainer.LDAPSettings"
       type: object
+    mcpoauth.GrantView:
+      properties:
+        ClientID:
+          description: ClientID and ClientName are those of the client at the time of
+            consent.
+          example: https://claude.ai/oauth/claude-code-client-metadata
+          type: string
+        ClientName:
+          example: Claude Code
+          type: string
+        CreatedAt:
+          example: 1766620800
+          type: integer
+        ExpiresAt:
+          example: 1774396800
+          type: integer
+        Id:
+          example: 1
+          type: integer
+        LastUsedAt:
+          example: 1766620800
+          type: integer
+        RedirectHost:
+          description: RedirectHost is where the client received its authorization.
+          example: localhost:43123
+          type: string
+        UserID:
+          example: 1
+          type: integer
+        Username:
+          example: bob
+          type: string
+        Write:
+          description: Write is true when the application may make changes.
+          example: false
+          type: boolean
+      type: object
+    mcpoauth.consentDecidePayload:
+      properties:
+        Approve:
+          description: Approve is true to connect the application, false to refuse
+          example: true
+          type: boolean
+        Request:
+          description: Request is the sealed authorization request
+          type: string
+        Write:
+          description: Write allows the application to make changes. It only has an effect
+            when the application asked for it and the MCP settings allow changes
+          example: false
+          type: boolean
+      required:
+        - Request
+      type: object
+    mcpoauth.consentDecideResponse:
+      properties:
+        RedirectURL:
+          description: "RedirectURL is where the browser continues: the application's
+            redirect URI, with the result"
+          type: string
+      type: object
+    mcpoauth.consentInspectResponse:
+      properties:
+        ClientID:
+          type: string
+        ClientKind:
+          description: |-
+            ClientKind is "registered" (by an administrator) or "document" (the
+            client describes itself in a document at the address ClientID).
+          type: string
+        ClientName:
+          type: string
+        ExpiresAt:
+          type: integer
+        LoopbackOnly:
+          description: |-
+            LoopbackOnly is true when the client only ever returns to this
+            computer: any program on it can present itself as this client.
+          type: boolean
+        RedirectHost:
+          description: RedirectHost is where the browser is sent after the decision.
+          type: string
+        Resource:
+          description: Resource is the MCP endpoint the access is for.
+          type: string
+        Username:
+          description: Username is the user the application would act for.
+          example: bob
+          type: string
+        WriteAvailable:
+          description: WriteAvailable is true when the MCP settings allow changes.
+          type: boolean
+        WriteRequested:
+          description: WriteRequested is true when the client asked to make changes.
+          type: boolean
+      type: object
     motd.Motd:
       properties:
         ContentLayout:
@@ -16822,6 +17050,57 @@ components:
           example: myldap.domain.tld:389
           type: string
       type: object
+    portainer.MCPOAuthClient:
+      properties:
+        ID:
+          description: ID is the client_id the client is configured with.
+          example: my-mcp-client
+          type: string
+        Name:
+          description: Name is shown on the consent screen.
+          example: My MCP client
+          type: string
+        RedirectURIs:
+          description: |-
+            RedirectURIs are matched exactly, except for the port of a
+            loopback address.
+          example:
+            - http://localhost/callback
+          items:
+            type: string
+          type: array
+      type: object
+    portainer.MCPOAuthSettings:
+      properties:
+        ClientDocumentHosts:
+          description: |-
+            ClientDocumentHosts are the hosts a client may publish its client
+            ID metadata document on. Portainer fetches such a document when a
+            client presents its address as client ID. When nil the default
+            applies: claude.ai and vscode.dev. An empty list fetches nothing,
+            which leaves the pre-registered clients.
+          example:
+            - claude.ai
+            - vscode.dev
+          items:
+            type: string
+          type: array
+        Clients:
+          description: |-
+            Clients are the clients registered here by an administrator, for
+            clients without a metadata document and for instances that cannot
+            reach the internet.
+          items:
+            $ref: "#/components/schemas/portainer.MCPOAuthClient"
+          type: array
+        Enabled:
+          description: |-
+            Enabled serves the authorization server and accepts its tokens at
+            the MCP endpoint. It only takes effect while the MCP endpoint is
+            enabled and a public URL is set.
+          example: false
+          type: boolean
+      type: object
     portainer.MCPSettings:
       properties:
         AllowWrites:
@@ -16861,6 +17140,12 @@ components:
             container files unredacted.
           example: false
           type: boolean
+        OAuth:
+          allOf:
+            - $ref: "#/components/schemas/portainer.MCPOAuthSettings"
+          description: |-
+            OAuth configures sign-in to the MCP endpoint with OAuth, next to
+            API keys.
         Profiles:
           description: |-
             Profiles selects the groups of tools that are served: BASE, DOCKER,
@@ -18770,6 +19055,30 @@ components:
       type: object
     roar.Roar-portainer_EndpointID:
       type: object
+    settings.mcpOAuthSettingsUpdatePayload:
+      properties:
+        ClientDocumentHosts:
+          description: ClientDocumentHosts are the hosts a client may publish its client
+            ID metadata document on; an empty list accepts pre-registered
+            clients only
+          example:
+            - claude.ai
+            - vscode.dev
+          items:
+            type: string
+          type: array
+        Clients:
+          description: Clients are the pre-registered clients; the list replaces the
+            stored one
+          items:
+            $ref: "#/components/schemas/portainer.MCPOAuthClient"
+          type: array
+        Enabled:
+          description: Enabled serves the OAuth authorization server of the MCP endpoint
+            and accepts its tokens there. It needs a public URL with https
+          example: false
+          type: boolean
+      type: object
     settings.mcpSettingsUpdatePayload:
       properties:
         AllowWrites:
@@ -18796,6 +19105,11 @@ components:
             redacted
           example: false
           type: boolean
+        OAuth:
+          allOf:
+            - $ref: "#/components/schemas/settings.mcpOAuthSettingsUpdatePayload"
+          description: OAuth configures sign-in to the MCP endpoint with OAuth; only the
+            fields that are present are changed
         Profiles:
           description: "Profiles selects the groups of tools that are served: BASE,
             DOCKER, KUBERNETES, GITOPS, EDGE, ADMIN or ALL; an empty list
