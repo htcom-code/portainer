@@ -142,13 +142,13 @@ If the gateway authenticates every request (OpenID Connect at the gateway, a for
 some routes must be let through without it. They are called by programs that cannot follow the gateway's
 login page, and each of them has its own authentication in Portainer.
 
-| Route under the Portainer prefix                                                             | Caller                                       | Authentication done by Portainer                                                        |
-| -------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `/api/mcp`                                                                                   | MCP clients                                  | API key (`X-API-KEY`); OAuth access token once the embedded authorization server exists |
-| OAuth authorization server endpoints (planned: metadata, `authorize`, `token`, registration) | MCP clients, and the browser for `authorize` | Defined with that feature; this table will list the exact paths                         |
-| `/api/webhooks/*`, `/api/stacks/webhooks/*`                                                  | CI systems, registries                       | The secret webhook identifier in the URL                                                |
-| `/api/endpoints/<id>/edge/*` and the tunnel server port (8000 by default, not HTTP)          | Edge agents                                  | Edge key                                                                                |
-| Any `/api/*` call carrying `X-API-KEY`                                                       | Scripts, Terraform, CLIs                     | API key                                                                                 |
+| Route under the Portainer prefix                                                              | Caller                                       | Authentication done by Portainer                                                        |
+| --------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `/api/mcp`                                                                                    | MCP clients                                  | API key (`X-API-KEY`); OAuth access token once the embedded authorization server exists |
+| OAuth authorization server endpoints (planned: metadata, `authorize`, `token`, registration)  | MCP clients, and the browser for `authorize` | Defined with that feature; this table will list the exact paths                         |
+| `/api/webhooks/*`, `/api/stacks/webhooks/*`                                                   | CI systems, registries                       | The secret webhook identifier in the URL                                                |
+| `/api/endpoints/<id>/edge/*` and the tunnel server port (8000 by default, not HTTP)           | Edge agents                                  | Edge key                                                                                |
+| `/api/*` calls carrying a valid `X-API-KEY` (optional, see "Letting API key clients through") | Scripts, Terraform, CLIs                     | API key                                                                                 |
 
 The example below uses nginx `auth_request`. `auth.internal.example.com` stands for the service that knows
 whether the browser is logged in at the gateway (it answers 2xx or 401) and that owns the login page; the
@@ -159,12 +159,6 @@ names of its endpoints depend on the product.
 map $http_upgrade $connection_upgrade {
     default upgrade;
     ''      close;
-}
-
-# Requests that carry a Portainer API key authenticate at Portainer, not at the gateway
-map $http_x_api_key $portainer_api_key_call {
-    default 1;
-    ''      0;
 }
 
 server {
@@ -178,11 +172,6 @@ server {
     # Asked before every protected request: 2xx lets it through, 401 sends the browser to the login
     location = /_gateway/check {
         internal;
-
-        # API key calls under the Portainer API are let through to Portainer, which checks the key
-        if ($portainer_api_key_call) {
-            return 204;
-        }
 
         proxy_pass http://auth.internal.example.com/check;
         proxy_pass_request_body off;
@@ -270,10 +259,74 @@ Notes:
 - `error_page 401 = @gateway_login` only applies to the 401 of the check. A 401 answered by Portainer (an
   expired Portainer session, a wrong API key) reaches the caller as it is, because `proxy_intercept_errors`
   is off by default; keep it off.
-- The API key exception lets any request with an `X-API-KEY` header reach Portainer. Portainer answers 401
-  to a wrong key; the header does not open anything by itself.
 - The Edge tunnel server (port 8000 by default) is not HTTP and is not published by these rules. Publish it
   as a TCP stream, or let agents reach it directly.
+
+### Letting API key clients through (optional)
+
+With the example above, a script that calls the Portainer API with an access token (`X-API-KEY`) is sent
+to the gateway's login like a browser. If such clients must come through the gateway, add the block below.
+It is not part of the main example on purpose.
+
+What it costs: the holder of a valid Portainer access token reaches the Portainer API without logging in
+at the gateway, so for those calls the gateway's login is no longer a second barrier, and every such call
+makes one more request to Portainer.
+
+The exception must not be "any request with the header": the header is chosen by the caller, and several
+Portainer routes answer without a session (the password login `POST /api/auth`, the OAuth login routes,
+the public settings, the front end itself). Letting a header through would remove the gateway in front of
+all of them. Here the gateway asks Portainer whether the key is valid, and only then lets the call through;
+any other value is treated like no key at all. The exception is limited to `/portainer/api/`.
+
+```nginx
+    # Inside the same server block, in addition to the main example.
+
+    # API calls: the gateway login, or a Portainer access token that Portainer itself accepts.
+    # nginx matches this location on the decoded, normalized path: /portainer//api/... and
+    # /portainer/%61pi/... are the same as /portainer/api/... here. The more specific locations of the
+    # main example (MCP, webhooks, Edge) keep taking their requests.
+    location /portainer/api/ {
+        auth_request /_gateway/check_api;
+        error_page 401 = @gateway_login;
+
+        proxy_pass http://portainer.internal.example.com:9000/api/;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 1h;
+        client_max_body_size 0;
+        proxy_request_buffering off;
+    }
+
+    location = /_gateway/check_api {
+        internal;
+
+        # No key: the ordinary check of the gateway login
+        if ($http_x_api_key = "") {
+            rewrite ^ /_gateway/check last;
+        }
+
+        # A key: Portainer says whether it is one of its access tokens (200) or not (401).
+        # Only the key is sent: no cookie, no other credential.
+        proxy_pass http://portainer.internal.example.com:9000/api/users/me;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host           $http_host;
+        proxy_set_header X-API-KEY      $http_x_api_key;
+        proxy_set_header Cookie         "";
+        proxy_set_header Authorization  "";
+    }
+```
+
+A request with an invalid key gets the gateway's answer for "not logged in" (the redirection to its login
+page), not Portainer's. The front end (`/portainer/` outside `/api/`) is not covered by the exception: a
+key there changes nothing. A valid key lets its holder reach every route under `/portainer/api/`, the
+ones that need no session included; that holder is an authenticated Portainer user either way. There is
+no list of excluded routes to keep up to date, because nothing passes without a key Portainer accepts.
 
 The MCP endpoint only answers when it is enabled in the settings (`EnableMCPServer`). It refuses requests
 whose `Origin` is not Portainer's own or one of the trusted origins.
