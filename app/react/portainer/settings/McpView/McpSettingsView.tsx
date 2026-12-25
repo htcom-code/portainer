@@ -44,6 +44,7 @@ export function McpSettingsView() {
 
   const isDirty = JSON.stringify(values) !== JSON.stringify(stored);
   const noProfile = values.profiles.length === 0;
+  const publicUrl = settingsQuery.data?.PublicURL || '';
 
   return (
     <>
@@ -88,11 +89,13 @@ export function McpSettingsView() {
                     Endpoint address
                   </span>
                   <div className="col-sm-9 col-lg-10">
-                    <Code showCopyButton>{mcpEndpointUrl()}</Code>
+                    <Code showCopyButton>{mcpEndpointUrl(publicUrl)}</Code>
                     <p className="text-muted small mt-1">
-                      Derived from the address this page is served from. Clients
-                      authenticate with the X-API-KEY header and an access
-                      token; see My account &gt; Access tokens.
+                      {publicUrl
+                        ? 'Below the public URL of this instance (Settings > Authentication).'
+                        : 'Derived from the address this page is served from, because no public URL is set (Settings > Authentication).'}{' '}
+                      Clients authenticate with the X-API-KEY header and an
+                      access token; see My account &gt; Access tokens.
                     </p>
                   </div>
                 </div>

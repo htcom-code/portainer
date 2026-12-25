@@ -6,15 +6,35 @@ import {
 
 describe('mcpEndpointUrl', () => {
   it('is below the address the page is served from', () => {
-    expect(mcpEndpointUrl('https://portainer.example.com', '/')).toBe(
+    expect(mcpEndpointUrl('', 'https://portainer.example.com', '/')).toBe(
       'https://portainer.example.com/api/mcp'
     );
   });
 
   it('keeps the base path of a sub-path install', () => {
-    expect(mcpEndpointUrl('https://example.com:9443', '/portainer/')).toBe(
+    expect(mcpEndpointUrl('', 'https://example.com:9443', '/portainer/')).toBe(
       'https://example.com:9443/portainer/api/mcp'
     );
+  });
+
+  it('is below the public URL when one is configured', () => {
+    expect(
+      mcpEndpointUrl(
+        'https://gateway.example.com/portainer',
+        'http://10.0.0.5:9000',
+        '/'
+      )
+    ).toBe('https://gateway.example.com/portainer/api/mcp');
+  });
+
+  it('accepts a public URL with a trailing slash', () => {
+    expect(
+      mcpEndpointUrl(
+        'https://gateway.example.com/',
+        'http://10.0.0.5:9000',
+        '/'
+      )
+    ).toBe('https://gateway.example.com/api/mcp');
   });
 });
 

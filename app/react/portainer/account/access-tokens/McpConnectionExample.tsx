@@ -1,4 +1,6 @@
 import { baseHref } from '@/portainer/helpers/pathHelper';
+import { useIsPureAdmin } from '@/react/hooks/useUser';
+import { useSettings } from '@/react/portainer/settings/queries';
 
 import { Code } from '@@/Code';
 import { FormSectionTitle } from '@@/form-components/FormSectionTitle';
@@ -7,12 +9,38 @@ import { TextTip } from '@@/Tip/TextTip';
 /** Stands in for the token wherever the token itself must not be shown. */
 export const tokenPlaceholder = '<your-access-token>';
 
-/** The address of the MCP endpoint of this Portainer instance. */
+/**
+ * The address of the MCP endpoint of this Portainer instance: below the
+ * public URL when one is configured, otherwise below the address this page
+ * is served from.
+ */
 export function mcpEndpointUrl(
+  publicUrl = '',
   origin: string = window.location.origin,
   basePath: string = baseHref()
 ) {
+  const configured = publicUrl.trim().replace(/\/+$/, '');
+  if (configured) {
+    return `${configured}/api/mcp`;
+  }
+
   return new URL('api/mcp', new URL(basePath || '/', origin)).toString();
+}
+
+/**
+ * The address of the MCP endpoint for the current user. Only an
+ * administrator can read the configured public URL. Anyone else gets the
+ * address of the page, which is the public URL for a browser that came
+ * through it.
+ */
+export function useMcpEndpointUrl() {
+  const isAdmin = useIsPureAdmin();
+  const publicUrlQuery = useSettings(
+    (settings) => settings.PublicURL || '',
+    isAdmin
+  );
+
+  return mcpEndpointUrl(isAdmin ? publicUrlQuery.data : '');
 }
 
 export function buildMcpExamples(url: string, token: string) {
@@ -31,10 +59,8 @@ interface Props {
 }
 
 export function McpConnectionExample({ apiKey }: Props) {
-  const examples = buildMcpExamples(
-    mcpEndpointUrl(),
-    apiKey || tokenPlaceholder
-  );
+  const url = useMcpEndpointUrl();
+  const examples = buildMcpExamples(url, apiKey || tokenPlaceholder);
 
   return (
     <div data-cy="mcp-connection-example">
