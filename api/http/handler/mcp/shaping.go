@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"sort"
@@ -9,7 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/jmespath/go-jmespath"
+	"github.com/portainer/portainer/pkg/third_party/jmespath"
+
 	"github.com/segmentio/encoding/json"
 )
 
@@ -24,13 +26,6 @@ const maxResponseCharacters = 50_000
 const (
 	// maxSelectLength bounds the select expression, in characters.
 	maxSelectLength = 2000
-	// maxSelectNesting bounds the nesting of brackets in the expression.
-	maxSelectNesting = 32
-	// maxSelectWork bounds the size of the response multiplied by how often
-	// the expression can repeat it. A multi-select such as [@,@] refers to its
-	// input twice, and a chain of them doubles the result at every stage:
-	// thirty stages turn a hundred bytes into a hundred gigabytes.
-	maxSelectWork = 32 << 20
 	// maxJSONDepth bounds the nesting of a response that is decoded, because
 	// redaction and projection recurse over it.
 	maxJSONDepth = 200
@@ -50,77 +45,26 @@ var (
 	errSelectTooLong = fmt.Errorf("`select` is longer than %d characters", maxSelectLength)
 )
 
-// checkSelect refuses an expression that is too long, nested too deeply, or
-// that could multiply a response of bodySize bytes beyond maxSelectWork. The
-// multiplication is estimated from the text alone: every multi-select list or
-// hash can repeat its input once per element, and a function call is counted
-// as two because to_string can double a string by escaping it. The estimate
-// errs on the side of refusing.
-func checkSelect(expression string, bodySize int) error {
+// project applies a JMESPath expression to a decoded JSON document. The
+// evaluation is bounded by the evaluator itself: it counts the steps it
+// takes, the elements and the text it allocates and its nesting, and it stops
+// when the context ends. No property of the expression's text is relied on
+// beyond its length.
+func project(ctx context.Context, data any, expression string) (any, error) {
 	if utf8.RuneCountInString(expression) > maxSelectLength {
-		return errSelectTooLong
+		return nil, errSelectTooLong
 	}
 
-	var (
-		quote  byte
-		groups []int // elements counted so far in each open bracket
-		factor = 1
-		work   = max(bodySize, 1024)
-	)
+	result, err := jmespath.Search(ctx, expression, data, jmespath.DefaultLimits)
 
-	for i := 0; i < len(expression); i++ {
-		c := expression[i]
+	var limit *jmespath.LimitError
 
-		if quote != 0 {
-			switch c {
-			case '\\':
-				i++
-			case quote:
-				quote = 0
-			}
-
-			continue
-		}
-
-		switch c {
-		case '\'', '"', '`':
-			quote = c
-		case '[', '{', '(':
-			if len(groups) == maxSelectNesting {
-				return fmt.Errorf("`select` nests brackets more than %d deep", maxSelectNesting)
-			}
-
-			groups = append(groups, 1)
-		case ',':
-			if len(groups) > 0 {
-				groups[len(groups)-1]++
-			}
-		case ']', '}', ')':
-			if len(groups) == 0 {
-				continue // left to the parser to report
-			}
-
-			elements := groups[len(groups)-1]
-			groups = groups[:len(groups)-1]
-
-			if c == ')' {
-				elements = max(elements, 2)
-			}
-
-			if factor *= elements; factor*work > maxSelectWork {
-				return fmt.Errorf("`select` is too complex for a response of %d bytes: its multi-select lists, hashes and function calls could "+
-					"repeat the data more than %d times. Use fewer of them, or select fewer fields at once", bodySize, maxSelectWork/work)
-			}
-		}
-	}
-
-	return nil
-}
-
-// project applies a JMESPath expression to a decoded JSON document.
-func project(data any, expression string) (any, error) {
-	result, err := jmespath.Search(expression, data)
-	if err != nil {
+	switch {
+	case errors.As(err, &limit):
+		return nil, fmt.Errorf("`select` is too expensive to evaluate: %w. Select fewer fields at once, or filter less", err)
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return nil, err
+	case err != nil:
 		// A model that nests the expression in a JSON tool call often escapes
 		// quoted identifiers twice; the parser's message does not say so.
 		hint := ""
@@ -160,15 +104,9 @@ type shaped struct {
 // shapeBody redacts secret values in a JSON body and projects it. It returns
 // errNotJSON for a body that cannot be decoded; the caller decides whether
 // that matters.
-func shapeBody(body string, options shapeOptions) (shaped, error) {
+func shapeBody(ctx context.Context, body string, options shapeOptions) (shaped, error) {
 	if options.exposeSecretValues && options.selectExpression == "" {
 		return shaped{text: body}, nil
-	}
-
-	if options.selectExpression != "" {
-		if err := checkSelect(options.selectExpression, len(body)); err != nil {
-			return shaped{}, err
-		}
 	}
 
 	if depth := jsonDepth(body); depth > maxJSONDepth {
@@ -192,7 +130,7 @@ func shapeBody(body string, options shapeOptions) (shaped, error) {
 
 	if options.selectExpression != "" {
 		var err error
-		if data, err = project(data, options.selectExpression); err != nil {
+		if data, err = project(ctx, data, options.selectExpression); err != nil {
 			return shaped{}, err
 		}
 	}

@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,7 @@ func TestProject(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		got, err := project(data, tt.expression)
+		got, err := project(t.Context(), data, tt.expression)
 
 		if tt.wantErr != nil {
 			require.Error(t, err, tt.expression)
@@ -146,7 +147,7 @@ func TestShapeBody(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			result, err := shapeBody(tt.body, tt.options)
+			result, err := shapeBody(t.Context(), tt.body, tt.options)
 			got, hint := result.text, result.hint
 
 			require.False(t, result.partial)
@@ -169,7 +170,7 @@ func TestShapeBody(t *testing.T) {
 		})
 	}
 
-	_, err := shapeBody(stack, shapeOptions{selectExpression: "["})
+	_, err := shapeBody(t.Context(), stack, shapeOptions{selectExpression: "["})
 	require.ErrorContains(t, err, "invalid JMESPath expression")
 	require.NotErrorIs(t, err, errNotJSON)
 }
@@ -204,69 +205,95 @@ func TestCapText(t *testing.T) {
 	assert.Equal(t, 50_000, maxResponseCharacters)
 }
 
-// A select must not be able to exhaust the server. The expressions below are
-// refused from their text alone, before anything is evaluated.
-func TestCheckSelect(t *testing.T) {
+// A select must not be able to exhaust the server. The evaluator bounds its
+// own work, so nothing here depends on what the expression looks like: the
+// same error comes back whichever construct does the multiplying. The
+// evaluator's own tests cover many more shapes, random ones included.
+func TestProject_expensiveExpressions(t *testing.T) {
 	t.Parallel()
 
-	const megabyte = 1 << 20
+	const ten = "`[0,0,0,0,0,0,0,0,0,0]`"
+
+	nest := func(depth int, wrap func(string) string) string {
+		expression := "`0`"
+		for range depth {
+			expression = wrap(expression)
+		}
+
+		return expression
+	}
 
 	tests := []struct {
 		name       string
 		expression string
-		bodySize   int
-		wantErr    string
 	}{
-		{name: "plain path", expression: "metadata.name", bodySize: 10 * megabyte},
-		{name: "list projection with a hash", expression: "[].{id:Id,name:Name,type:Type,url:URL}", bodySize: 3 * megabyte},
-		{name: "the projection the pod proxy description gives", expression: "items[].{name:metadata.name,ns:metadata.namespace,phase:status.phase,node:spec.nodeName}", bodySize: 5 * megabyte},
-		{name: "filter with a function", expression: "[?contains(metadata.name, 'foo')].{name:metadata.name,phase:status.phase}", bodySize: 4 * megabyte},
-		{name: "commas inside literals do not count", expression: "[?Name == 'a,b,c,d,e,f,g,h,i,j,k,l,m,n,o,p'] | [?Labels.\"x,y,z\" == `[1,2,3,4,5,6,7,8]`]", bodySize: 10 * megabyte},
-		{name: "a few stages on a small response", expression: strings.Repeat("[@,@]|", 9) + "[@,@]", bodySize: 100},
-		{
-			// Thirty doublings of a hundred bytes are a hundred gigabytes.
-			name:       "doubling chain",
-			expression: strings.Repeat("[@,@]|", 30) + "[@,@]",
-			bodySize:   100,
-			wantErr:    "`select` is too complex for a response of 100 bytes",
-		},
-		{name: "doubling chain without the current node", expression: strings.Repeat("[[*],[*]]|[]|", 30) + "[]", bodySize: 100, wantErr: "too complex"},
-		{name: "doubling with hashes", expression: strings.Repeat("{a:@,b:@}|", 30) + "@", bodySize: 100, wantErr: "too complex"},
-		{name: "doubling by escaping", expression: strings.Repeat("to_string(", 30) + "@" + strings.Repeat(")", 30), bodySize: 100, wantErr: "too complex"},
-		{name: "a wide hash on a very large response", expression: "[].{a:A,b:B,c:C,d:D,e:E,f:F,g:G,h:H,i:I,j:J,k:K,l:L}", bodySize: 10 * megabyte, wantErr: "could repeat the data more than 3 times"},
-		{name: "too long", expression: strings.Repeat("a", maxSelectLength+1), wantErr: "`select` is longer than 2000 characters"},
-		{name: "length counts characters", expression: strings.Repeat("é", maxSelectLength)},
-		{name: "nested too deeply", expression: strings.Repeat("[", 33), wantErr: "`select` nests brackets more than 32 deep"},
-		{name: "unbalanced brackets are left to the parser", expression: "a]})"},
+		{name: "nested projections over a literal", expression: nest(10, func(inner string) string { return ten + "[*].[" + inner + "]" })},
+		{name: "nested map over a literal", expression: nest(8, func(inner string) string { return "map(&" + inner + "," + ten + ")" })},
+		{name: "nested filters that keep nothing", expression: nest(9, func(inner string) string { return ten + "[?" + inner + "]" })},
+		{name: "doubling chain, flattened", expression: strings.Repeat("[@,@]|", 30) + "[@,@]" + strings.Repeat("[]", 30)},
+		{name: "doubling chain without the current node", expression: strings.Repeat("[[*],[*]]|[]|", 30) + "[]"},
+		{name: "doubling with hashes, serialized", expression: strings.Repeat("{a:@,b:@}|", 30) + "to_string(@)"},
+		{name: "doubling chain, compared", expression: strings.Repeat("[@,@]|", 40) + "@ == @"},
 	}
 
 	for _, tt := range tests {
-		err := checkSelect(tt.expression, tt.bodySize)
-		if tt.wantErr == "" {
-			require.NoError(t, err, tt.name)
-		} else {
-			require.ErrorContains(t, err, tt.wantErr, tt.name)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			start := time.Now()
+
+			_, err := project(t.Context(), decode(t, `[1, 2, 3]`), tt.expression)
+			require.ErrorContains(t, err, "`select` is too expensive to evaluate: expression exceeds the limit of ")
+			require.ErrorContains(t, err, "Select fewer fields at once")
+			assert.Less(t, time.Since(start), 10*time.Second)
+		})
 	}
+
+	// Ordinary projections of large responses are far from the limits.
+	items := make([]string, 20_000)
+	for i := range items {
+		items[i] = `{"Id": 1, "Name": "n", "Type": 1, "URL": "u", "Status": 1, "Snapshots": [{"DockerVersion": "29"}], "metadata": {"name": "foo-1"}}`
+	}
+
+	large := decode(t, "["+strings.Join(items, ",")+"]")
+
+	for _, expression := range []string{
+		"[].{id:Id,name:Name,type:Type,url:URL,status:Status,docker:Snapshots[0].DockerVersion}",
+		"[?contains(metadata.name, 'foo')].{name:metadata.name,id:Id}",
+		"sort_by(@, &Name)[0:10].Name",
+		"length(@)",
+	} {
+		_, err := project(t.Context(), large, expression)
+		require.NoError(t, err, expression)
+	}
+
+	// The length limit stays: it bounds what is parsed at all.
+	_, err := project(t.Context(), large, strings.Repeat("a", maxSelectLength+1))
+	require.EqualError(t, err, "`select` is longer than 2000 characters")
+
+	// It counts characters, not bytes.
+	_, err = project(t.Context(), large, `"`+strings.Repeat("é", maxSelectLength-2)+`"`)
+	require.NoError(t, err)
+
+	// A caller that is gone stops the evaluation.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = project(ctx, large, "[].{id:Id,name:Name}")
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func TestShapeBody_hostileInput(t *testing.T) {
 	t.Parallel()
 
-	// Fails at once, and never allocates what the expression asks for.
-	start := time.Now()
-
-	_, err := shapeBody("1", shapeOptions{selectExpression: strings.Repeat("[@,@]|", 30) + "[@,@]"})
-	require.ErrorContains(t, err, "too complex")
-	assert.Less(t, time.Since(start), time.Second)
-
-	// What the limit does allow stays small: the serialized result of a
-	// shared value is never produced past the output bound.
+	// A value that shares one sub-value in many places is small in memory
+	// and huge once serialized: the result is never written out past the
+	// output bound.
 	const stages = 14
 
 	body := `"` + strings.Repeat("x", 1000) + `"`
 
-	result, err := shapeBody(body, shapeOptions{selectExpression: strings.Repeat("[@,@]|", stages) + "[@,@]"})
+	result, err := shapeBody(t.Context(), body, shapeOptions{selectExpression: strings.Repeat("[@,@]|", stages) + "[@,@]"})
 	require.NoError(t, err)
 	assert.True(t, result.partial, "2^15 copies of a kilobyte are cut at the output bound")
 	assert.Less(t, len(result.text), maxShapedBytes+2000)
@@ -276,13 +303,13 @@ func TestShapeBody_hostileInput(t *testing.T) {
 	deep := strings.Repeat("[", 100_000) + strings.Repeat("]", 100_000)
 
 	for _, expression := range []string{"", "[0]"} {
-		_, err = shapeBody(deep, shapeOptions{selectExpression: expression})
+		_, err = shapeBody(t.Context(), deep, shapeOptions{selectExpression: expression})
 		require.ErrorContains(t, err, "nested more than 200 levels deep", expression)
 		require.NotErrorIs(t, err, errNotJSON)
 	}
 
 	// Brackets inside strings are text, not nesting.
-	result, err = shapeBody(`{"a": "`+strings.Repeat("[", 1000)+`", "b": "\"[[["}`, shapeOptions{selectExpression: "b"})
+	result, err = shapeBody(t.Context(), `{"a": "`+strings.Repeat("[", 1000)+`", "b": "\"[[["}`, shapeOptions{selectExpression: "b"})
 	require.NoError(t, err)
 	assert.Equal(t, `"\"[[["`, result.text)
 }

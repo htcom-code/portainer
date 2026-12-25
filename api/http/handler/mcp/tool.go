@@ -199,7 +199,7 @@ func (h *Handler) callOperation(ctx context.Context, call callInfo, tool *Tool, 
 	// Anything but 2xx is an error: a redirect was not followed and says
 	// nothing about the operation.
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, false, fmt.Errorf("HTTP error %d: %s - %s", resp.StatusCode, http.StatusText(resp.StatusCode), errorBody(body, call, redact))
+		return nil, false, fmt.Errorf("HTTP error %d: %s - %s", resp.StatusCode, http.StatusText(resp.StatusCode), errorBody(ctx, body, call, redact))
 	}
 
 	if body == "" {
@@ -208,7 +208,7 @@ func (h *Handler) callOperation(ctx context.Context, call callInfo, tool *Tool, 
 
 	selectExpression := scalarText(arguments[selectArgument])
 
-	result, err := shapeBody(body, shapeOptions{
+	result, err := shapeBody(ctx, body, shapeOptions{
 		selectExpression:   selectExpression,
 		exposeSecretValues: call.settings.ExposeSecretValues,
 		redact:             redact,
@@ -246,14 +246,14 @@ func (h *Handler) callProxy(ctx context.Context, call callInfo, tool *Tool, argu
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		// A failed call must not look like empty data.
-		return nil, false, fmt.Errorf("%s API request failed (HTTP %d) for %s %s: %s", tool.proxy.kind, resp.StatusCode, proxied.method, proxied.path, errorBody(body, call, redactOptions{}))
+		return nil, false, fmt.Errorf("%s API request failed (HTTP %d) for %s %s: %s", tool.proxy.kind, resp.StatusCode, proxied.method, proxied.path, errorBody(ctx, body, call, redactOptions{}))
 	}
 
 	if body == "" {
 		return []string{emptyBodyText(resp)}, false, nil
 	}
 
-	result, err := shapeBody(body, shapeOptions{
+	result, err := shapeBody(ctx, body, shapeOptions{
 		selectExpression:   scalarText(arguments[selectArgument]),
 		exposeSecretValues: call.settings.ExposeSecretValues,
 	})
@@ -279,9 +279,9 @@ func (h *Handler) callProxy(ctx context.Context, call callInfo, tool *Tool, argu
 // values are redacted when it is JSON, and it is cut short, because the
 // response cap does not apply to errors and a deployment error can echo
 // megabytes of upstream output.
-func errorBody(body string, call callInfo, redact redactOptions) string {
+func errorBody(ctx context.Context, body string, call callInfo, redact redactOptions) string {
 	if !call.settings.ExposeSecretValues {
-		if result, err := shapeBody(body, shapeOptions{redact: redact}); err == nil {
+		if result, err := shapeBody(ctx, body, shapeOptions{redact: redact}); err == nil {
 			body = result.text
 		}
 	}

@@ -153,6 +153,7 @@ linters:
         text: agentidentity\.Identity
     paths:
       - third_party$
+      - third_party/
       - builtin$
       - examples$
 formatters:
@@ -162,5 +163,6 @@ formatters:
     generated: lax
     paths:
       - third_party$
+      - third_party/
       - builtin$
       - examples$

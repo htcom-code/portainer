@@ -257,9 +257,9 @@ func TestCallTool_recoversFromPanic(t *testing.T) {
 	assert.Equal(t, []string{"Internal error while running the tool; see the Portainer logs"}, texts)
 
 	// A hostile select is an ordinary error of the call.
-	texts, isError = p.call(t, operationTool(http.MethodGet, "/things"), `{"select": "`+strings.Repeat("[@,@]|", 30)+`[@,@]"}`)
+	texts, isError = p.call(t, operationTool(http.MethodGet, "/things"), `{"select": "`+strings.Repeat("[@,@]|", 30)+`[@,@]`+strings.Repeat("[]", 30)+`"}`)
 	require.True(t, isError)
-	assert.Contains(t, texts[0], "`select` is too complex")
+	assert.Contains(t, texts[0], "`select` is too expensive to evaluate")
 
 	texts, isError = p.call(t, dockerProxy(true), `{"environment_id": 1, "path": "/info", "select": "`+strings.Repeat("a", 2001)+`"}`)
 	require.True(t, isError)
