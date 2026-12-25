@@ -113,7 +113,12 @@ func (handler *Handler) deleteUser(w http.ResponseWriter, user *portainer.User) 
 		}
 
 		// A removed user must not come back through an identity link left behind
-		return tx.OAuthIdentity().DeleteByUserID(user.ID)
+		if err := tx.OAuthIdentity().DeleteByUserID(user.ID); err != nil {
+			return err
+		}
+
+		// nor keep acting through an application connected to the MCP endpoint
+		return tx.MCPOAuthGrant().DeleteByUserID(user.ID)
 	}); errors.Is(err, errLastAdmin) {
 		return httperror.Conflict("Cannot remove the last administrator account", err)
 	} else if err != nil {
