@@ -469,3 +469,88 @@ func TestCallTool_concurrencyLimit(t *testing.T) {
 
 	assert.Zero(t, p.handler.limiter.inFlight)
 }
+
+// Large responses are shaped one at a time in the whole process: a decoded
+// response takes many times its size. A call whose turn has not come holds
+// its body and nothing else, and gives up when its request ends.
+func TestHandler_largeResponsesAreShapedOneAtATime(t *testing.T) {
+	t.Parallel()
+
+	large := `["` + strings.Repeat("x", largeBodyBytes) + `"]`
+
+	p := newPipeline(respond(200, "application/json", large))
+	p.handler.largeShaping = make(chan struct{}, 1)
+
+	tool := operationTool(http.MethodGet, "/things")
+
+	// Someone else is shaping a large response.
+	p.handler.largeShaping <- struct{}{}
+
+	done := make(chan []string, 1)
+
+	callContext := context.WithValue(t.Context(), callContextKey{}, callInfo{credential: inprocess.APIKeyCredential("ptr_test"), settings: p.settings})
+
+	go func() {
+		result := p.handler.callTool(callContext, &tool, json.RawMessage(`{"select": "length(@)"}`))
+
+		var texts []string
+
+		for _, content := range result.Content {
+			if text, ok := content.(*mcpsdk.TextContent); ok {
+				texts = append(texts, text.Text)
+			}
+		}
+
+		done <- texts
+	}()
+
+	select {
+	case texts := <-done:
+		t.Fatalf("the call did not wait for its turn: %v", texts)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	// A small response does not wait for anyone.
+	small := newPipeline(respond(200, "application/json", `{"ok": true}`))
+	small.handler.largeShaping = p.handler.largeShaping
+
+	texts, isError := small.call(t, tool, `{}`)
+	require.False(t, isError)
+	assert.Equal(t, []string{`{"ok":true}`}, texts)
+
+	// Neither does a large one that is passed through as it is.
+	exposed := newPipeline(respond(200, "application/json", large))
+	exposed.handler.largeShaping = p.handler.largeShaping
+	exposed.settings.ExposeSecretValues = true
+
+	texts, isError = exposed.call(t, tool, `{}`)
+	require.False(t, isError)
+	assert.True(t, strings.HasPrefix(texts[0], `["xxxx`))
+	assert.Contains(t, texts[0], "[truncated: response was ")
+
+	// A waiting call whose request ends gives up, and takes no turn with it.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := p.handler.shape(ctx, large, shapeOptions{})
+	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorContains(t, err, "gave up waiting to process a large response")
+	assert.Len(t, p.handler.largeShaping, 1, "only the first holder is still there")
+
+	// The turn comes when the holder is done, and is given back afterwards.
+	<-p.handler.largeShaping
+
+	select {
+	case texts := <-done:
+		assert.Equal(t, []string{"1"}, texts)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the waiting call was never served")
+	}
+
+	assert.Empty(t, p.handler.largeShaping, "the slot is free again")
+
+	// Also after a shaping that failed.
+	_, err = p.handler.shape(t.Context(), large, shapeOptions{selectExpression: "["})
+	require.Error(t, err)
+	assert.Empty(t, p.handler.largeShaping)
+}

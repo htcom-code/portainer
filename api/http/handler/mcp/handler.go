@@ -40,7 +40,9 @@ type Handler struct {
 	trustedOrigins csrf.TrustedOrigins
 	gate           *guidanceGate
 	limiter        *callLimiter
-	tools          []Tool
+	// largeShaping is held while a large response is shaped; see shape.
+	largeShaping chan struct{}
+	tools        []Tool
 
 	// One MCP server per combination of settings that changes the tool set.
 	// The settings can change at any time, the tools of a server cannot.
@@ -70,6 +72,7 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 		trustedOrigins: csrf.NewTrustedOrigins(trustedOrigins),
 		gate:           newGuidanceGate(guidanceTTL, time.Now),
 		limiter:        newCallLimiter(maxCallsPerCaller, maxCallsInProgress),
+		largeShaping:   make(chan struct{}, 1),
 		servers:        map[string]*mcpsdk.Server{},
 	}
 

@@ -181,6 +181,10 @@ var (
 	errKubernetesWatch  = errors.New("watch requests are not supported; list the resources instead")
 )
 
+// howToExpose ends the refusals that only apply while secret values are
+// hidden: it names the setting, which is not the caller's to change.
+const howToExpose = ". A Portainer administrator can lift this by enabling ExposeSecretValues in the MCP settings"
+
 // restrictKubernetesRequest keeps the response of the Kubernetes API in the
 // one form that redaction understands: a single JSON document. The API would
 // otherwise return a Secret as YAML or protobuf on request, or as a stream of
@@ -212,7 +216,7 @@ func restrictKubernetesRequest(call *proxyCall, hideSecrets bool) error {
 	if hideSecrets {
 		for i := 2; i < len(segments); i++ {
 			if segments[i] == "proxy" && slices.Contains([]string{"pods", "services", "nodes"}, segments[i-2]) {
-				return errors.New("requests to the proxy subresource of pods, services and nodes are not available while secret values are hidden: the response of a workload cannot be redacted")
+				return errors.New("requests to the proxy subresource of pods, services and nodes are not available while secret values are hidden: the response of a workload cannot be redacted" + howToExpose)
 			}
 		}
 	}
@@ -246,14 +250,14 @@ func restrictDockerRequest(call *proxyCall) error {
 
 			for _, value := range values {
 				if !slices.Contains(psArgsWithoutEnvironment, strings.TrimSpace(value)) {
-					return fmt.Errorf("ps_args %q is not available while secret values are hidden, because ps can print the environment of processes; leave it out or use one of: %s", value, strings.Join(psArgsWithoutEnvironment, ", "))
+					return fmt.Errorf("ps_args %q is not available while secret values are hidden, because ps can print the environment of processes; leave it out or use one of: %s%s", value, strings.Join(psArgsWithoutEnvironment, ", "), howToExpose)
 				}
 			}
 		}
 	case len(segments) == 3 && segments[0] == "containers" && (segments[2] == "archive" || segments[2] == "export"):
-		return errors.New("the files of a container are not available while secret values are hidden: they include the environment of its processes (/proc/*/environ)")
+		return errors.New("the files of a container are not available while secret values are hidden: they include the environment of its processes (/proc/*/environ)" + howToExpose)
 	case len(segments) == 2 && segments[0] == "swarm" && segments[1] == "unlockkey":
-		return errors.New("the swarm unlock key is not available while secret values are hidden")
+		return errors.New("the swarm unlock key is not available while secret values are hidden" + howToExpose)
 	}
 
 	return nil

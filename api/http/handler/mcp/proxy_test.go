@@ -234,6 +234,8 @@ func TestProxyBuildRequest_unredactableResponses(t *testing.T) {
 				require.NoError(t, err)
 			} else {
 				require.ErrorContains(t, err, tt.wantErr)
+				// The refusal names the setting an administrator would change.
+				require.ErrorContains(t, err, "A Portainer administrator can lift this by enabling ExposeSecretValues in the MCP settings")
 			}
 
 			_, err = target.buildRequest(rawArguments(t, tt.arguments), false)

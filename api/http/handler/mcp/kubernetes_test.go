@@ -317,7 +317,7 @@ func TestCallTool_kubernetesSecretsOnlyAsJSON(t *testing.T) {
 
 			texts, isError := p.call(t, kubernetesProxy, `{"environment_id": 2, "path": "`+path+`"`+selectArgument+`}`)
 			require.True(t, isError, path)
-			assert.Equal(t, []string{"the response for a Secret was not a JSON document and is withheld, because its secret values could not be redacted"}, texts)
+			assert.Equal(t, []string{"the response for a Secret was not a JSON document and is withheld, because its secret values could not be redacted. A Portainer administrator can lift this by enabling ExposeSecretValues in the MCP settings"}, texts)
 			assert.NotContains(t, texts[0], "aHVudGVyMg")
 		}
 	}

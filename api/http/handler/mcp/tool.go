@@ -209,7 +209,7 @@ func (h *Handler) callOperation(ctx context.Context, call callInfo, tool *Tool, 
 	// Anything but 2xx is an error: a redirect was not followed and says
 	// nothing about the operation.
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, false, fmt.Errorf("HTTP error %d: %s - %s", resp.StatusCode, http.StatusText(resp.StatusCode), errorBody(ctx, body, call, redact))
+		return nil, false, fmt.Errorf("HTTP error %d: %s - %s", resp.StatusCode, http.StatusText(resp.StatusCode), h.errorBody(ctx, body, call, redact))
 	}
 
 	if body == "" {
@@ -218,7 +218,7 @@ func (h *Handler) callOperation(ctx context.Context, call callInfo, tool *Tool, 
 
 	selectExpression := scalarText(arguments[selectArgument])
 
-	result, err := shapeBody(ctx, body, shapeOptions{
+	result, err := h.shape(ctx, body, shapeOptions{
 		selectExpression:   selectExpression,
 		exposeSecretValues: call.settings.ExposeSecretValues,
 		redact:             redact,
@@ -256,14 +256,14 @@ func (h *Handler) callProxy(ctx context.Context, call callInfo, tool *Tool, argu
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		// A failed call must not look like empty data.
-		return nil, false, fmt.Errorf("%s API request failed (HTTP %d) for %s %s: %s", tool.proxy.kind, resp.StatusCode, proxied.method, proxied.path, errorBody(ctx, body, call, redactOptions{}))
+		return nil, false, fmt.Errorf("%s API request failed (HTTP %d) for %s %s: %s", tool.proxy.kind, resp.StatusCode, proxied.method, proxied.path, h.errorBody(ctx, body, call, redactOptions{}))
 	}
 
 	if body == "" {
 		return []string{emptyBodyText(resp)}, false, nil
 	}
 
-	result, err := shapeBody(ctx, body, shapeOptions{
+	result, err := h.shape(ctx, body, shapeOptions{
 		selectExpression:   scalarText(arguments[selectArgument]),
 		exposeSecretValues: call.settings.ExposeSecretValues,
 	})
@@ -271,7 +271,7 @@ func (h *Handler) callProxy(ctx context.Context, call callInfo, tool *Tool, argu
 	switch {
 	case errors.Is(err, errNotJSON) && proxied.secrets && !call.settings.ExposeSecretValues:
 		// What cannot be decoded cannot be redacted.
-		return nil, false, errors.New("the response for a Secret was not a JSON document and is withheld, because its secret values could not be redacted")
+		return nil, false, errors.New("the response for a Secret was not a JSON document and is withheld, because its secret values could not be redacted" + howToExpose)
 	case errors.Is(err, errNotJSON):
 		return []string{body}, false, nil // plain text such as logs: passed through
 	case err != nil:
@@ -285,13 +285,39 @@ func (h *Handler) callProxy(ctx context.Context, call callInfo, tool *Tool, argu
 	return []string{result.text}, result.partial, nil
 }
 
+// largeBodyBytes is the size from which a response is shaped one at a time.
+const largeBodyBytes = 1 << 20
+
+// shape is shapeBody, with the large responses taking turns. Decoding a
+// response costs many times its size while it is redacted, projected and
+// encoded again: ten megabytes of JSON become more than a hundred in memory.
+// One large response at a time is shaped in the whole process, so that the
+// calls in progress hold their bodies and no more. A call that waits for its
+// turn gives up when its request ends.
+func (h *Handler) shape(ctx context.Context, body string, options shapeOptions) (shaped, error) {
+	passedThrough := options.exposeSecretValues && options.selectExpression == ""
+
+	if h.largeShaping == nil || len(body) < largeBodyBytes || passedThrough {
+		return shapeBody(ctx, body, options)
+	}
+
+	select {
+	case h.largeShaping <- struct{}{}:
+		defer func() { <-h.largeShaping }()
+	case <-ctx.Done():
+		return shaped{}, fmt.Errorf("gave up waiting to process a large response: %w", ctx.Err())
+	}
+
+	return shapeBody(ctx, body, options)
+}
+
 // errorBody prepares the body of a failed response for an error text: secret
 // values are redacted when it is JSON, and it is cut short, because the
 // response cap does not apply to errors and a deployment error can echo
 // megabytes of upstream output.
-func errorBody(ctx context.Context, body string, call callInfo, redact redactOptions) string {
+func (h *Handler) errorBody(ctx context.Context, body string, call callInfo, redact redactOptions) string {
 	if !call.settings.ExposeSecretValues {
-		if result, err := shapeBody(ctx, body, shapeOptions{redact: redact}); err == nil {
+		if result, err := h.shape(ctx, body, shapeOptions{redact: redact}); err == nil {
 			body = result.text
 		}
 	}
