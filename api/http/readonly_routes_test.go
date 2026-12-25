@@ -34,6 +34,7 @@ import (
 	kubehandler "github.com/portainer/portainer/api/http/handler/kubernetes"
 	"github.com/portainer/portainer/api/http/handler/ldap"
 	"github.com/portainer/portainer/api/http/handler/mcp"
+	mcpoauthhandler "github.com/portainer/portainer/api/http/handler/mcpoauth"
 	"github.com/portainer/portainer/api/http/handler/motd"
 	"github.com/portainer/portainer/api/http/handler/registries"
 	"github.com/portainer/portainer/api/http/handler/resourcecontrols"
@@ -53,6 +54,7 @@ import (
 	"github.com/portainer/portainer/api/http/handler/websocket"
 	"github.com/portainer/portainer/api/http/inprocess"
 	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/mcpoauth"
 
 	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
@@ -145,6 +147,9 @@ func newRouteWalkHandler(t *testing.T) *handler.Handler {
 		FileHandler:            file.NewHandler(t.TempDir(), false, func() bool { return false }),
 		LDAPHandler:            ldap.NewHandler(bouncer),
 		MCPHandler:             mcp.NewHandler(bouncer, store, inprocess.NewDispatcher(), nil),
+		// A limiter of its own that never bans: its routes are in front of
+		// the bouncer, and the walk sends more requests than a client may.
+		MCPOAuthHandler:        mcpoauthhandler.NewHandler(bouncer, mcpoauth.NewService(store), security.NewRateLimiter(1000000, time.Second, time.Second, nil)),
 		MOTDHandler:            motd.NewHandler(bouncer, nil),
 		RegistryHandler:        registries.NewHandler(bouncer),
 		ResourceControlHandler: resourcecontrols.NewHandler(bouncer),

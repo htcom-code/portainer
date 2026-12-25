@@ -49,6 +49,15 @@ func (c routeClass) decision() string {
 // decision: does a GET on it only read?
 var readOnlyRoutes = map[string]routeClass{
 	"/api/auth/oauth/login":                                                       public,
+	"/.well-known/oauth-authorization-server":                                     public, // discovery of the MCP authorization server, at the host root
+	"/.well-known/oauth-protected-resource":                                       public,
+	"/.well-known/openid-configuration":                                           public,
+	"/api/mcp/.well-known/oauth-protected-resource":                               public,
+	"/api/oauth/.well-known/oauth-authorization-server":                           public,
+	"/api/oauth/.well-known/openid-configuration":                                 public,
+	"/api/oauth/authorize":                                                        public, // validates and seals the request; stores nothing
+	"/api/oauth/consent":                                                          read,   // shows an authorization request; the decision is a POST
+	"/api/oauth/grants":                                                           read,
 	"/api/custom_templates":                                                       read,
 	"/api/custom_templates/{id}":                                                  read,
 	"/api/custom_templates/{id}/file":                                             read,

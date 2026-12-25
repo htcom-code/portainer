@@ -38,5 +38,8 @@ func (v TokenVerifier) Verify(accessToken string) (*portainer.ScopedTokenData, e
 			Role:     token.User.Role,
 		},
 		Scope: portainer.DefaultTokenScope,
+		// Without the user's consent to changes the token is held to reading
+		// by the same rule as a read-only API key, on every call it makes.
+		ReadOnly: token.ReadOnly,
 	}, nil
 }

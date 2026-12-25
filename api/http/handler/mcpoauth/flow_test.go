@@ -751,6 +751,79 @@ func TestGrantRoutes(t *testing.T) {
 // credential.
 func sameOrigin(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-origin") }
 
+// What a token may do follows the user's consent and, at every call, the
+// MCP setting and the user's own rights.
+func TestReadOnlyAndWriteTokens(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t, "")
+	readOnly := s.signIn(s.adminJWT, false)
+	readWrite := s.signIn(s.adminJWT, true)
+
+	require.Equal(t, "mcp:read", readOnly.Scope)
+	require.Equal(t, "mcp:read mcp:write", readWrite.Scope)
+
+	hasWriteTool := func(accessToken string) bool {
+		r := s.mcpCall(toolsList, bearer(accessToken))
+		require.Equal(t, http.StatusOK, r.status, string(r.body))
+		require.Contains(t, string(r.body), `"systemStatus"`)
+
+		return strings.Contains(string(r.body), `"SettingsUpdate"`)
+	}
+
+	// A change of another user's account: only an administrator may make it.
+	rename := func(accessToken string) int {
+		response, err := s.dispatcher.Do(t.Context(), &inprocess.Request{
+			Method:     http.MethodPut,
+			Path:       "/users/2",
+			Header:     http.Header{"Content-Type": {"application/json"}},
+			Body:       []byte(`{"UseCache":true}`),
+			Credential: inprocess.BearerCredential(accessToken),
+		})
+		require.NoError(t, err)
+
+		return response.StatusCode
+	}
+
+	read := func(accessToken string) int {
+		response, err := s.dispatcher.Do(t.Context(), &inprocess.Request{Method: http.MethodGet, Path: "/users", Credential: inprocess.BearerCredential(accessToken)})
+		require.NoError(t, err)
+
+		return response.StatusCode
+	}
+
+	assert.True(t, hasWriteTool(readWrite.AccessToken))
+	assert.False(t, hasWriteTool(readOnly.AccessToken), "a read-only token gets the read-only tools")
+
+	assert.Equal(t, http.StatusOK, read(readOnly.AccessToken))
+	assert.Equal(t, http.StatusForbidden, rename(readOnly.AccessToken), "and every call it makes is held to reading")
+	assert.Equal(t, http.StatusOK, rename(readWrite.AccessToken))
+
+	// Refreshing does not change what was consented to.
+	r := s.refresh(readOnly.RefreshToken)
+	require.Equal(t, http.StatusOK, r.status)
+
+	var refreshed tokens
+	r.json(t, &refreshed)
+	assert.Equal(t, "mcp:read", refreshed.Scope)
+	assert.False(t, hasWriteTool(refreshed.AccessToken))
+	assert.Equal(t, http.StatusForbidden, rename(refreshed.AccessToken))
+
+	// The setting is looked at on every call: switched off, a token with
+	// consent to changes is served the read-only tools too.
+	s.settings(func(cfg *portainer.Settings) { cfg.MCPSettings.AllowWrites = false })
+	assert.False(t, hasWriteTool(readWrite.AccessToken))
+
+	s.settings(func(cfg *portainer.Settings) { cfg.MCPSettings.AllowWrites = true })
+	assert.True(t, hasWriteTool(readWrite.AccessToken))
+	assert.False(t, hasWriteTool(refreshed.AccessToken), "and switching it on gives a read-only token nothing")
+
+	// A token never gives more than the user has: bob is no administrator.
+	bobs := s.signIn(s.bobJWT, true)
+	assert.Equal(t, http.StatusForbidden, read(bobs.AccessToken))
+	assert.Equal(t, http.StatusForbidden, rename(bobs.AccessToken))
+}
+
 func jsonNumber(id portainer.MCPOAuthGrantID) string {
 	raw, _ := json.Marshal(id)
 

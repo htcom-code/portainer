@@ -160,7 +160,14 @@ func newServerWithLimiter(t *testing.T, subPath string, limiter *security.RateLi
 		case subPath == "":
 			chain.ServeHTTP(w, r)
 		case strings.HasPrefix(r.URL.Path, subPath+"/"):
-			http.StripPrefix(subPath, chain).ServeHTTP(w, r)
+			// As a reverse proxy does it: Portainer receives a request line
+			// without the sub-path.
+			forwarded := r.Clone(r.Context())
+			forwarded.URL.Path = strings.TrimPrefix(r.URL.Path, subPath)
+			forwarded.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, subPath)
+			forwarded.RequestURI = forwarded.URL.RequestURI()
+
+			chain.ServeHTTP(w, forwarded)
 		case strings.HasPrefix(r.URL.Path, "/.well-known/"):
 			chain.ServeHTTP(w, r)
 		default:

@@ -63,7 +63,10 @@ func NewHandler(bouncer security.BouncerService, service *mcpoauth.Service, limi
 	h.Handle(issuerPath+wellKnownOpenID, public(h.serverMetadata)).Methods(http.MethodGet, http.MethodOptions)
 	h.Handle(issuerPath+wellKnownServer, public(h.serverMetadata)).Methods(http.MethodGet, http.MethodOptions)
 	h.Handle(resourcePath+wellKnownResource, public(h.resourceMetadata)).Methods(http.MethodGet, http.MethodOptions)
-	h.PathPrefix("/.well-known/").Handler(public(h.wellKnown)).Methods(http.MethodGet, http.MethodOptions)
+
+	for _, name := range []string{wellKnownServer, wellKnownOpenID, wellKnownResource} {
+		h.PathPrefix(name).Handler(public(h.wellKnown)).Methods(http.MethodGet, http.MethodOptions)
+	}
 
 	h.Handle(issuerPath+"/authorize", public(h.authorize)).Methods(http.MethodGet)
 	h.Handle(issuerPath+"/token", public(h.token)).Methods(http.MethodPost)
