@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/portainer/portainer/api/crypto"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -67,8 +69,8 @@ func newDocumentHost(t *testing.T, handler http.HandlerFunc) *documentHost {
 	return h
 }
 
-func testTLSConfig(pool *x509.CertPool) *tls.Config {
-	config := new(tls.Config)
+func testTLSConfig(pool *x509.CertPool) *tls.Config { //nolint:forbidigo
+	config := crypto.CreateTLSConfiguration(false)
 	config.RootCAs = pool
 	config.ServerName = "example.com" // the name in the certificate of httptest
 
@@ -293,7 +295,7 @@ func TestPublicDialer(t *testing.T) {
 	_, port, err := net.SplitHostPort(listener.Listener.Addr().String())
 	require.NoError(t, err)
 
-	dialer := &publicDialer{dialer: &net.Dialer{Timeout: time.Second}}
+	dialer := &publicDialer{dial: (&net.Dialer{Timeout: time.Second}).DialContext}
 
 	for _, host := range []string{"127.0.0.1", "localhost", "[::1]", "0.0.0.0"} {
 		conn, err := dialer.DialContext(t.Context(), "tcp", host+":"+port)

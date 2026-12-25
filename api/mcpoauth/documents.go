@@ -2,7 +2,6 @@ package mcpoauth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +13,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/portainer/portainer/api/crypto"
+	"github.com/portainer/portainer/pkg/libhttp/ssrf"
+
+	"github.com/segmentio/encoding/json"
 )
 
 const (
@@ -75,16 +79,24 @@ type cachedDocument struct {
 }
 
 // NewDocumentFetcher creates a fetcher that reaches public addresses only.
+//
+// The transport is the one Portainer builds for destinations a user can
+// influence, so the administrator's outbound policy applies as well; the
+// rule that the address must be public is added in front of it and does not
+// depend on that policy being switched on. No proxy is used: behind a proxy
+// the address that is reached could not be checked here. An instance without
+// direct outbound HTTPS uses registered clients.
 func NewDocumentFetcher() *DocumentFetcher {
-	return newDocumentFetcher(&http.Transport{
-		Proxy:                  nil,
-		DialContext:            (&publicDialer{dialer: &net.Dialer{Timeout: documentTimeout}}).DialContext,
-		TLSHandshakeTimeout:    documentTimeout,
-		ResponseHeaderTimeout:  documentTimeout,
-		MaxResponseHeaderBytes: 16 << 10,
-		DisableKeepAlives:      true,
-		ForceAttemptHTTP2:      true,
-	})
+	transport := ssrf.NewTransport(crypto.CreateTLSConfiguration(false))
+	transport.Proxy = nil
+	// The dialer of ssrf.NewTransport is kept and gets a check in front of it.
+	transport.DialContext = (&publicDialer{dial: transport.DialContext}).DialContext //nolint:gocritic
+	transport.TLSHandshakeTimeout = documentTimeout
+	transport.ResponseHeaderTimeout = documentTimeout
+	transport.MaxResponseHeaderBytes = 16 << 10
+	transport.DisableKeepAlives = true
+
+	return newDocumentFetcher(transport)
 }
 
 func newDocumentFetcher(transport http.RoundTripper) *DocumentFetcher {
@@ -118,7 +130,7 @@ func checkDocumentURL(u *url.URL) error {
 		return errors.New("the address must have a path")
 	}
 
-	for _, segment := range strings.Split(u.EscapedPath(), "/") {
+	for segment := range strings.SplitSeq(u.EscapedPath(), "/") {
 		if segment == "." || segment == ".." {
 			return errors.New("the address must not hold dot segments")
 		}
@@ -214,7 +226,7 @@ func (f *DocumentFetcher) fetch(ctx context.Context, clientID string) (*Client, 
 	if err != nil {
 		return nil, 0, errors.New("the document could not be fetched")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, 0, fmt.Errorf("the host answered with status %d", resp.StatusCode)
@@ -274,7 +286,7 @@ func (f *DocumentFetcher) fetch(ctx context.Context, clientID string) (*Client, 
 func documentTTL(header http.Header) time.Duration {
 	ttl := documentMinTTL
 
-	for _, directive := range strings.Split(header.Get("Cache-Control"), ",") {
+	for directive := range strings.SplitSeq(header.Get("Cache-Control"), ",") {
 		directive = strings.ToLower(strings.TrimSpace(directive))
 
 		if value, ok := strings.CutPrefix(directive, "max-age="); ok {
@@ -294,7 +306,7 @@ func documentTTL(header http.Header) time.Duration {
 // publicDialer resolves a name and connects to the first of its addresses
 // that is public. The decision is made on the address that is dialled.
 type publicDialer struct {
-	dialer *net.Dialer
+	dial func(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 func (d *publicDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
@@ -313,7 +325,7 @@ func (d *publicDialer) DialContext(ctx context.Context, network, address string)
 			continue
 		}
 
-		return d.dialer.DialContext(ctx, network, net.JoinHostPort(candidate.IP.String(), port))
+		return d.dial(ctx, network, net.JoinHostPort(candidate.IP.String(), port))
 	}
 
 	return nil, errAddressNotAllowed

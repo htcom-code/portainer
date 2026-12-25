@@ -571,17 +571,13 @@ func TestCodeExchangedOnceUnderConcurrency(t *testing.T) {
 	)
 
 	for range 8 {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			if tokens, _ := f.service.ExchangeCode(testClientID, code, testRedirect, testVerifier, nil); tokens != nil {
 				mu.Lock()
 				succeeded++
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -672,17 +668,13 @@ func TestRefreshInParallel(t *testing.T) {
 	)
 
 	for range 6 {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			if response, _ := f.service.Refresh(testClientID, tokens.RefreshToken, nil); response != nil {
 				mu.Lock()
 				winners = append(winners, response)
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 
 	wg.Wait()

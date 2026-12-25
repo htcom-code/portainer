@@ -1,12 +1,12 @@
 package mcpoauth
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/portainer/portainer/api/mcpoauth"
 
 	"github.com/rs/zerolog/log"
+	"github.com/segmentio/encoding/json"
 )
 
 const maxFormBytes = 16 << 10

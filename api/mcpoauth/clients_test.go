@@ -1,6 +1,7 @@
 package mcpoauth
 
 import (
+	"strings"
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
@@ -78,7 +79,7 @@ func TestValidateRedirectURI(t *testing.T) {
 		"http://127.0.0.1:33418/",
 		"http://[::1]/callback",
 	} {
-		assert.NoError(t, ValidateRedirectURI(valid), valid)
+		require.NoError(t, ValidateRedirectURI(valid), valid)
 	}
 
 	for _, invalid := range []string{
@@ -93,7 +94,7 @@ func TestValidateRedirectURI(t *testing.T) {
 		"/relative",
 		"https:///nohost",
 	} {
-		assert.Error(t, ValidateRedirectURI(invalid), invalid)
+		require.Error(t, ValidateRedirectURI(invalid), invalid)
 	}
 }
 
@@ -156,16 +157,7 @@ func TestCleanClientName(t *testing.T) {
 
 	assert.Equal(t, "Claude Code", cleanClientName("  Claude\n Code\x00 "))
 	assert.Equal(t, "abc", cleanClientName("a\u202eb\u2066c"))
-	assert.Len(t, []rune(cleanClientName(string(make([]rune, 0, 300))+repeat("é", 300))), maxClientNameLen)
-}
-
-func repeat(s string, n int) string {
-	out := ""
-	for range n {
-		out += s
-	}
-
-	return out
+	assert.Len(t, []rune(cleanClientName(strings.Repeat("é", 300))), maxClientNameLen)
 }
 
 func TestTokens(t *testing.T) {
