@@ -593,6 +593,7 @@
     "EdgeAgentCheckinInterval": 5,
     "EdgePortainerUrl": "",
     "EnableEdgeComputeFeatures": false,
+    "EnableMCPServer": false,
     "EnforceEdgeID": false,
     "FeatureFlagSettings": null,
     "ForceSecureCookies": false,

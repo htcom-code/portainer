@@ -35,6 +35,7 @@ import (
 	"github.com/portainer/portainer/api/http/handler/helm"
 	kubehandler "github.com/portainer/portainer/api/http/handler/kubernetes"
 	"github.com/portainer/portainer/api/http/handler/ldap"
+	"github.com/portainer/portainer/api/http/handler/mcp"
 	"github.com/portainer/portainer/api/http/handler/motd"
 	"github.com/portainer/portainer/api/http/handler/registries"
 	"github.com/portainer/portainer/api/http/handler/resourcecontrols"
@@ -52,6 +53,7 @@ import (
 	"github.com/portainer/portainer/api/http/handler/users"
 	"github.com/portainer/portainer/api/http/handler/webhooks"
 	"github.com/portainer/portainer/api/http/handler/websocket"
+	"github.com/portainer/portainer/api/http/inprocess"
 	"github.com/portainer/portainer/api/http/middlewares"
 	"github.com/portainer/portainer/api/http/offlinegate"
 	"github.com/portainer/portainer/api/http/proxy"
@@ -306,6 +308,11 @@ func (server *Server) Start(ctx context.Context) error {
 	webhookHandler.DataStore = server.DataStore
 	webhookHandler.DockerClientFactory = server.DockerClientFactory
 
+	// MCP tools call the API through the complete handler chain, which only
+	// exists once every handler does: the dispatcher is bound to it below.
+	apiDispatcher := inprocess.NewDispatcher()
+	mcpHandler := mcp.NewHandler(requestBouncer, server.DataStore, apiDispatcher, server.TrustedOrigins, mcp.BuiltinTools()...)
+
 	server.Handler = &handler.Handler{
 		RoleHandler:            roleHandler,
 		AuthHandler:            authHandler,
@@ -325,6 +332,7 @@ func (server *Server) Start(ctx context.Context) error {
 		LDAPHandler:            ldapHandler,
 		HelmTemplatesHandler:   helmTemplatesHandler,
 		KubernetesHandler:      kubernetesHandler,
+		MCPHandler:             mcpHandler,
 		MOTDHandler:            motdHandler,
 		RegistryHandler:        registryHandler,
 		ResourceControlHandler: resourceControlHandler,
@@ -353,6 +361,8 @@ func (server *Server) Start(ctx context.Context) error {
 	if err != nil {
 		return errors.Wrap(err, "failed to create CSRF middleware")
 	}
+
+	apiDispatcher.Bind(handler)
 
 	if server.HTTPEnabled {
 		go func() {
