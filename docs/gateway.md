@@ -180,8 +180,19 @@ server {
         proxy_set_header X-Original-URI $request_uri;
     }
 
-    location @gateway_login {
-        return 302 /gateway/login?return=$request_uri;
+    # A page was asked for without a gateway session: the login service takes over. It receives the
+    # address that was asked for in a header, where it needs no escaping, and answers with its own
+    # redirection to its login page.
+    location = /_gateway/start {
+        internal;
+
+        proxy_pass http://auth.internal.example.com/start;
+        proxy_method GET;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Original-URI    $request_uri;
     }
 
     # The login page and its callback are of course not protected
@@ -236,11 +247,12 @@ server {
         return 301 /portainer/;
     }
 
-    location /portainer/ {
+    # API calls of the application: without a gateway session they get a plain 401, never the
+    # redirection to a login page, which a script running in a page cannot follow
+    location /portainer/api/ {
         auth_request /_gateway/check;
-        error_page 401 = @gateway_login;
 
-        proxy_pass http://portainer.internal.example.com:9000/;
+        proxy_pass http://portainer.internal.example.com:9000/api/;
         proxy_http_version 1.1;
         proxy_set_header Host              $http_host;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -251,14 +263,41 @@ server {
         client_max_body_size 0;
         proxy_request_buffering off;
     }
+
+    # Pages: without a gateway session the browser is sent to the gateway's login
+    location /portainer/ {
+        auth_request /_gateway/check;
+        error_page 401 = /_gateway/start;
+
+        proxy_pass http://portainer.internal.example.com:9000/;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+    }
 }
 ```
 
 Notes:
 
-- `error_page 401 = @gateway_login` only applies to the 401 of the check. A 401 answered by Portainer (an
+- `error_page 401 = /_gateway/start` only applies to the 401 of the check. A 401 answered by Portainer (an
   expired Portainer session, a wrong API key) reaches the caller as it is, because `proxy_intercept_errors`
   is off by default; keep it off.
+- Do not put the address that was asked for in the query string of a redirection built by nginx
+  (`return 302 /gateway/login?return=$request_uri`): nginx does not escape it, and everything after the
+  first `&` of the original address is lost or read as another parameter. The header above carries it
+  whole. The part after `#` never reaches a server; Portainer keeps the page to come back to in the
+  browser.
+- The login service must check the address it sends the browser back to after the login: only an address
+  of this gateway, starting with a path it publishes. Sending the browser wherever the parameter says is
+  an open redirect.
+- **When the gateway session ends while a Portainer page is open**, the next API call of the page gets the
+  401 of the gateway. Portainer treats it like a lost session of its own: it remembers the page, and
+  reloads; the reload is a page request, so the gateway shows its login, and after it the browser is
+  back on the page that was displayed. If the Portainer session was still valid it is ended on the way
+  (Portainer cannot tell whose 401 it was), and the user signs in to Portainer again, automatically when
+  automatic sign-in is on. If API calls were redirected to the login page instead, the page would only
+  show "Network Error" until it is reloaded by hand.
 - The Edge tunnel server (port 8000 by default) is not HTTP and is not published by these rules. Publish it
   as a TCP stream, or let agents reach it directly.
 
@@ -279,7 +318,8 @@ all of them. Here the gateway asks Portainer whether the key is valid, and only 
 any other value is treated like no key at all. The exception is limited to `/portainer/api/`.
 
 ```nginx
-    # Inside the same server block, in addition to the main example.
+    # Inside the same server block. This location REPLACES "location /portainer/api/" of the main example;
+    # /_gateway/check_api is added.
 
     # API calls: the gateway login, or a Portainer access token that Portainer itself accepts.
     # nginx matches this location on the decoded, normalized path: /portainer//api/... and
@@ -287,7 +327,6 @@ any other value is treated like no key at all. The exception is limited to `/por
     # main example (MCP, webhooks, Edge) keep taking their requests.
     location /portainer/api/ {
         auth_request /_gateway/check_api;
-        error_page 401 = @gateway_login;
 
         proxy_pass http://portainer.internal.example.com:9000/api/;
         proxy_http_version 1.1;
@@ -322,11 +361,11 @@ any other value is treated like no key at all. The exception is limited to `/por
     }
 ```
 
-A request with an invalid key gets the gateway's answer for "not logged in" (the redirection to its login
-page), not Portainer's. The front end (`/portainer/` outside `/api/`) is not covered by the exception: a
-key there changes nothing. A valid key lets its holder reach every route under `/portainer/api/`, the
-ones that need no session included; that holder is an authenticated Portainer user either way. There is
-no list of excluded routes to keep up to date, because nothing passes without a key Portainer accepts.
+A request with an invalid key gets the gateway's answer for "not logged in", a plain 401, not Portainer's.
+The front end (`/portainer/` outside `/api/`) is not covered by the exception: a key there changes nothing.
+A valid key lets its holder reach every route under `/portainer/api/`, the ones that need no session
+included; that holder is an authenticated Portainer user either way. There is no list of excluded routes
+to keep up to date, because nothing passes without a key Portainer accepts.
 
 The MCP endpoint only answers when it is enabled in the settings (`EnableMCPServer`). It refuses requests
 whose `Origin` is not Portainer's own or one of the trusted origins.

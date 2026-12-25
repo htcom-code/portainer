@@ -229,6 +229,41 @@ describe('onInit', () => {
     expect(controller.state.showStandardLogin).toBe(true);
   });
 
+  it.each(['%23!%2Flogout', '%2F%23!%2Flogout', '%23!%2Fauth', '%2F%3Fx%3D1%23!%2Flogout%3Ferror%3Dy'])(
+    'refuses ?returnUrl=%s: a login never comes back to the logout or to a login screen',
+    async (encoded) => {
+      const actual = await vi.importActual('@/react/portainer/helpers/returnUrl');
+      const { storeReturnUrl } = await import('@/react/portainer/helpers/returnUrl');
+      storeReturnUrl.mockImplementation(actual.storeReturnUrl);
+      localStorage.clear();
+
+      const { controller } = buildLoginController({
+        settings: { AuthenticationMethod: 1, OAuthProviders: [] },
+        search: `?returnUrl=${encoded}`,
+      });
+
+      await controller.onInit();
+
+      expect(actual.getReturnUrl()).toBeNull();
+    }
+  );
+
+  it('keeps ?returnUrl= when it is a page of the application', async () => {
+    const actual = await vi.importActual('@/react/portainer/helpers/returnUrl');
+    const { storeReturnUrl } = await import('@/react/portainer/helpers/returnUrl');
+    storeReturnUrl.mockImplementation(actual.storeReturnUrl);
+    localStorage.clear();
+
+    const { controller } = buildLoginController({
+      settings: { AuthenticationMethod: 1, OAuthProviders: [] },
+      search: '?returnUrl=%23!%2Fusers',
+    });
+
+    await controller.onInit();
+
+    expect(actual.getReturnUrl()).toBe('#!/users');
+  });
+
   it('hands the code and the state of the callback to the server, which is the one that checks the state', async () => {
     const { controller, Authentication, URLHelper } = buildLoginController({
       settings: { AuthenticationMethod: 3, OAuthProviders: providers },

@@ -532,3 +532,51 @@ describe('a request that is answered 401 every time', () => {
     expect(window.sessionStorage.getItem('something.of.the.session')).toBeNull();
   });
 });
+
+describe('a 401 that does not come from Portainer', () => {
+  // A gateway in front of Portainer answers 401 to the API calls of a page when its own session ended
+  // (docs/gateway.md), while the session of Portainer may still be valid. Portainer cannot tell whose 401
+  // it was, and leaves like for a lost session of its own. It must end on the page, not go round.
+  it('ends on the page that was displayed: the Portainer session is renewed once', async () => {
+    world = newWorld({ authenticationMethod: 3, providers: [{ ...PROVIDER, AutoLogin: true }] });
+    world.session = true;
+    await open('/#!/users');
+    expect(currentState()).toBe('portainer.users');
+
+    // the gateway refuses one call; the reload that follows is where the user logs in at the gateway again
+    leaveForLogin(page.reload);
+    await follow();
+
+    // the still valid Portainer session was ended on the way, and automatic sign-in opens a new one
+    expect(world.logouts).toBe(1);
+    expect(world.leftFor).toEqual([PROVIDER.LoginURL]);
+
+    await returnFromProvider();
+
+    expect(world.session).toBe(true);
+    expect(world.logins).toBe(1);
+    expect(currentState()).toBe('portainer.users');
+    expect(world.leftFor).toHaveLength(1);
+  });
+
+  it('stops, like any persistent 401, when the gateway keeps refusing', async () => {
+    world = newWorld({ authenticationMethod: 3, providers: [{ ...PROVIDER, AutoLogin: true }] });
+    world.session = true;
+    await open('/#!/users');
+
+    let rounds = 0;
+    do {
+      rounds += 1;
+      leaveForLogin(page.reload);
+      await follow();
+      if (world.leftFor.length < rounds) {
+        break;
+      }
+      await returnFromProvider();
+    } while (rounds < 10);
+
+    expect(world.leftFor.length).toBeLessThanOrEqual(2);
+    expect(currentState()).toBe('portainer.auth');
+    expect(page.auth.state.AuthenticationError).toMatch(/automatic sign-in has stopped/);
+  });
+});

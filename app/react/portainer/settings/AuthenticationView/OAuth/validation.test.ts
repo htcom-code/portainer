@@ -435,13 +435,6 @@ describe('publicUrlPathMismatch', () => {
     ).toEqual({ configuredPath: '/portaner', pagePath: '/portainer' });
     expect(
       publicUrlPathMismatch(
-        'https://gateway.example.com',
-        origin,
-        '/portainer/'
-      )
-    ).toEqual({ configuredPath: '/', pagePath: '/portainer' });
-    expect(
-      publicUrlPathMismatch(
         'https://gateway.example.com/portainer',
         origin,
         '/'
@@ -455,6 +448,33 @@ describe('publicUrlPathMismatch', () => {
         '/portainer/'
       )
     ).toBeDefined();
+  });
+
+  it('says nothing about the root of the host: cookies get Path=/ and the page keeps working', () => {
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com',
+        origin,
+        '/portainer/'
+      )
+    ).toBeUndefined();
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com/',
+        origin,
+        '/tools/portainer/'
+      )
+    ).toBeUndefined();
+  });
+
+  it('reports a path that only contains the path of the page: the cookie of an OAuth login would miss', () => {
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com/tools',
+        origin,
+        '/tools/portainer/'
+      )
+    ).toEqual({ configuredPath: '/tools', pagePath: '/tools/portainer' });
   });
 
   it('says nothing about another host: the administrator may be at the address of Portainer itself', () => {

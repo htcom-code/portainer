@@ -294,8 +294,8 @@ export function normalizePublicURL(value: string) {
 }
 
 /**
- * Tells when a public URL names the host this page is viewed through, with another path than the one the
- * page is under. That is a public URL that cannot be right: the host is the same, so the administrator
+ * Tells when a public URL names the host this page is viewed through, with a path (not the root) other
+ * than the one the page is under. That is a public URL that cannot be right: the host is the same, so the administrator
  * is coming through it, and the page knows its own path. Saving it would scope the session cookie of
  * everyone coming through that host to a path the browser never asks for.
  * Returns the two paths, or undefined when there is nothing to object to.
@@ -322,5 +322,12 @@ export function publicUrlPathMismatch(
   const configuredPath = match[2] || '/';
   const pagePath = basePath.replace(/\/+$/, '') || '/';
 
-  return configuredPath !== pagePath ? { configuredPath, pagePath } : undefined;
+  // A public URL at the root of the host scopes nothing: cookies get Path=/ there, as without public URL,
+  // and this page keeps working whatever path it is under. Any other path must be this page's own: the
+  // session cookie and the cookie of an OAuth login are set for exactly that path.
+  if (configuredPath === '/' || configuredPath === pagePath) {
+    return undefined;
+  }
+
+  return { configuredPath, pagePath };
 }
