@@ -503,6 +503,13 @@ Notes:
   **Not tested: claude.ai and the Claude desktop and mobile apps.** They connect from Anthropic's servers,
   not from the user's machine, so the MCP endpoint, the token endpoint and the discovery addresses must be
   reachable from the internet for them, and their redirect address is `https://claude.ai/api/mcp/auth_callback`.
+- The number of client documents Portainer fetches is limited for the whole instance (30 a minute), and
+  anyone can cause a fetch by starting a sign-in. A document that was fetched before stays in use for up
+  to a day when it cannot be fetched again, so clients that have been used keep working. A client whose
+  document has never been fetched has to wait while the limit is used up by someone else. Registered
+  clients need no fetch.
+- The public URL cannot be removed, or changed to one that does not start with `https://`, while OAuth
+  sign-in is on: switch OAuth off first.
 - Changing the public URL disconnects every application: its access was given for the old address of the
   MCP endpoint. Going back to the old address does not bring it back; users connect again.
 - Removing a registered client, or a host from the list of client documents, ends the use of the

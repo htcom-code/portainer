@@ -375,14 +375,18 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 				return nil, httperror.BadRequest(err.Error(), err)
 			}
 
-			// Issuer and resource are addresses under the public URL, and
-			// clients only talk to an authorization server over HTTPS.
-			if oauth.Enabled && !mcpoauth.UsablePublicURL(settings.PublicURL) {
-				return nil, httperror.BadRequest("OAuth sign-in to the MCP endpoint needs a public URL that starts with https://", errMCPOAuthNeedsPublicURL)
-			}
-
 			settings.MCPSettings.OAuth = oauth
 		}
+	}
+
+	// Issuer and resource are addresses under the public URL, and clients
+	// only talk to an authorization server over HTTPS. The two settings are
+	// held together whichever of them a request changes: OAuth is not
+	// switched on without such a URL, and the URL is not removed or made
+	// unusable while OAuth is on.
+	changesOAuth := payload.MCPSettings != nil && payload.MCPSettings.OAuth != nil
+	if (payload.PublicURL != nil || changesOAuth) && settings.MCPSettings.OAuth.Enabled && !mcpoauth.UsablePublicURL(settings.PublicURL) {
+		return nil, httperror.BadRequest("OAuth sign-in to the MCP endpoint needs a public URL that starts with https://", errMCPOAuthNeedsPublicURL)
 	}
 
 	if payload.SnapshotInterval != nil && *payload.SnapshotInterval != settings.SnapshotInterval {

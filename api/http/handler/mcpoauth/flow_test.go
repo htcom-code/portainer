@@ -971,6 +971,29 @@ func TestSettings(t *testing.T) {
 	assert.True(t, stored.Enabled, "fields that are not sent are kept")
 	assert.Len(t, stored.Clients, 1)
 
+	// While OAuth is on, the public URL cannot be removed or made unusable,
+	// whichever field the request changes; another usable URL is accepted.
+	put := func(payload map[string]any) reply {
+		return s.sendJSON(http.MethodPut, s.url+"/api/settings", payload, bearer(s.adminJWT))
+	}
+
+	for name, payload := range map[string]map[string]any{
+		"removed":                   {"PublicURL": ""},
+		"plain http":                {"PublicURL": "http://gateway.example.com/portainer"},
+		"removed with other fields": {"PublicURL": "", "EnableMCPServer": true, "MCPSettings": map[string]any{"OAuth": map[string]any{"Enabled": true}}},
+	} {
+		r := put(payload)
+		require.Equal(t, http.StatusBadRequest, r.status, name)
+		assert.Contains(t, r.field(t, "message"), "needs a public URL that starts with https://", name)
+	}
+
+	s.settings(func(cfg *portainer.Settings) { stored = cfg.MCPSettings.OAuth })
+	assert.True(t, stored.Enabled)
+
+	assert.Equal(t, http.StatusOK, put(map[string]any{"PublicURL": "https://other.example.com/portainer"}).status)
+	// Switching OAuth off and removing the URL in one request is consistent.
+	assert.Equal(t, http.StatusOK, put(map[string]any{"PublicURL": "", "MCPSettings": map[string]any{"OAuth": map[string]any{"Enabled": false}}}).status)
+
 	// Without a usable public URL the server cannot be switched on.
 	s.settings(func(cfg *portainer.Settings) {
 		cfg.PublicURL = "http://gateway.example.com"
