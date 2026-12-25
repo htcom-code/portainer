@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -732,6 +733,168 @@ func TestRefreshReuse_olderGeneration(t *testing.T) {
 	assert.Empty(t, f.grants())
 }
 
+// However often a stolen refresh token was rotated since, the copy the
+// owner still holds is recognised as an earlier token of the grant, and its
+// use ends the grant. With a bounded list of replaced tokens a thief only had
+// to rotate once more than the list was long.
+func TestRefreshReuseIsDetectedAfterAnyNumberOfRotations(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	original := f.tokens(alice, false)
+
+	thief := original
+	for range 50 {
+		var refusal *TokenError
+
+		thief, refusal = f.service.Refresh(testClientID, thief.RefreshToken, nil)
+		require.Nil(t, refusal)
+	}
+
+	_, err := f.service.VerifyAccessToken(thief.AccessToken)
+	require.NoError(t, err)
+
+	// The owner's client refreshes with the token it was given.
+	f.advance(time.Hour)
+
+	_, refusal := f.service.Refresh(testClientID, original.RefreshToken, nil)
+	require.NotNil(t, refusal)
+	assert.Equal(t, "invalid_grant", refusal.Code)
+
+	_, err = f.service.VerifyAccessToken(thief.AccessToken)
+	require.ErrorIs(t, err, ErrInvalidToken, "the grant is revoked")
+
+	_, refusal = f.service.Refresh(testClientID, thief.RefreshToken, nil)
+	require.NotNil(t, refusal)
+	assert.Empty(t, f.grants())
+}
+
+// A token that only names a grant proves nothing: it must not end it.
+func TestForgedRefreshTokenDoesNotEndAGrant(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	tokens := f.tokens(alice, false)
+
+	id, ok := parseToken(RefreshTokenPrefix, tokens.RefreshToken)
+	require.True(t, ok)
+
+	for range 20 {
+		forged, _ := newRefreshToken(id, randomFamily())
+
+		_, refusal := f.service.Refresh(testClientID, forged, nil)
+		require.NotNil(t, refusal)
+
+		f.service.Revoke(forged)
+	}
+
+	// Same length and prefix, the secret part of the real token replaced
+	altered := tokens.RefreshToken[:len(tokens.RefreshToken)-43] + randomString()
+	stranger, _ := newRefreshToken(id, randomFamily())
+	require.Len(t, altered, len(stranger))
+
+	_, err := f.service.VerifyAccessToken(tokens.AccessToken)
+	require.NoError(t, err)
+
+	_, refusal := f.service.Refresh(testClientID, tokens.RefreshToken, nil)
+	require.Nil(t, refusal, "the real token still works")
+}
+
+// countingStore counts the write transactions.
+type countingStore struct {
+	dataservices.DataStore
+	writes atomic.Int32
+}
+
+func (s *countingStore) UpdateTx(fn func(dataservices.DataStoreTx) error) error {
+	s.writes.Add(1)
+
+	return s.DataStore.UpdateTx(fn)
+}
+
+// The token endpoint needs no session. A token that cannot be valid must not
+// cost a write transaction, which would hold up every other writer.
+func TestBogusTokensOpenNoWriteTransaction(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	tokens := f.tokens(alice, false)
+
+	id, ok := parseToken(RefreshTokenPrefix, tokens.RefreshToken)
+	require.True(t, ok)
+
+	counting := &countingStore{DataStore: f.store}
+	f.service.dataStore = counting
+
+	forged, _ := newRefreshToken(id, randomFamily())
+	unknownGrant, _ := newRefreshToken(id+1000, randomFamily())
+
+	for _, bogus := range []string{"garbage", forged, unknownGrant, tokens.AccessToken, "pmr_1_" + randomString()} {
+		_, refusal := f.service.Refresh(testClientID, bogus, nil)
+		require.NotNil(t, refusal)
+
+		f.service.Revoke(bogus + "x")
+	}
+
+	_, refusal := f.service.Refresh("another-client", tokens.RefreshToken, nil)
+	require.NotNil(t, refusal)
+
+	assert.Zero(t, counting.writes.Load())
+
+	_, refusal = f.service.Refresh(testClientID, tokens.RefreshToken, nil)
+	require.Nil(t, refusal)
+	assert.EqualValues(t, 1, counting.writes.Load())
+}
+
+// A grant is only as good as its client: when an administrator removes the
+// registered client, its grants stop working at the next use.
+func TestGrantOfARemovedClient(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	tokens := f.tokens(alice, false)
+
+	f.settings(func(s *portainer.Settings) {
+		s.MCPSettings.OAuth.Clients = s.MCPSettings.OAuth.Clients[1:]
+	})
+
+	_, err := f.service.VerifyAccessToken(tokens.AccessToken)
+	require.ErrorIs(t, err, ErrInvalidToken)
+
+	_, refusal := f.service.Refresh(testClientID, tokens.RefreshToken, nil)
+	require.NotNil(t, refusal)
+	assert.Equal(t, "invalid_grant", refusal.Code)
+
+	listed, err := f.service.Grants(alice, false)
+	require.NoError(t, err)
+	assert.Empty(t, listed, "and it is not listed as connected")
+}
+
+// The warning about applications on this computer is about where this
+// request returns to, not about what else the client has registered.
+func TestLoopbackWarningFollowsTheRedirectOfTheRequest(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.settings(func(s *portainer.Settings) {
+		s.MCPSettings.OAuth.Clients = append(s.MCPSettings.OAuth.Clients, portainer.MCPOAuthClient{
+			ID: "mixed", Name: "Mixed", RedirectURIs: []string{"http://127.0.0.1:33418/", "https://mixed.example/redirect"},
+		})
+	})
+
+	for redirect, loopback := range map[string]bool{
+		"http://127.0.0.1:40000/":        true,
+		"https://mixed.example/redirect": false,
+	} {
+		params := validParams()
+		params.ClientID, params.RedirectURI = "mixed", redirect
+
+		view, err := f.service.OpenRequest(f.authorize(params), alice)
+		require.NoError(t, err)
+		assert.Equal(t, loopback, view.LoopbackOnly, redirect)
+	}
+}
+
 func TestRefreshInParallel(t *testing.T) {
 	t.Parallel()
 
@@ -1116,6 +1279,12 @@ func TestDocumentClientFlow(t *testing.T) {
 
 	// The host is taken off the list: the client is not accepted anymore.
 	f.settings(func(s *portainer.Settings) { s.MCPSettings.OAuth.ClientDocumentHosts = []string{"claude.ai"} })
+
+	_, err = f.service.VerifyAccessToken(tokens.AccessToken)
+	require.ErrorIs(t, err, ErrInvalidToken, "and the grant made for it is not used anymore")
+
+	_, tokenRefusal := f.service.Refresh(clientID, tokens.RefreshToken, nil)
+	require.NotNil(t, tokenRefusal)
 
 	params.RedirectURI = testRedirect
 	_, authRefusal = f.service.Authorize(t.Context(), f.config(), params)

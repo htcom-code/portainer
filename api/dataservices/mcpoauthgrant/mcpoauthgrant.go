@@ -63,3 +63,10 @@ func (service *Service) DeleteByUserID(userID portainer.UserID) error {
 		return service.Tx(tx).DeleteByUserID(userID)
 	})
 }
+
+// DeleteAll removes every grant.
+func (service *Service) DeleteAll() error {
+	return service.Connection.UpdateTx(func(tx portainer.Transaction) error {
+		return service.Tx(tx).DeleteAll()
+	})
+}

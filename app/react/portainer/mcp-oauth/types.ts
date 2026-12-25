@@ -6,7 +6,7 @@ export interface ConsentRequest {
   ClientKind: 'registered' | 'document';
   /** Where the browser is sent after the decision */
   RedirectHost: string;
-  /** The client only ever returns to this computer: any program on it can present itself as this client */
+  /** This request returns to an address on this computer: any program on it can present itself as this client */
   LoopbackOnly: boolean;
   WriteRequested: boolean;
   /** The MCP settings allow changes */

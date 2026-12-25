@@ -102,6 +102,7 @@ type (
 		BaseCRUD[portainer.MCPOAuthGrant, portainer.MCPOAuthGrantID]
 		GrantsByUserID(userID portainer.UserID) ([]portainer.MCPOAuthGrant, error)
 		DeleteByUserID(userID portainer.UserID) error
+		DeleteAll() error
 	}
 
 	PendingActionsService interface {

@@ -1429,12 +1429,15 @@ type (
 		AccessExpiresAt  int64  `json:"AccessExpiresAt"`
 		RefreshDigest    string `json:"RefreshDigest"`
 		RefreshExpiresAt int64  `json:"RefreshExpiresAt"`
-		// RotatedAt is when the current refresh token replaced the previous
-		// one. SpentRefreshDigests are the refresh tokens replaced so far,
-		// newest first and bounded, kept to recognise a token that is
-		// presented again.
-		RotatedAt           int64    `json:"RotatedAt"`
-		SpentRefreshDigests []string `json:"SpentRefreshDigests"`
+		// RefreshFamilyDigest is the digest of the part that every refresh
+		// token of this grant carries, from the first to the current one. A
+		// refresh token with that part that is not the current one is an
+		// earlier token of the grant, however many rotations ago.
+		RefreshFamilyDigest string `json:"RefreshFamilyDigest"`
+		// PreviousRefreshDigest is the refresh token that the current one
+		// replaced, at RotatedAt.
+		PreviousRefreshDigest string `json:"PreviousRefreshDigest"`
+		RotatedAt             int64  `json:"RotatedAt"`
 	}
 
 	// SnapshotJob represents a scheduled job that can create environment(endpoint) snapshots

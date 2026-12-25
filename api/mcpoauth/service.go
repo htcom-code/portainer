@@ -22,7 +22,6 @@ const (
 	maxStateLen         = 1024
 	maxScopeLen         = 512
 	maxGrantsPerUser    = 50
-	maxSpentDigests     = 16
 	lastUsedGranularity = time.Minute
 )
 
@@ -220,7 +219,7 @@ func (s *Service) Authorize(ctx context.Context, cfg Config, params AuthorizePar
 		ClientID:      client.ID,
 		ClientName:    client.Name,
 		ClientKind:    client.Kind,
-		LoopbackOnly:  client.LoopbackOnly(),
+		LoopbackOnly:  isLoopbackRedirect(params.RedirectURI),
 		RedirectURI:   params.RedirectURI,
 		State:         params.State,
 		CodeChallenge: params.CodeChallenge,
@@ -299,8 +298,9 @@ type ConsentView struct {
 	ClientKind string `json:"ClientKind"`
 	// RedirectHost is where the browser is sent after the decision.
 	RedirectHost string `json:"RedirectHost"`
-	// LoopbackOnly is true when the client only ever returns to this
-	// computer: any program on it can present itself as this client.
+	// LoopbackOnly is true when this request returns to an address on the
+	// computer the browser runs on: any program there can present itself as
+	// this client.
 	LoopbackOnly bool `json:"LoopbackOnly"`
 	// WriteRequested is true when the client asked to make changes.
 	WriteRequested bool `json:"WriteRequested"`
@@ -537,7 +537,10 @@ func (s *Service) ExchangeCode(clientID, code, redirectURI, verifier string, res
 			return err
 		}
 
-		response = issueTokens(grant, now)
+		family := randomFamily()
+		grant.RefreshFamilyDigest = Digest(family)
+
+		response = issueTokens(grant, family, now)
 		grantID = grant.ID
 
 		return tx.MCPOAuthGrant().Update(grant.ID, grant)
@@ -581,11 +584,11 @@ func verifyCodeChallenge(challenge, verifier string) bool {
 	return sameDigest(challenge, base64.RawURLEncoding.EncodeToString(sum[:]))
 }
 
-// issueTokens gives a grant a new access token and a new refresh token and
-// returns them. The caller stores the grant.
-func issueTokens(grant *portainer.MCPOAuthGrant, now time.Time) *TokenResponse {
+// issueTokens gives a grant a new access token and a new refresh token of
+// its family and returns them. The caller stores the grant.
+func issueTokens(grant *portainer.MCPOAuthGrant, family string, now time.Time) *TokenResponse {
 	access, accessDigest := newToken(AccessTokenPrefix, grant.ID)
-	refresh, refreshDigest := newToken(RefreshTokenPrefix, grant.ID)
+	refresh, refreshDigest := newRefreshToken(grant.ID, family)
 
 	accessExpiry := now.Add(AccessTokenTTL)
 	refreshExpiry := now.Add(RefreshTokenTTL)
@@ -612,10 +615,20 @@ func issueTokens(grant *portainer.MCPOAuthGrant, now time.Time) *TokenResponse {
 }
 
 // Refresh exchanges a refresh token for new tokens. The refresh token is
-// replaced at every use (public clients, OAuth 2.1). A replaced token that
-// comes back means the client or someone else holds a copy that should not
-// exist anymore, and the grant is revoked; except within RefreshGrace of the
-// rotation, where it is only refused.
+// replaced at every use (public clients, OAuth 2.1).
+//
+// An earlier refresh token of the grant that comes back means that two
+// parties hold tokens of it, the client and someone who took one, and the
+// grant is revoked. Which tokens are "earlier ones" does not depend on how
+// many rotations lie in between: every refresh token of a grant carries the
+// family part of the grant. The one exception is the token that was replaced
+// last, within RefreshGrace of that rotation: two refreshes sent together, or
+// one repeated after a lost answer, are refused and nothing else happens.
+//
+// What a token must show before anything is written: the grant it names
+// exists, its family part is the grant's, and the client is the grant's. A
+// string that only names a grant fails there, in a read transaction, and can
+// neither end the grant nor hold up other writers.
 func (s *Service) Refresh(clientID, refreshToken string, resources []string) (*TokenResponse, *TokenError) {
 	if clientID == "" || refreshToken == "" {
 		return nil, &TokenError{Code: "invalid_request", Description: "client_id and refresh_token are required."}
@@ -628,6 +641,35 @@ func (s *Service) Refresh(clientID, refreshToken string, resources []string) (*T
 		return nil, refused
 	}
 
+	family, _ := refreshFamily(refreshToken)
+	familyDigest := Digest(family)
+
+	belongs := func(grant *portainer.MCPOAuthGrant) bool {
+		return sameDigest(grant.RefreshFamilyDigest, familyDigest) && grant.ClientID == clientID
+	}
+
+	plausible := false
+
+	err := s.dataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		grant, err := tx.MCPOAuthGrant().Read(id)
+		if err != nil {
+			return ignoreNotFound(tx, err)
+		}
+
+		plausible = belongs(grant)
+
+		return nil
+	})
+	if err != nil {
+		log.Error().Err(err).Msg("failed to read an MCP OAuth grant")
+
+		return nil, &TokenError{Code: "server_error", Description: "The tokens could not be issued."}
+	}
+
+	if !plausible {
+		return nil, refused
+	}
+
 	now := s.now()
 	digest := Digest(refreshToken)
 
@@ -636,7 +678,7 @@ func (s *Service) Refresh(clientID, refreshToken string, resources []string) (*T
 		refusal  *TokenError
 	)
 
-	err := s.dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+	err = s.dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 		grant, err := tx.MCPOAuthGrant().Read(id)
 		if err != nil {
 			refusal = refused
@@ -644,7 +686,8 @@ func (s *Service) Refresh(clientID, refreshToken string, resources []string) (*T
 			return ignoreNotFound(tx, err)
 		}
 
-		if grant.ClientID != clientID {
+		// Checked again: the grant may have changed since it was read.
+		if !belongs(grant) {
 			refusal = refused
 
 			return nil
@@ -653,17 +696,12 @@ func (s *Service) Refresh(clientID, refreshToken string, resources []string) (*T
 		if !sameDigest(grant.RefreshDigest, digest) {
 			refusal = refused
 
-			spent := slices.IndexFunc(grant.SpentRefreshDigests, func(d string) bool { return sameDigest(d, digest) })
-			if spent < 0 {
-				return nil
-			}
-
-			if spent == 0 && now.Sub(time.Unix(grant.RotatedAt, 0)) <= RefreshGrace {
+			if sameDigest(grant.PreviousRefreshDigest, digest) && now.Sub(time.Unix(grant.RotatedAt, 0)) <= RefreshGrace {
 				return nil
 			}
 
 			log.Warn().Int("grant", int(grant.ID)).Int("user", int(grant.UserID)).Str("client", grant.ClientID).
-				Msg("a replaced MCP refresh token was presented again; the grant is revoked")
+				Msg("an earlier MCP refresh token was presented again; the grant is revoked")
 
 			return tx.MCPOAuthGrant().Delete(grant.ID)
 		}
@@ -673,7 +711,8 @@ func (s *Service) Refresh(clientID, refreshToken string, resources []string) (*T
 			return err
 		}
 
-		if !cfg.Enabled || grant.Resource != cfg.Resource || grant.RefreshExpiresAt <= now.Unix() || grant.ExpiresAt <= now.Unix() {
+		if !cfg.Enabled || grant.Resource != cfg.Resource || !cfg.acceptsClient(grant.ClientID) ||
+			grant.RefreshExpiresAt <= now.Unix() || grant.ExpiresAt <= now.Unix() {
 			refusal = refused
 
 			return nil
@@ -693,14 +732,10 @@ func (s *Service) Refresh(clientID, refreshToken string, resources []string) (*T
 			return err
 		}
 
-		grant.SpentRefreshDigests = append([]string{grant.RefreshDigest}, grant.SpentRefreshDigests...)
-		if len(grant.SpentRefreshDigests) > maxSpentDigests {
-			grant.SpentRefreshDigests = grant.SpentRefreshDigests[:maxSpentDigests]
-		}
-
+		grant.PreviousRefreshDigest = grant.RefreshDigest
 		grant.RotatedAt = now.Unix()
 		grant.LastUsedAt = now.Unix()
-		response = issueTokens(grant, now)
+		response = issueTokens(grant, family, now)
 
 		return tx.MCPOAuthGrant().Update(grant.ID, grant)
 	})
@@ -725,7 +760,8 @@ func ignoreNotFound(tx dataservices.DataStoreTx, err error) error {
 	return err
 }
 
-// Revoke ends the grant of a token (RFC 7009). Unknown tokens are ignored.
+// Revoke ends the grant of a token (RFC 7009). Unknown tokens are ignored,
+// without a write transaction.
 func (s *Service) Revoke(token string) {
 	prefix := AccessTokenPrefix
 	if strings.HasPrefix(token, RefreshTokenPrefix) {
@@ -739,13 +775,33 @@ func (s *Service) Revoke(token string) {
 
 	digest := Digest(token)
 
-	err := s.dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+	current := func(grant *portainer.MCPOAuthGrant) bool {
+		return sameDigest(grant.AccessDigest, digest) || sameDigest(grant.RefreshDigest, digest)
+	}
+
+	known := false
+
+	err := s.dataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
 		grant, err := tx.MCPOAuthGrant().Read(id)
 		if err != nil {
 			return ignoreNotFound(tx, err)
 		}
 
-		if !sameDigest(grant.AccessDigest, digest) && !sameDigest(grant.RefreshDigest, digest) {
+		known = current(grant)
+
+		return nil
+	})
+	if err != nil || !known {
+		return
+	}
+
+	err = s.dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		grant, err := tx.MCPOAuthGrant().Read(id)
+		if err != nil {
+			return ignoreNotFound(tx, err)
+		}
+
+		if !current(grant) {
 			return nil
 		}
 
@@ -767,8 +823,8 @@ type AccessToken struct {
 
 // VerifyAccessToken checks an access token presented to the MCP endpoint:
 // the server is enabled, the token is the current one of its grant, neither
-// has expired, the grant was made for the address the endpoint has now, and
-// the user still exists.
+// has expired, the grant was made for the address the endpoint has now and
+// for a client the settings still accept, and the user still exists.
 func (s *Service) VerifyAccessToken(token string) (*AccessToken, error) {
 	id, ok := parseToken(AccessTokenPrefix, token)
 	if !ok {
@@ -802,7 +858,8 @@ func (s *Service) VerifyAccessToken(token string) (*AccessToken, error) {
 			return err
 		}
 
-		if !sameDigest(grant.AccessDigest, digest) || grant.AccessExpiresAt <= now.Unix() || grant.ExpiresAt <= now.Unix() || grant.Resource != cfg.Resource {
+		if !sameDigest(grant.AccessDigest, digest) || grant.AccessExpiresAt <= now.Unix() || grant.ExpiresAt <= now.Unix() ||
+			grant.Resource != cfg.Resource || !cfg.acceptsClient(grant.ClientID) {
 			return ErrInvalidToken
 		}
 
@@ -952,8 +1009,17 @@ func (s *Service) Grants(userID portainer.UserID, all bool) ([]GrantView, error)
 	views := []GrantView{}
 
 	err := s.dataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		cfg, err := configTx(tx)
+		if err != nil {
+			return err
+		}
+
+		// Listed is what can still be used: not what has ended, was made
+		// for another address of the endpoint, or for a client that an
+		// administrator has removed since.
 		grants, err := tx.MCPOAuthGrant().ReadAll(func(grant portainer.MCPOAuthGrant) bool {
-			return (all || grant.UserID == userID) && !grantEnded(&grant, now)
+			return (all || grant.UserID == userID) && !grantEnded(&grant, now) &&
+				grant.Resource == cfg.Resource && cfg.acceptsClient(grant.ClientID)
 		})
 		if err != nil {
 			return err

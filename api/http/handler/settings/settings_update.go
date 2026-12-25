@@ -330,8 +330,20 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 	}
 
 	if payload.PublicURL != nil {
+		previous := settings.PublicURL
+
 		// validated with the payload
 		settings.PublicURL, _ = publicurl.Normalize(*payload.PublicURL)
+
+		// The applications connected to the MCP endpoint were given access
+		// to the endpoint at its address. With another address their tokens
+		// are refused; they are removed as well, so that going back to an
+		// earlier address does not bring back access that was meant to end.
+		if settings.PublicURL != previous {
+			if err := tx.MCPOAuthGrant().DeleteAll(); err != nil {
+				return nil, httperror.InternalServerError("Unable to disconnect the applications connected to the MCP endpoint", err)
+			}
+		}
 	}
 
 	if payload.InternalAuthPolicy != nil {

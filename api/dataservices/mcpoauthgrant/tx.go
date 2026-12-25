@@ -40,3 +40,19 @@ func (service ServiceTx) DeleteByUserID(userID portainer.UserID) error {
 
 	return nil
 }
+
+// DeleteAll removes every grant.
+func (service ServiceTx) DeleteAll() error {
+	grants, err := service.ReadAll()
+	if err != nil {
+		return err
+	}
+
+	for _, grant := range grants {
+		if err := service.Delete(grant.ID); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}

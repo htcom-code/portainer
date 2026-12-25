@@ -9,6 +9,7 @@ package mcpoauth
 import (
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -128,6 +129,34 @@ func isLoopbackHost(host string) bool {
 	ip := net.ParseIP(host)
 
 	return ip != nil && ip.IsLoopback()
+}
+
+// acceptsClient tells whether a client is still one the settings accept: a
+// registered client that is still registered, or a client whose document is
+// on a host that is still allowed. A grant is not used for a client that an
+// administrator has removed.
+func (c Config) acceptsClient(clientID string) bool {
+	for _, registered := range c.Clients {
+		if registered.ID == clientID {
+			return true
+		}
+	}
+
+	if !IsDocumentClientID(clientID) {
+		return false
+	}
+
+	u, err := url.Parse(clientID)
+
+	return err == nil && slices.Contains(c.DocumentHosts, strings.ToLower(u.Hostname()))
+}
+
+// isLoopbackRedirect tells whether a redirect URI returns to the computer
+// the browser runs on.
+func isLoopbackRedirect(redirectURI string) bool {
+	u, err := url.Parse(redirectURI)
+
+	return err == nil && isLoopbackHost(u.Hostname())
 }
 
 // sameResource compares a resource indicator with the MCP endpoint. A
