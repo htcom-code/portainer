@@ -1,0 +1,373 @@
+package mcpoauth
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	documentTimeout  = 5 * time.Second
+	documentMaxBytes = 16 << 10
+
+	documentMinTTL     = 5 * time.Minute
+	documentMaxTTL     = 24 * time.Hour
+	documentFailureTTL = time.Minute
+	documentCacheSize  = 256
+
+	// Fetches leave this server for hosts on the allowed list. The limit
+	// bounds what a caller can make it send, whatever address it comes from.
+	documentFetchesPerMinute = 30
+)
+
+var (
+	// ErrDocumentHostNotAllowed is returned for a client document on a host
+	// that is not on the list of the settings.
+	ErrDocumentHostNotAllowed = errors.New("client metadata documents are not accepted from this host")
+	// ErrDocumentUnavailable is returned when a client document cannot be
+	// fetched or is not valid.
+	ErrDocumentUnavailable = errors.New("the client metadata document could not be used")
+	// ErrTooManyDocumentFetches is returned when the fetch limit is reached.
+	ErrTooManyDocumentFetches = errors.New("too many client metadata documents are being fetched, try again in a moment")
+
+	errAddressNotAllowed = errors.New("address not allowed")
+)
+
+// DocumentFetcher fetches client ID metadata documents
+// (draft-ietf-oauth-client-id-metadata-document) and remembers them.
+//
+// The address of a document is chosen by whoever sends an authorization
+// request, so a fetch is a request this server makes on behalf of a stranger.
+// It is bounded in every direction: only HTTPS on the default port, only
+// hosts on the administrator's list, only addresses that are public once the
+// name is resolved (checked on the address that is dialled, so a name that
+// resolves to an internal address, or changes between lookups, gets nowhere),
+// no redirects, no proxy, a short deadline and a small body.
+type DocumentFetcher struct {
+	client *http.Client
+	now    func() time.Time
+
+	// checkURL is replaced in tests, which serve documents from a loopback
+	// address on a port of their own.
+	checkURL func(*url.URL) error
+
+	mu    sync.Mutex
+	cache map[string]cachedDocument
+	// fetches counts the fetches of the minute that started at windowStart.
+	fetches     int
+	windowStart time.Time
+}
+
+type cachedDocument struct {
+	client  *Client
+	err     error
+	expires time.Time
+}
+
+// NewDocumentFetcher creates a fetcher that reaches public addresses only.
+func NewDocumentFetcher() *DocumentFetcher {
+	return newDocumentFetcher(&http.Transport{
+		Proxy:                  nil,
+		DialContext:            (&publicDialer{dialer: &net.Dialer{Timeout: documentTimeout}}).DialContext,
+		TLSHandshakeTimeout:    documentTimeout,
+		ResponseHeaderTimeout:  documentTimeout,
+		MaxResponseHeaderBytes: 16 << 10,
+		DisableKeepAlives:      true,
+		ForceAttemptHTTP2:      true,
+	})
+}
+
+func newDocumentFetcher(transport http.RoundTripper) *DocumentFetcher {
+	return &DocumentFetcher{
+		client: &http.Client{
+			Transport: transport,
+			Timeout:   documentTimeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		now:      time.Now,
+		checkURL: checkDocumentURL,
+		cache:    map[string]cachedDocument{},
+	}
+}
+
+// checkDocumentURL applies the rules of the draft to a client ID: https, a
+// path, no fragment, no credentials, no dot segments; and ours: no port.
+func checkDocumentURL(u *url.URL) error {
+	switch {
+	case u.Scheme != "https":
+		return errors.New("the address must use https")
+	case u.User != nil:
+		return errors.New("the address must not hold credentials")
+	case u.Fragment != "" || u.RawFragment != "":
+		return errors.New("the address must not have a fragment")
+	case u.Port() != "":
+		return errors.New("the address must not name a port")
+	case u.Path == "" || u.Path == "/":
+		return errors.New("the address must have a path")
+	}
+
+	for _, segment := range strings.Split(u.EscapedPath(), "/") {
+		if segment == "." || segment == ".." {
+			return errors.New("the address must not hold dot segments")
+		}
+	}
+
+	return nil
+}
+
+// Fetch returns the client a client ID metadata document describes.
+func (f *DocumentFetcher) Fetch(ctx context.Context, clientID string, allowedHosts []string) (*Client, error) {
+	if len(clientID) > maxClientIDLen {
+		return nil, ErrUnknownClient
+	}
+
+	u, err := url.Parse(clientID)
+	if err != nil || strings.Contains(clientID, "#") {
+		return nil, ErrUnknownClient
+	}
+
+	if err := f.checkURL(u); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnknownClient, err)
+	}
+
+	// The list is read at every call: a host that was removed stops working
+	// at once, cached or not.
+	if !slices.Contains(allowedHosts, strings.ToLower(u.Hostname())) {
+		return nil, ErrDocumentHostNotAllowed
+	}
+
+	now := f.now()
+
+	f.mu.Lock()
+
+	if cached, ok := f.cache[clientID]; ok && cached.expires.After(now) {
+		f.mu.Unlock()
+
+		return cached.client, cached.err
+	}
+
+	if now.Sub(f.windowStart) >= time.Minute {
+		f.windowStart, f.fetches = now, 0
+	}
+
+	if f.fetches >= documentFetchesPerMinute {
+		f.mu.Unlock()
+
+		return nil, ErrTooManyDocumentFetches
+	}
+
+	f.fetches++
+	f.mu.Unlock()
+
+	client, ttl, err := f.fetch(ctx, clientID)
+	if err != nil {
+		err = fmt.Errorf("%w: %w", ErrDocumentUnavailable, err)
+		ttl = documentFailureTTL
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if len(f.cache) >= documentCacheSize {
+		for key, entry := range f.cache {
+			if !entry.expires.After(now) {
+				delete(f.cache, key)
+			}
+		}
+
+		// Still full of live entries: forget them all rather than grow.
+		if len(f.cache) >= documentCacheSize {
+			clear(f.cache)
+		}
+	}
+
+	f.cache[clientID] = cachedDocument{client: client, err: err, expires: now.Add(ttl)}
+
+	return client, err
+}
+
+func (f *DocumentFetcher) fetch(ctx context.Context, clientID string) (*Client, time.Duration, error) {
+	ctx, cancel := context.WithTimeout(ctx, documentTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, clientID, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "Portainer")
+
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return nil, 0, errors.New("the document could not be fetched")
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, 0, fmt.Errorf("the host answered with status %d", resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, documentMaxBytes+1))
+	if err != nil {
+		return nil, 0, errors.New("the document could not be read")
+	}
+
+	if len(body) > documentMaxBytes {
+		return nil, 0, fmt.Errorf("the document is larger than %d bytes", documentMaxBytes)
+	}
+
+	var document struct {
+		ClientID                string   `json:"client_id"`
+		ClientName              string   `json:"client_name"`
+		RedirectURIs            []string `json:"redirect_uris"`
+		TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
+		GrantTypes              []string `json:"grant_types"`
+		ResponseTypes           []string `json:"response_types"`
+	}
+
+	if err := json.Unmarshal(body, &document); err != nil {
+		return nil, 0, errors.New("the document is not JSON")
+	}
+
+	name := cleanClientName(document.ClientName)
+
+	switch {
+	case document.ClientID != clientID:
+		// A document that names another client would let its host speak for
+		// that client.
+		return nil, 0, errors.New("the client_id in the document is not the address it was fetched from")
+	case name == "":
+		return nil, 0, errors.New("the document has no client_name")
+	case len(document.RedirectURIs) == 0 || len(document.RedirectURIs) > maxRedirectURIs:
+		return nil, 0, fmt.Errorf("the document must list between 1 and %d redirect_uris", maxRedirectURIs)
+	case document.TokenEndpointAuthMethod != "" && document.TokenEndpointAuthMethod != "none":
+		return nil, 0, errors.New("only public clients are supported (token_endpoint_auth_method none)")
+	case len(document.GrantTypes) > 0 && !slices.Contains(document.GrantTypes, "authorization_code"):
+		return nil, 0, errors.New("the client does not use the authorization code grant")
+	case len(document.ResponseTypes) > 0 && !slices.Contains(document.ResponseTypes, "code"):
+		return nil, 0, errors.New("the client does not use the code response type")
+	}
+
+	for _, redirectURI := range document.RedirectURIs {
+		if err := ValidateRedirectURI(redirectURI); err != nil {
+			return nil, 0, err
+		}
+	}
+
+	return &Client{ID: clientID, Name: name, RedirectURIs: document.RedirectURIs, Kind: ClientDocument}, documentTTL(resp.Header), nil
+}
+
+// documentTTL is how long the response says it may be kept, within bounds.
+func documentTTL(header http.Header) time.Duration {
+	ttl := documentMinTTL
+
+	for _, directive := range strings.Split(header.Get("Cache-Control"), ",") {
+		directive = strings.ToLower(strings.TrimSpace(directive))
+
+		if value, ok := strings.CutPrefix(directive, "max-age="); ok {
+			if seconds, err := strconv.Atoi(strings.Trim(value, `"`)); err == nil {
+				ttl = time.Duration(seconds) * time.Second
+			}
+		}
+
+		if directive == "no-store" || directive == "no-cache" {
+			return documentMinTTL
+		}
+	}
+
+	return min(max(ttl, documentMinTTL), documentMaxTTL)
+}
+
+// publicDialer resolves a name and connects to the first of its addresses
+// that is public. The decision is made on the address that is dialled.
+type publicDialer struct {
+	dialer *net.Dialer
+}
+
+func (d *publicDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+
+	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, candidate := range addresses {
+		if !isPublicAddress(candidate.IP) {
+			continue
+		}
+
+		return d.dialer.DialContext(ctx, network, net.JoinHostPort(candidate.IP.String(), port))
+	}
+
+	return nil, errAddressNotAllowed
+}
+
+var nonPublicNetworks = mustParseCIDRs(
+	"0.0.0.0/8",       // this network
+	"100.64.0.0/10",   // carrier-grade NAT, also used by overlay networks
+	"192.0.0.0/24",    // protocol assignments
+	"192.0.2.0/24",    // documentation
+	"198.18.0.0/15",   // benchmarking
+	"198.51.100.0/24", // documentation
+	"203.0.113.0/24",  // documentation
+	"240.0.0.0/4",     // reserved
+	"64:ff9b::/96",    // NAT64: maps to IPv4, internal addresses included
+	"64:ff9b:1::/48",  // local NAT64
+	"2001:db8::/32",   // documentation
+	"2002::/16",       // 6to4: embeds an IPv4 address
+)
+
+func mustParseCIDRs(cidrs ...string) []*net.IPNet {
+	networks := make([]*net.IPNet, 0, len(cidrs))
+
+	for _, cidr := range cidrs {
+		_, network, err := net.ParseCIDR(cidr)
+		if err != nil {
+			panic(err)
+		}
+
+		networks = append(networks, network)
+	}
+
+	return networks
+}
+
+// isPublicAddress refuses everything that is not a routable unicast address:
+// loopback, private ranges (also the IPv6 unique local ones), link-local
+// (where cloud metadata services live), unspecified, multicast, and the
+// special ranges above. IPv4-mapped IPv6 addresses are judged as IPv4.
+func isPublicAddress(ip net.IP) bool {
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() || !ip.IsGlobalUnicast() {
+		return false
+	}
+
+	for _, network := range nonPublicNetworks {
+		if network.Contains(ip) {
+			return false
+		}
+	}
+
+	return true
+}

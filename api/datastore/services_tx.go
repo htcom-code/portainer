@@ -30,6 +30,10 @@ func (tx *StoreTx) OAuthIdentity() dataservices.OAuthIdentityService {
 	return tx.store.OAuthIdentityService.Tx(tx.tx)
 }
 
+func (tx *StoreTx) MCPOAuthGrant() dataservices.MCPOAuthGrantService {
+	return tx.store.MCPOAuthGrantService.Tx(tx.tx)
+}
+
 func (tx *StoreTx) EdgeGroup() dataservices.EdgeGroupService {
 	return tx.store.EdgeGroupService.Tx(tx.tx)
 }
