@@ -393,9 +393,11 @@ func (f *functionCaller) CallFunction(name string, arguments []interface{}, intr
 	if err != nil {
 		return nil, err
 	}
-	// Charged before the function runs: a function does work in proportion
-	// to its arguments, and returns at most as many elements as it was given.
-	// Sorting compares more often than that, hence the factor.
+	// The arguments are charged before the function runs: a function does
+	// work in proportion to them. Sorting compares more often than that,
+	// hence the factor. This says nothing about the size of the result: see
+	// the table in README.md for why each function's result is bounded by
+	// what is charged here, and the cases below for the ones it is not.
 	for _, arg := range resolvedArgs {
 		var err error
 		switch typed := arg.(type) {
@@ -431,7 +433,56 @@ func (f *functionCaller) CallFunction(name string, arguments []interface{}, intr
 	if name == "contains" {
 		return containsWithBudget(intr.budget, resolvedArgs)
 	}
-	return entry.handler(resolvedArgs)
+	if name == "join" {
+		// The result repeats the separator once per gap, so it can be far
+		// larger than the arguments: a long separator and a list of empty
+		// strings. Its size is charged before it is built.
+		separator, isString := resolvedArgs[0].(string)
+		items, isList := resolvedArgs[1].([]interface{})
+		if isString && isList && len(items) > 1 {
+			size := int64(len(separator)) * int64(len(items)-1)
+			for _, item := range items {
+				if text, ok := item.(string); ok {
+					size += int64(len(text))
+				}
+			}
+			if err := intr.budget.textSize(size); err != nil {
+				return nil, err
+			}
+		}
+	}
+	result, err := entry.handler(resolvedArgs)
+	if err != nil {
+		return nil, err
+	}
+	// Whatever a function builds is charged, also where the reasoning in
+	// README.md says that it cannot be larger than its arguments: a string it
+	// returns, and a list or an object that is not one of its arguments.
+	switch typed := result.(type) {
+	case string:
+		err = intr.budget.text(len(typed))
+	case []interface{}:
+		if !sameList(typed, resolvedArgs) {
+			err = intr.budget.alloc(len(typed))
+		}
+	case map[string]interface{}:
+		err = intr.budget.alloc(len(typed))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// sameList reports whether the list is one of the arguments itself, as
+// to_array, not_null and sort_by return it, rather than a new one.
+func sameList(list []interface{}, arguments []interface{}) bool {
+	for _, arg := range arguments {
+		if other, ok := arg.([]interface{}); ok && len(other) == len(list) && (len(list) == 0 || &other[0] == &list[0]) {
+			return true
+		}
+	}
+	return false
 }
 
 // sortFactor is the number of steps charged per element of a list argument,

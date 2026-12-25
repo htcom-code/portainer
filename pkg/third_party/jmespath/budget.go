@@ -117,6 +117,20 @@ func (b *budget) text(n int) error {
 	return b.step(1 + n/64)
 }
 
+// textSize charges a number of bytes that does not fit an int on every
+// platform, before anything of that size is built.
+func (b *budget) textSize(n int64) error {
+	if b.err != nil {
+		return b.err
+	}
+
+	if n < 0 || n > b.limits.Bytes-b.bytes {
+		return b.fail("bytes of text", b.limits.Bytes)
+	}
+
+	return b.text(int(n))
+}
+
 // enter and leave count the nesting of the evaluation.
 func (b *budget) enter() error {
 	if b.err != nil {

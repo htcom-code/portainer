@@ -217,14 +217,24 @@ func TestSearch_randomExpressionsAreBounded(t *testing.T) {
 	// Tight limits, so that a good share of the expressions reaches one.
 	limits := Limits{Steps: 20_000, Elements: 10_000, Bytes: 64 << 10, Depth: 64}
 
+	// 16 bytes per element and per step, the text four times over, and room
+	// for the parser and the literals of a 2,000 character expression.
+	allocationBound := uint64(4*limits.Bytes + 64*limits.Elements + 16*limits.Steps + 2<<20)
+
 	stopped, succeeded := 0, 0
 
 	for i := range runs {
 		// Half of them from a generator whose constructs all yield lists, so
 		// that they nest without type errors and multiply for real.
-		expression := randomExpression(rng, 1+rng.IntN(9))
-		if i%2 == 0 {
+		var expression string
+
+		switch i % 3 {
+		case 0:
 			expression = randomListExpression(rng, 6+rng.IntN(24))
+		case 1:
+			expression = randomChain(rng, 2+rng.IntN(8))
+		default:
+			expression = randomExpression(rng, 1+rng.IntN(9))
 		}
 
 		if len(expression) > 2000 {
@@ -242,8 +252,11 @@ func TestSearch_randomExpressionsAreBounded(t *testing.T) {
 			stopped++
 		}
 
-		if elapsed > time.Second || allocated > 32<<20 {
-			t.Fatalf("run %d: %v, %d MiB allocated for\n%s", i, elapsed, allocated>>20, expression)
+		// Bounded in time, and in memory by a fixed multiple of the limits:
+		// what an evaluation allocates is what it was charged for, plus the
+		// garbage of getting there.
+		if elapsed > time.Second || allocated > allocationBound {
+			t.Fatalf("run %d: %v, %d KiB allocated (bound %d KiB) for\n%s", i, elapsed, allocated>>10, allocationBound>>10, expression)
 		}
 	}
 
@@ -309,6 +322,42 @@ func randomExpression(rng *rand.Rand, depth int) string {
 	}
 }
 
+// The result of join repeats its separator once per gap: a long separator and
+// a list of empty strings make it far larger than the arguments. Each stage
+// here multiplies the text by sixty.
+func TestSearch_joinCannotOutgrowTheLimit(t *testing.T) {
+	empties := "`[" + strings.TrimSuffix(strings.Repeat(`"",`, 60), ",") + "]`"
+	expression := "to_string(@) | join(@," + empties + ") | join(@," + empties + ") | join(@," + empties + ")"
+
+	data := map[string]any{"Version": strings.Repeat("v", 200)}
+
+	elapsed, allocated, err := measure(t, expression, data, DefaultLimits)
+
+	var limit *LimitError
+	require.ErrorAs(t, err, &limit, "got %v", err)
+	assert.Equal(t, "bytes of text", limit.Limit)
+	assert.Less(t, elapsed, time.Second)
+	assert.Less(t, allocated, uint64(2*DefaultLimits.Bytes), "allocated %d MiB", allocated>>20)
+
+	// One stage from just under the limit, with as many gaps as fit the
+	// expression: nothing of that size is built.
+	manyEmpties := "`[" + strings.TrimSuffix(strings.Repeat(`"",`, 600), ",") + "]`"
+	separator := strings.Repeat("s", int(DefaultLimits.Bytes)/4)
+
+	_, allocated, err = measure(t, "join(@,"+manyEmpties+")", separator, DefaultLimits)
+	require.ErrorAs(t, err, &limit)
+	assert.Less(t, allocated, uint64(2*DefaultLimits.Bytes), "allocated %d MiB", allocated>>20)
+
+	// Within the limit it is the join it always was.
+	result, err := Search(context.Background(), "join(', ', @)", []any{"a", "b", "c"}, DefaultLimits)
+	require.NoError(t, err)
+	assert.Equal(t, "a, b, c", result)
+
+	result, err = Search(context.Background(), "[join('-', `[]`), join('-', `[\"x\"]`)]", true, DefaultLimits)
+	require.NoError(t, err)
+	assert.Equal(t, []any{"", "x"}, result)
+}
+
 // The upstream interpreter panics on some badly typed function calls, for
 // example merge() of something that is not an object. That is an error here.
 func TestSearch_panicsBecomeErrors(t *testing.T) {
@@ -353,4 +402,41 @@ func randomListExpression(rng *rand.Rand, depth int) string {
 	default:
 		return "[" + inner() + "[*].[@,@]][]"
 	}
+}
+
+// randomChain builds a pipeline of the functions that produce text, objects
+// and lists from literals: join, to_string, merge, sort_by, max_by and map.
+func randomChain(rng *rand.Rand, stages int) string {
+	emptyStrings := func(n int) string {
+		return "`[" + strings.TrimSuffix(strings.Repeat(`"",`, n), ",") + "]`"
+	}
+
+	letters := func(n int) string {
+		return "`[" + strings.TrimSuffix(strings.Repeat(`"abcdefghijklmnop",`, n), ",") + "]`"
+	}
+
+	expression := []string{"s", "to_string(obj)", "to_string(items)", "'" + strings.Repeat("x", 100) + "'", "to_string(@)"}[rng.IntN(5)]
+
+	for range stages {
+		switch rng.IntN(10) {
+		case 0, 1, 2:
+			expression += " | join(@, " + emptyStrings(2+rng.IntN(120)) + ")"
+		case 3:
+			expression += " | join(@, " + letters(2+rng.IntN(30)) + ")"
+		case 4:
+			expression += " | to_string([@, @, @, @])"
+		case 5:
+			expression += " | to_string(merge({a: @}, {b: @}, {c: @}))"
+		case 6:
+			expression += " | join(@, map(&to_string(@), " + emptyStrings(2+rng.IntN(60)) + "))"
+		case 7:
+			expression += " | max_by([@, @], &length(@))"
+		case 8:
+			expression += " | join('', sort_by([@, @, @], &length(@)))"
+		default:
+			expression += " | join(@, [@, @, @, @])"
+		}
+	}
+
+	return expression
 }
