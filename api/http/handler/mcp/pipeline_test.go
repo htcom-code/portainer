@@ -365,3 +365,107 @@ func TestCallTool_timeout(t *testing.T) {
 	assert.True(t, strings.HasPrefix(texts[0], "Request error: "), texts[0])
 	assert.NotContains(t, texts[0], "timed out")
 }
+
+// The calls in progress are bounded, per caller and in total: each can hold
+// megabytes while it runs. A call beyond a limit is refused at once and holds
+// nothing.
+func TestCallLimiter(t *testing.T) {
+	t.Parallel()
+
+	limiter := newCallLimiter(2, 3)
+
+	releaseA1, err := limiter.acquire("a")
+	require.NoError(t, err)
+
+	releaseA2, err := limiter.acquire("a")
+	require.NoError(t, err)
+
+	_, err = limiter.acquire("a")
+	require.EqualError(t, err, "Too many tool calls in progress for this caller (limit 2); wait for one to finish, then try again")
+
+	releaseB, err := limiter.acquire("b")
+	require.NoError(t, err)
+
+	_, err = limiter.acquire("c")
+	require.EqualError(t, err, "Too many tool calls in progress on this server (limit 3); try again shortly")
+
+	releaseA1()
+	releaseA1() // freeing twice frees once
+
+	releaseC, err := limiter.acquire("c")
+	require.NoError(t, err)
+
+	_, err = limiter.acquire("b")
+	require.ErrorContains(t, err, "on this server")
+
+	releaseA2()
+	releaseB()
+	releaseC()
+
+	assert.Zero(t, limiter.inFlight)
+	assert.Empty(t, limiter.byCaller, "callers that are done leave nothing behind")
+
+	// Not limiting is spelled nil.
+	release, err := (*callLimiter)(nil).acquire("a")
+	require.NoError(t, err)
+	release()
+
+	assert.Equal(t, 4, maxCallsPerCaller)
+	assert.Equal(t, 8, maxCallsInProgress)
+}
+
+func TestCallTool_concurrencyLimit(t *testing.T) {
+	t.Parallel()
+
+	started := make(chan struct{}, 8)
+	release := make(chan struct{})
+
+	p := newPipeline(func(w http.ResponseWriter, r *http.Request) {
+		started <- struct{}{}
+		<-release
+
+		_, _ = w.Write([]byte(`{"ok": true}`))
+	})
+	p.handler.limiter = newCallLimiter(2, 8)
+
+	tool := operationTool(http.MethodGet, "/things")
+
+	var wg sync.WaitGroup
+
+	for range 2 {
+		wg.Go(func() {
+			texts, isError := p.call(t, tool, `{}`)
+			assert.False(t, isError, texts)
+		})
+	}
+
+	<-started
+	<-started
+
+	// The third call of the same caller is refused without reaching the API.
+	texts, isError := p.call(t, tool, `{}`)
+	require.True(t, isError)
+	assert.Equal(t, []string{"Too many tool calls in progress for this caller (limit 2); wait for one to finish, then try again"}, texts)
+	assert.Len(t, p.received(), 2)
+
+	// The guide is always served.
+	texts, isError = p.call(t, guidanceTool(), `{}`)
+	require.False(t, isError)
+	assert.Equal(t, []string{guide}, texts)
+
+	close(release)
+	wg.Wait()
+
+	// Slots are free again, also after a call that failed or panicked.
+	texts, isError = p.call(t, tool, `{}`)
+	require.False(t, isError, texts)
+
+	broken := Tool{Name: "Broken", Request: func(map[string]json.RawMessage) (*inprocess.Request, error) { panic("broken tool") }}
+
+	for range 5 {
+		_, isError = p.call(t, broken, `{}`)
+		require.True(t, isError)
+	}
+
+	assert.Zero(t, p.handler.limiter.inFlight)
+}

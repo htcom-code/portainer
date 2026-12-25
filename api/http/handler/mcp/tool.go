@@ -158,6 +158,16 @@ func (h *Handler) callTool(ctx context.Context, tool *Tool, rawArguments json.Ra
 		err     error
 	)
 
+	// Serving the guide costs nothing; everything else takes a slot.
+	if tool.local == nil {
+		release, limited := h.limiter.acquire(call.credential.Fingerprint())
+		if limited != nil {
+			return errorResult(limited.Error())
+		}
+
+		defer release()
+	}
+
 	switch {
 	case tool.local != nil:
 		texts = []string{tool.local()}
@@ -232,7 +242,7 @@ func (h *Handler) callOperation(ctx context.Context, call callInfo, tool *Tool, 
 }
 
 func (h *Handler) callProxy(ctx context.Context, call callInfo, tool *Tool, arguments map[string]json.RawMessage) ([]string, bool, error) {
-	proxied, err := tool.proxy.buildRequest(arguments)
+	proxied, err := tool.proxy.buildRequest(arguments, !call.settings.ExposeSecretValues)
 	if err != nil {
 		return nil, false, err
 	}

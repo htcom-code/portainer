@@ -19,19 +19,16 @@ import (
 // of the MCP endpoint may change when writes are allowed. Every other field
 // must be in mcp.ProtectedSettingsFields.
 var harmlessSettingsFields = []string{
+	// The logo shown in the UI.
 	"LogoURL",
+	// Labels whose containers the UI hides: presentation only.
 	"BlackListedLabels",
+	// How often environments are snapshotted.
 	"SnapshotInterval",
-	"TemplatesURL",
+	// Whether the UI hides the stack, form or web editor ways of deploying.
 	"GlobalDeploymentOptions",
+	// How often edge agents poll.
 	"EdgeAgentCheckinInterval",
-	"EnableEdgeComputeFeatures",
-	"HelmRepositoryURL",
-	"KubectlShellImage",
-	"TrustOnFirstConnect",
-	"EnforceEdgeID",
-	"EdgePortainerURL",
-	"ForceSecureCookies",
 }
 
 // A new field of the settings update has to be classified: either a caller of
@@ -120,7 +117,7 @@ func TestSettingsUpdate_protectedFieldsAreRefusedInProcess(t *testing.T) {
 	assert.Equal(t, "https://example.com/logo.png", storedSettings(t, dataStore).LogoURL)
 
 	// The same protected field sent to the API directly is accepted.
-	_, status := update(t, handler, `{"MCPSettings": {"EnableProxy": true}, "InternalAuthPolicy": "everyone"}`)
+	_, status := update(t, handler, `{"MCPSettings": {"EnableProxy": true}, "InternalAuthPolicy": "everyone", "TrustOnFirstConnect": true}`)
 	require.Equal(t, http.StatusOK, status)
 	assert.True(t, storedSettings(t, dataStore).MCPSettings.EnableProxy)
 }

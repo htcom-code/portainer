@@ -704,7 +704,7 @@ func TestMCP_offlineGate(t *testing.T) {
 	updateTool := mcp.Tool{
 		Name: "settingsUpdate",
 		Request: func(map[string]json.RawMessage) (*inprocess.Request, error) {
-			return &inprocess.Request{Method: http.MethodPut, Path: "/settings", Body: []byte(`{"EnforceEdgeID":false}`)}, nil
+			return &inprocess.Request{Method: http.MethodPut, Path: "/settings", Body: []byte(`{"LogoURL":"https://example.com/logo.png"}`)}, nil
 		},
 	}
 
@@ -724,14 +724,14 @@ func TestMCP_offlineGate(t *testing.T) {
 	require.True(t, result.IsError)
 	assert.Contains(t, result.Content[0].Text, "HTTP error 408")
 
-	require.True(t, s.settings(t).EnforceEdgeID, "nothing may be written while the gate is locked")
+	require.Empty(t, s.settings(t).LogoURL, "nothing may be written while the gate is locked")
 
 	unlock()
 
 	result = s.callTool(t, s.adminKey, modernVersion, "settingsUpdate", nil)
 	require.False(t, result.IsError, result.Content[0].Text)
 
-	require.False(t, s.settings(t).EnforceEdgeID)
+	require.Equal(t, "https://example.com/logo.png", s.settings(t).LogoURL)
 
 	// The gate is free again: a backup can take it without waiting.
 	locked := make(chan func())

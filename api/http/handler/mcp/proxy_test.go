@@ -138,7 +138,7 @@ func TestProxyBuildRequest(t *testing.T) {
 
 			target := &proxyTarget{kind: tt.kind, readOnly: tt.readOnly}
 
-			call, err := target.buildRequest(rawArguments(t, tt.arguments))
+			call, err := target.buildRequest(rawArguments(t, tt.arguments), false)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 
@@ -176,5 +176,68 @@ func TestProxyTools(t *testing.T) {
 
 		assert.Equal(t, "docker_proxy", tools[0].Name)
 		assert.Equal(t, "kubernetes_proxy", tools[1].Name)
+	}
+}
+
+// While secret values are hidden, the proxies refuse the requests whose
+// response would carry them in a form that cannot be redacted. With the
+// values exposed there is nothing to protect and everything is allowed.
+func TestProxyBuildRequest_unredactableResponses(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		kind      string
+		arguments string
+		wantErr   string
+	}{
+		// ps prints the environment of processes on request, in more
+		// spellings than a deny list would know.
+		{name: "top without arguments", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/top"}`},
+		{name: "top aux", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/top", "query_params": {"ps_args": "aux"}}`},
+		{name: "top -ef", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/top", "query_params": {"ps_args": " -ef "}}`},
+		{name: "top e", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/top", "query_params": {"ps_args": "e"}}`, wantErr: `ps_args "e" is not available while secret values are hidden`},
+		{name: "top auxe", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/top", "query_params": {"ps_args": "auxe"}}`, wantErr: "is not available while secret values are hidden"},
+		{name: "top auxeww", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/top", "query_params": {"ps_args": "auxeww"}}`, wantErr: "is not available while secret values are hidden"},
+		{name: "top axe", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/top", "query_params": {"ps_args": "axe"}}`, wantErr: "is not available while secret values are hidden"},
+		{name: "top -E", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/top", "query_params": {"ps_args": "-E"}}`, wantErr: "is not available while secret values are hidden"},
+		{name: "top -o", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/top", "query_params": {"ps_args": "-eo pid,args"}}`, wantErr: "is not available while secret values are hidden"},
+		{name: "top aux with more", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/top", "query_params": {"ps_args": "aux e"}}`, wantErr: "is not available while secret values are hidden"},
+		{name: "top with the parameter in another case", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/top", "query_params": {"PS_ARGS": "e"}}`, wantErr: "is not available while secret values are hidden"},
+		{name: "top on a versioned path", kind: "docker", arguments: `{"environment_id": 1, "path": "/v1.44/containers/web/top", "query_params": {"ps_args": "e"}}`, wantErr: "is not available while secret values are hidden"},
+		{name: "top on an encoded path", kind: "docker", arguments: `{"environment_id": 1, "path": "/v1.44/containers/web/t%6fp", "query_params": {"ps_args": "e"}}`, wantErr: "is not available while secret values are hidden"},
+		// /proc/1/environ is a file of the container.
+		{name: "container archive", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/archive", "query_params": {"path": "/proc/1/environ"}}`, wantErr: "the files of a container are not available while secret values are hidden"},
+		{name: "container archive, versioned", kind: "docker", arguments: `{"environment_id": 1, "path": "/v1.24/containers/web/archive", "query_params": {"path": "/"}}`, wantErr: "the files of a container are not available"},
+		{name: "container export", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/export"}`, wantErr: "the files of a container are not available"},
+		{name: "swarm unlock key", kind: "docker", arguments: `{"environment_id": 1, "path": "/swarm/unlockkey"}`, wantErr: "the swarm unlock key is not available while secret values are hidden"},
+		{name: "other container routes", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/top/json"}`},
+		{name: "container logs", kind: "docker", arguments: `{"environment_id": 1, "path": "/containers/web/logs", "query_params": {"stdout": true}}`},
+		// A workload answers what it likes.
+		{name: "pod proxy", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/default/pods/web-0/proxy/actuator/env"}`, wantErr: "requests to the proxy subresource of pods, services and nodes are not available while secret values are hidden"},
+		{name: "service proxy", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/default/services/web:80/proxy/env"}`, wantErr: "requests to the proxy subresource"},
+		{name: "node proxy", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/nodes/node-1/proxy/pods"}`, wantErr: "requests to the proxy subresource"},
+		{name: "encoded pod proxy", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/default/pods/web-0/pr%6fxy/"}`, wantErr: "requests to the proxy subresource"},
+		{name: "a pod named proxy", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/default/pods/proxy"}`},
+		{name: "a namespace named proxy", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/proxy/pods"}`},
+		{name: "pod logs", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/default/pods/web-0/log"}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			target := &proxyTarget{kind: tt.kind, readOnly: true}
+
+			_, err := target.buildRequest(rawArguments(t, tt.arguments), true)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tt.wantErr)
+			}
+
+			_, err = target.buildRequest(rawArguments(t, tt.arguments), false)
+			require.NoError(t, err, "with secret values exposed nothing is refused")
+		})
 	}
 }

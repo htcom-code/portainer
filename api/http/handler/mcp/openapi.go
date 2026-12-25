@@ -88,14 +88,16 @@ const endpointIDDescription = "Environment (endpoint) identifier of the stack. M
 var httpMethods = []string{"get", "head", "post", "put", "patch", "delete"}
 
 // ProtectedSettingsFields are the fields of the settings update that a caller
-// of the MCP endpoint may not change: the settings of the endpoint itself,
-// and everything that decides who can authenticate, how, and for how long.
-// The settings handler refuses them from an in-process request, and a test
-// there fails when the payload gains a field that is in neither this list nor
-// its list of harmless fields.
+// of the MCP endpoint may not change: everything by which it could gain
+// access it does not have, or weaken a protection of the instance. The
+// settings handler refuses them from an in-process request, and a test there
+// fails when the payload gains a field that is in neither this list nor its
+// list of harmless fields.
 var ProtectedSettingsFields = []string{
+	// The MCP endpoint itself.
 	"EnableMCPServer",
 	"MCPSettings",
+	// Who can authenticate, how, and for how long.
 	"AuthenticationMethod",
 	"InternalAuthSettings",
 	"InternalAuthPolicy",
@@ -104,6 +106,22 @@ var ProtectedSettingsFields = []string{
 	"OAuthProviders",
 	"UserSessionTimeout",
 	"KubeconfigExpiry",
+	"ForceSecureCookies",
+	// The image an administrator's kubectl shell runs: whoever chooses it
+	// runs code with that administrator's access to the cluster.
+	"KubectlShellImage",
+	// Where the application templates and Helm charts offered to users come
+	// from: whoever chooses the source chooses what they deploy.
+	"TemplatesURL",
+	"HelmRepositoryURL",
+	// Admission of edge agents: trusting on first connect admits any agent
+	// without approval, the edge ID check ties an agent to its environment,
+	// the URL is where agents are told to connect, and the feature switch
+	// opens the edge enrolment routes.
+	"TrustOnFirstConnect",
+	"EnforceEdgeID",
+	"EdgePortainerURL",
+	"EnableEdgeComputeFeatures",
 }
 
 // argument is one tool argument and where its value goes in the request.

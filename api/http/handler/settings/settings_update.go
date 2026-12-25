@@ -94,7 +94,7 @@ type mcpSettingsUpdatePayload struct {
 	AllowWrites *bool `example:"false"`
 	// EnableProxy serves the docker_proxy and kubernetes_proxy tools
 	EnableProxy *bool `example:"false"`
-	// ExposeSecretValues returns environment variable values, Kubernetes Secret data, edge keys and webhook tokens instead of [REDACTED]; ConfigMaps, stack files, Helm values, logs and non-JSON responses are never redacted
+	// ExposeSecretValues returns environment variable values, Kubernetes Secret data, edge keys and webhook tokens instead of [REDACTED]; ConfigMaps, Docker configs, stack files, Helm values, container labels and command arguments, logs and non-JSON responses are never redacted
 	ExposeSecretValues *bool `example:"false"`
 	// DisableGuidance stops the operating guide from being delivered in place of the first tool call of a caller
 	DisableGuidance *bool `example:"false"`

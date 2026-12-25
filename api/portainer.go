@@ -1339,9 +1339,13 @@ type (
 		// ExposeSecretValues returns secret values instead of replacing them
 		// with [REDACTED]. Redaction covers the values of environment
 		// variables, the data of Kubernetes Secrets, edge keys and webhook
-		// tokens in JSON responses. It does not cover ConfigMaps, stack and
-		// compose files, Helm values, logs or any response that is not JSON:
-		// those are returned as the API returns them, whatever this setting.
+		// tokens in JSON responses. It does not cover ConfigMaps, Docker
+		// configs, stack and compose files, Helm values, container labels and
+		// command arguments (visible in inspect, list and events), logs or any
+		// response that is not JSON: those are returned as the API returns
+		// them, whatever this setting. While values are hidden the proxy tools
+		// refuse the requests that would return process environments or
+		// container files unredacted.
 		ExposeSecretValues bool `json:"ExposeSecretValues" example:"false"`
 		// DisableGuidance stops the operating guide from being delivered in
 		// place of the first tool call of a caller.

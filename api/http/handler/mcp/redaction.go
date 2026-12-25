@@ -9,8 +9,9 @@ const redactionSentinel = "[REDACTED]"
 
 // credentialFields are response fields of the Portainer API that hold a
 // credential and that an administrator can read: the key an edge agent joins
-// with and the tokens of the public webhook routes.
-var credentialFields = map[string]bool{"EdgeKey": true, "Webhook": true, "Token": true}
+// with, the tokens of the public webhook routes and the unlock key of a
+// Docker swarm. The join tokens of a swarm are covered by name as well.
+var credentialFields = map[string]bool{"EdgeKey": true, "Webhook": true, "Token": true, "UnlockKey": true}
 
 // redactOptions select what redactSecrets covers beyond the shapes it
 // recognises by itself.
@@ -32,8 +33,9 @@ type redactOptions struct {
 //   - the credential fields of the Portainer API listed in credentialFields.
 //
 // Kubernetes valueFrom references and template defaults are not secrets and
-// are kept. It does not look into ConfigMaps, stack files, Helm values, logs
-// or anything that is not JSON.
+// are kept. It does not look into ConfigMaps, Docker configs, stack files,
+// Helm values, container labels and command lines, logs or anything that is
+// not JSON.
 //
 // It runs before the projection, so that a select cannot read around it.
 func redactSecrets(node any, options redactOptions) {
@@ -66,6 +68,13 @@ func redactSecrets(node any, options redactOptions) {
 							redactSecretObject(secret)
 						}
 					}
+
+					continue
+				}
+			case map[string]any:
+				// The tokens with which a node joins a Docker swarm.
+				if key == "JoinTokens" {
+					redactMapValues(typed)
 
 					continue
 				}

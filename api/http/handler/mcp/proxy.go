@@ -97,7 +97,10 @@ type proxyCall struct {
 	secrets bool
 }
 
-func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage) (*proxyCall, error) {
+// buildRequest maps the arguments of a proxy call to the request for the
+// environment proxy. With hideSecrets, requests whose response would carry
+// secret values in a form that cannot be redacted are refused.
+func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage, hideSecrets bool) (*proxyCall, error) {
 	var environmentID int
 	if err := json.Unmarshal(arguments["environment_id"], &environmentID); err != nil || isAbsent(arguments["environment_id"]) {
 		return nil, errors.New("environment_id must be an integer")
@@ -161,9 +164,13 @@ func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage) (*proxy
 	call := &proxyCall{method: method, path: path, req: req}
 
 	if p.kind == "kubernetes" {
-		if err := restrictKubernetesRequest(call); err != nil {
-			return nil, err
-		}
+		err = restrictKubernetesRequest(call, hideSecrets)
+	} else if hideSecrets {
+		err = restrictDockerRequest(call)
+	}
+
+	if err != nil {
+		return nil, err
 	}
 
 	return call, nil
@@ -179,7 +186,7 @@ var (
 // otherwise return a Secret as YAML or protobuf on request, or as a stream of
 // watch events, and none of those can be redacted here. Endpoints that only
 // produce text, such as pod logs, ignore the Accept header and keep working.
-func restrictKubernetesRequest(call *proxyCall) error {
+func restrictKubernetesRequest(call *proxyCall, hideSecrets bool) error {
 	if call.req.Header.Get("Accept") != "" {
 		return errKubernetesAccept
 	}
@@ -199,7 +206,71 @@ func restrictKubernetesRequest(call *proxyCall) error {
 
 	call.secrets = slices.Contains(segments, "secrets")
 
+	// The proxy subresource of a pod, service or node relays the request to
+	// that workload or kubelet, whose answer is whatever it likes to send:
+	// its environment, for instance.
+	if hideSecrets {
+		for i := 2; i < len(segments); i++ {
+			if segments[i] == "proxy" && slices.Contains([]string{"pods", "services", "nodes"}, segments[i-2]) {
+				return errors.New("requests to the proxy subresource of pods, services and nodes are not available while secret values are hidden: the response of a workload cannot be redacted")
+			}
+		}
+	}
+
 	return nil
+}
+
+// psArgsWithoutEnvironment are the ps arguments accepted for the process list
+// of a container while secret values are hidden. ps prints the environment of
+// every process on request ("e", "eww", "-E", "-o ...", in any combination),
+// so anything that is not known to be harmless is refused.
+var psArgsWithoutEnvironment = []string{"aux", "ax", "-ef", "-A"}
+
+// restrictDockerRequest refuses the Docker API requests whose response
+// carries secret values in a form that cannot be redacted: the environment of
+// processes, files of a container, and the swarm unlock key. It applies while
+// secret values are hidden. The path may start with an API version.
+func restrictDockerRequest(call *proxyCall) error {
+	segments := strings.Split(strings.Trim(call.path, "/"), "/")
+	if len(segments) > 0 && isDockerAPIVersion(segments[0]) {
+		segments = segments[1:]
+	}
+
+	switch {
+	case len(segments) == 3 && segments[0] == "containers" && segments[2] == "top":
+		// The arguments go to ps as they are.
+		for key, values := range call.req.Query {
+			if strings.ToLower(key) != "ps_args" {
+				continue
+			}
+
+			for _, value := range values {
+				if !slices.Contains(psArgsWithoutEnvironment, strings.TrimSpace(value)) {
+					return fmt.Errorf("ps_args %q is not available while secret values are hidden, because ps can print the environment of processes; leave it out or use one of: %s", value, strings.Join(psArgsWithoutEnvironment, ", "))
+				}
+			}
+		}
+	case len(segments) == 3 && segments[0] == "containers" && (segments[2] == "archive" || segments[2] == "export"):
+		return errors.New("the files of a container are not available while secret values are hidden: they include the environment of its processes (/proc/*/environ)")
+	case len(segments) == 2 && segments[0] == "swarm" && segments[1] == "unlockkey":
+		return errors.New("the swarm unlock key is not available while secret values are hidden")
+	}
+
+	return nil
+}
+
+func isDockerAPIVersion(segment string) bool {
+	if len(segment) < 2 || segment[0] != 'v' {
+		return false
+	}
+
+	for _, r := range segment[1:] {
+		if (r < '0' || r > '9') && r != '.' {
+			return false
+		}
+	}
+
+	return true
 }
 
 // decodeProxyPath returns the path as the router and the upstream API will

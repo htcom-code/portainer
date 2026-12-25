@@ -3073,9 +3073,13 @@ export type PortainerMcpSettings = {
    * ExposeSecretValues returns secret values instead of replacing them
    * with [REDACTED]. Redaction covers the values of environment
    * variables, the data of Kubernetes Secrets, edge keys and webhook
-   * tokens in JSON responses. It does not cover ConfigMaps, stack and
-   * compose files, Helm values, logs or any response that is not JSON:
-   * those are returned as the API returns them, whatever this setting.
+   * tokens in JSON responses. It does not cover ConfigMaps, Docker
+   * configs, stack and compose files, Helm values, container labels and
+   * command arguments (visible in inspect, list and events), logs or any
+   * response that is not JSON: those are returned as the API returns
+   * them, whatever this setting. While values are hidden the proxy tools
+   * refuse the requests that would return process environments or
+   * container files unredacted.
    */
   ExposeSecretValues?: boolean;
   /**
@@ -4805,7 +4809,7 @@ export type SettingsMcpSettingsUpdatePayload = {
    */
   EnableProxy?: boolean;
   /**
-   * ExposeSecretValues returns environment variable values, Kubernetes Secret data, edge keys and webhook tokens instead of [REDACTED]; ConfigMaps, stack files, Helm values, logs and non-JSON responses are never redacted
+   * ExposeSecretValues returns environment variable values, Kubernetes Secret data, edge keys and webhook tokens instead of [REDACTED]; ConfigMaps, Docker configs, stack files, Helm values, container labels and command arguments, logs and non-JSON responses are never redacted
    */
   ExposeSecretValues?: boolean;
   /**

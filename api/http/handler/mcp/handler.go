@@ -39,6 +39,7 @@ type Handler struct {
 	dispatcher     *inprocess.Dispatcher
 	trustedOrigins csrf.TrustedOrigins
 	gate           *guidanceGate
+	limiter        *callLimiter
 	tools          []Tool
 
 	// One MCP server per combination of settings that changes the tool set.
@@ -68,6 +69,7 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 		dispatcher:     dispatcher,
 		trustedOrigins: csrf.NewTrustedOrigins(trustedOrigins),
 		gate:           newGuidanceGate(guidanceTTL, time.Now),
+		limiter:        newCallLimiter(maxCallsPerCaller, maxCallsInProgress),
 		servers:        map[string]*mcpsdk.Server{},
 	}
 

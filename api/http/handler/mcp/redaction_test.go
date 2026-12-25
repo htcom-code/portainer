@@ -126,6 +126,11 @@ func TestRedactEnvValues(t *testing.T) {
 			want: `[{"Name": "web", "Data": {"app.properties": "a=b"}}]`,
 		},
 		{
+			name: "Docker swarm join tokens and unlock key",
+			in:   `{"ID": "abc", "JoinTokens": {"Worker": "SWMTKN-1-w", "Manager": "SWMTKN-1-m"}, "UnlockKey": "SWMKEY-1-k", "Spec": {"Name": "default"}}`,
+			want: `{"ID": "abc", "JoinTokens": {"Worker": "[REDACTED]", "Manager": "[REDACTED]"}, "UnlockKey": "[REDACTED]", "Spec": {"Name": "default"}}`,
+		},
+		{
 			name: "credential fields of the Portainer API",
 			in:   `{"Id": 3, "EdgeKey": "aHR0cHM6Ly9wb3J0YWluZXI=", "AutoUpdate": {"Interval": "5m", "Webhook": "0d8e9c4a"}, "webhooks": [{"Id": 1, "Token": "5a3b"}], "TokenCount": 2, "Webhook": "", "Token": 7}`,
 			want: `{"Id": 3, "EdgeKey": "[REDACTED]", "AutoUpdate": {"Interval": "5m", "Webhook": "[REDACTED]"}, "webhooks": [{"Id": 1, "Token": "[REDACTED]"}], "TokenCount": 2, "Webhook": "", "Token": 7}`,
