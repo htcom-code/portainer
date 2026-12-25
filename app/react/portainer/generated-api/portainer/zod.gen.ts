@@ -1204,6 +1204,14 @@ export const zPortainerLdapSearchSettings = z.object({
   UserNameAttribute: z.string().optional(),
 });
 
+export const zPortainerMcpSettings = z.object({
+  AllowWrites: z.boolean().optional(),
+  DisableGuidance: z.boolean().optional(),
+  EnableProxy: z.boolean().optional(),
+  ExposeSecretValues: z.boolean().optional(),
+  Profiles: z.array(z.string()).optional(),
+});
+
 export const zPortainerMembershipRole = z.union([
   z.literal(0),
   z.literal(1),
@@ -1531,6 +1539,7 @@ export const zPortainerSettings = z.object({
   KubectlShellImage: z.string().optional(),
   LDAPSettings: zPortainerLdapSettings.optional(),
   LogoURL: z.string().optional(),
+  MCPSettings: zPortainerMcpSettings.optional(),
   OAuthProviders: z.array(zPortainerOAuthProvider).optional(),
   OAuthSettings: zPortainerOAuthSettings.optional(),
   SnapshotInterval: z.string().optional(),
@@ -2169,6 +2178,14 @@ export const zPortainerEdgeGroup = z.object({
   TagIds: z.array(z.int()).optional(),
 });
 
+export const zSettingsMcpSettingsUpdatePayload = z.object({
+  AllowWrites: z.boolean().optional(),
+  DisableGuidance: z.boolean().optional(),
+  EnableProxy: z.boolean().optional(),
+  ExposeSecretValues: z.boolean().optional(),
+  Profiles: z.array(z.string()).optional(),
+});
+
 export const zSettingsPublicOAuthProvider = z.object({
   ID: z.string().optional(),
   Kind: zPortainerOAuthProviderKind.optional(),
@@ -2219,6 +2236,7 @@ export const zSettingsSettingsUpdatePayload = z.object({
   KubectlShellImage: z.string().optional(),
   LDAPSettings: zPortainerLdapSettings.optional(),
   LogoURL: z.string().optional(),
+  MCPSettings: zSettingsMcpSettingsUpdatePayload.optional(),
   OAuthProviders: z.array(zPortainerOAuthProvider).optional(),
   OAuthSettings: zPortainerOAuthSettings.optional(),
   SnapshotInterval: z.string().optional(),
@@ -5061,13 +5079,13 @@ export const zEndpointGroupListResponse = z.array(
 /**
  * Environment(Endpoint) Group details
  */
-export const zPostEndpointGroupsBody =
+export const zEndpointGroupCreateBody =
   zEndpointgroupsEndpointGroupCreatePayload;
 
 /**
  * Success
  */
-export const zPostEndpointGroupsResponse = zPortainerEndpointGroup;
+export const zEndpointGroupCreateResponse = zPortainerEndpointGroup;
 
 export const zEndpointGroupDeletePath = z.object({
   id: z.int(),
@@ -5078,18 +5096,18 @@ export const zEndpointGroupDeletePath = z.object({
  */
 export const zEndpointGroupDeleteResponse = z.void();
 
-export const zGetEndpointGroupsByIdPath = z.object({
+export const zEndpointGroupInspectPath = z.object({
   id: z.int(),
 });
 
-export const zGetEndpointGroupsByIdQuery = z.object({
+export const zEndpointGroupInspectQuery = z.object({
   size: z.boolean().optional(),
 });
 
 /**
  * Success
  */
-export const zGetEndpointGroupsByIdResponse =
+export const zEndpointGroupInspectResponse =
   zEndpointgroupsEndpointGroupResponse;
 
 /**
@@ -7935,46 +7953,46 @@ export const zUserAdminInitResponse = zPortainerUser;
  */
 export const zCurrentUserInspectResponse = zPortainerUser;
 
-export const zGetWebhooksQuery = z.object({
+export const zWebhookListQuery = z.object({
   filters: z.string().optional(),
 });
 
 /**
  * OK
  */
-export const zGetWebhooksResponse = z.array(zPortainerWebhook);
+export const zWebhookListResponse = z.array(zPortainerWebhook);
 
 /**
  * Webhook data
  */
-export const zPostWebhooksBody = zWebhooksWebhookCreatePayload;
+export const zWebhookCreateBody = zWebhooksWebhookCreatePayload;
 
 /**
  * OK
  */
-export const zPostWebhooksResponse = zPortainerWebhook;
+export const zWebhookCreateResponse = zPortainerWebhook;
 
-export const zDeleteWebhooksByIdPath = z.object({
+export const zWebhookDeletePath = z.object({
   id: z.int(),
 });
 
-export const zPostWebhooksByIdPath = z.object({
+export const zWebhookExecutePath = z.object({
   id: z.string(),
 });
 
 /**
  * Webhook data
  */
-export const zPutWebhooksByIdBody = zWebhooksWebhookUpdatePayload;
+export const zWebhookUpdateBody = zWebhooksWebhookUpdatePayload;
 
-export const zPutWebhooksByIdPath = z.object({
+export const zWebhookUpdatePath = z.object({
   id: z.int(),
 });
 
 /**
  * OK
  */
-export const zPutWebhooksByIdResponse = zPortainerWebhook;
+export const zWebhookUpdateResponse = zPortainerWebhook;
 
 export const zGetWebsocketAttachQuery = z.object({
   endpointId: z.int(),

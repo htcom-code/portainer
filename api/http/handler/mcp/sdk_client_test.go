@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 
@@ -107,8 +108,7 @@ func TestMCP_sdkClient(t *testing.T) {
 
 			list, err := session.ListTools(t.Context(), nil)
 			require.NoError(t, err)
-			require.Len(t, list.Tools, 1)
-			assert.Equal(t, "systemStatus", list.Tools[0].Name)
+			require.True(t, slices.ContainsFunc(list.Tools, func(tool *mcpsdk.Tool) bool { return tool.Name == "systemStatus" }))
 
 			result, err := session.CallTool(t.Context(), &mcpsdk.CallToolParams{Name: "systemStatus"})
 			require.NoError(t, err)

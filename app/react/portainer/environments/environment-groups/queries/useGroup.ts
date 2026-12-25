@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { getEndpointGroupsById } from '@api/sdk.gen';
+import { endpointGroupInspect } from '@api/sdk.gen';
 import { PortainerEndpointGroup } from '@api/types.gen';
 
 import { withError } from '@/react-tools/react-query';
@@ -26,7 +26,7 @@ export function useGroup<T = PortainerEndpointGroup>(
       if (groupId === undefined) {
         return null;
       }
-      const { data } = await getEndpointGroupsById({
+      const { data } = await endpointGroupInspect({
         path: { id: groupId },
         query: { size },
       });

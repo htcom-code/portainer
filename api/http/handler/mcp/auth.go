@@ -3,20 +3,30 @@ package mcp
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/inprocess"
+	"github.com/portainer/portainer/api/http/security"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 )
 
-// caller is what a tool call needs to know about the MCP request it serves.
-type caller struct {
+// callInfo is what a tool call needs to know about the MCP request it serves.
+type callInfo struct {
 	credential inprocess.Credential
+	// user identifies the Portainer user behind the credential. Limits are
+	// counted per user, not per credential: a user can create API keys.
+	user       string
 	remoteAddr string
 	host       string
+	// settings are the MCP settings in effect for the request.
+	settings portainer.MCPSettings
 }
 
-type callerContextKey struct{}
+type (
+	callContextKey     struct{}
+	settingsContextKey struct{}
+)
 
 // credentialFromRequest returns the credential that the endpoint accepts and
 // that tool calls forward to the API. Only API keys are accepted for now.
@@ -50,18 +60,32 @@ func withCaller(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		credential, _ := credentialFromRequest(r)
 
-		ctx := context.WithValue(r.Context(), callerContextKey{}, caller{
+		// The bouncer has authenticated the request by now.
+		user := credential.Fingerprint()
+		if tokenData, err := security.RetrieveTokenData(r); err == nil && tokenData != nil {
+			user = "user:" + strconv.Itoa(int(tokenData.ID))
+		}
+
+		ctx := context.WithValue(r.Context(), callContextKey{}, callInfo{
 			credential: credential,
+			user:       user,
 			remoteAddr: r.RemoteAddr,
 			host:       r.Host,
+			settings:   settingsFromContext(r.Context()),
 		})
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
-func callerFromContext(ctx context.Context) (caller, bool) {
-	c, ok := ctx.Value(callerContextKey{}).(caller)
+func callFromContext(ctx context.Context) (callInfo, bool) {
+	c, ok := ctx.Value(callContextKey{}).(callInfo)
 
 	return c, ok
+}
+
+func settingsFromContext(ctx context.Context) portainer.MCPSettings {
+	settings, _ := ctx.Value(settingsContextKey{}).(portainer.MCPSettings)
+
+	return settings
 }

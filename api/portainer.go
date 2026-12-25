@@ -1318,6 +1318,43 @@ type (
 
 		// EnableMCPServer exposes the Model Context Protocol endpoint at /api/mcp.
 		EnableMCPServer bool `json:"EnableMCPServer" example:"false"`
+		// MCPSettings configures what the MCP endpoint offers.
+		MCPSettings MCPSettings `json:"MCPSettings"`
+	}
+
+	// MCPSettings configures what the MCP endpoint offers. Every zero value is
+	// the restrictive choice, so a database that has never stored these
+	// settings is safe without a migration.
+	MCPSettings struct {
+		// AllowWrites serves the tools that change state. When false the
+		// endpoint is read-only: only GET and HEAD operations are served and
+		// the proxy tools accept GET only. With writes allowed a caller can
+		// deploy arbitrary workloads, so the other restrictions no longer
+		// bound what it can reach: it can start a container or run a command
+		// that prints secrets, whatever ExposeSecretValues says.
+		AllowWrites bool `json:"AllowWrites" example:"false"`
+		// EnableProxy serves the docker_proxy and kubernetes_proxy tools,
+		// which forward arbitrary requests to the Docker and Kubernetes API
+		// of an environment.
+		EnableProxy bool `json:"EnableProxy" example:"false"`
+		// ExposeSecretValues returns secret values instead of replacing them
+		// with [REDACTED]. Redaction covers the values of environment
+		// variables, the data of Kubernetes Secrets, edge keys and webhook
+		// tokens in JSON responses. It does not cover ConfigMaps, Docker
+		// configs, stack and compose files, Helm values, container labels and
+		// command arguments (visible in inspect, list and events), logs or any
+		// response that is not JSON: those are returned as the API returns
+		// them, whatever this setting. While values are hidden the proxy tools
+		// refuse the requests that would return process environments or
+		// container files unredacted.
+		ExposeSecretValues bool `json:"ExposeSecretValues" example:"false"`
+		// DisableGuidance stops the operating guide from being delivered in
+		// place of the first tool call of a caller.
+		DisableGuidance bool `json:"DisableGuidance" example:"false"`
+		// Profiles selects the groups of tools that are served: BASE, DOCKER,
+		// KUBERNETES, GITOPS, EDGE, ADMIN, or ALL. When empty the default
+		// applies: BASE, DOCKER, KUBERNETES, GITOPS.
+		Profiles []string `json:"Profiles" example:"BASE,DOCKER"`
 	}
 
 	// SnapshotJob represents a scheduled job that can create environment(endpoint) snapshots

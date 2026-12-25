@@ -3049,6 +3049,48 @@ export type PortainerLdapSettings = {
   URL?: string;
 };
 
+export type PortainerMcpSettings = {
+  /**
+   * AllowWrites serves the tools that change state. When false the
+   * endpoint is read-only: only GET and HEAD operations are served and
+   * the proxy tools accept GET only. With writes allowed a caller can
+   * deploy arbitrary workloads, so the other restrictions no longer
+   * bound what it can reach: it can start a container or run a command
+   * that prints secrets, whatever ExposeSecretValues says.
+   */
+  AllowWrites?: boolean;
+  /**
+   * DisableGuidance stops the operating guide from being delivered in
+   * place of the first tool call of a caller.
+   */
+  DisableGuidance?: boolean;
+  /**
+   * EnableProxy serves the docker_proxy and kubernetes_proxy tools,
+   * which forward arbitrary requests to the Docker and Kubernetes API
+   * of an environment.
+   */
+  EnableProxy?: boolean;
+  /**
+   * ExposeSecretValues returns secret values instead of replacing them
+   * with [REDACTED]. Redaction covers the values of environment
+   * variables, the data of Kubernetes Secrets, edge keys and webhook
+   * tokens in JSON responses. It does not cover ConfigMaps, Docker
+   * configs, stack and compose files, Helm values, container labels and
+   * command arguments (visible in inspect, list and events), logs or any
+   * response that is not JSON: those are returned as the API returns
+   * them, whatever this setting. While values are hidden the proxy tools
+   * refuse the requests that would return process environments or
+   * container files unredacted.
+   */
+  ExposeSecretValues?: boolean;
+  /**
+   * Profiles selects the groups of tools that are served: BASE, DOCKER,
+   * KUBERNETES, GITOPS, EDGE, ADMIN, or ALL. When empty the default
+   * applies: BASE, DOCKER, KUBERNETES, GITOPS.
+   */
+  Profiles?: Array<string>;
+};
+
 export const PortainerMembershipRole = {
   /**
    * _
@@ -3522,6 +3564,10 @@ export type PortainerSettings = {
    * URL to a logo that will be displayed on the login page as well as on top of the sidebar. Will use default Portainer logo when value is empty string
    */
   LogoURL?: string;
+  /**
+   * MCPSettings configures what the MCP endpoint offers.
+   */
+  MCPSettings?: PortainerMcpSettings;
   /**
    * OAuth providers offered on the login screen. OAuthSettings mirrors the first entry for older clients
    */
@@ -4750,6 +4796,29 @@ export type RoarRoarPortainerEndpointId = {
   [key: string]: unknown;
 };
 
+export type SettingsMcpSettingsUpdatePayload = {
+  /**
+   * AllowWrites serves the tools that change state; when false the endpoint is read-only. With writes allowed a caller can start containers or run commands that print secrets, whatever ExposeSecretValues says
+   */
+  AllowWrites?: boolean;
+  /**
+   * DisableGuidance stops the operating guide from being delivered in place of the first tool call of a caller
+   */
+  DisableGuidance?: boolean;
+  /**
+   * EnableProxy serves the docker_proxy and kubernetes_proxy tools
+   */
+  EnableProxy?: boolean;
+  /**
+   * ExposeSecretValues returns environment variable values, Kubernetes Secret data, edge keys and webhook tokens instead of [REDACTED]; ConfigMaps, Docker configs, stack files, Helm values, container labels and command arguments, logs and non-JSON responses are never redacted
+   */
+  ExposeSecretValues?: boolean;
+  /**
+   * Profiles selects the groups of tools that are served: BASE, DOCKER, KUBERNETES, GITOPS, EDGE, ADMIN or ALL; an empty list restores the default
+   */
+  Profiles?: Array<string>;
+};
+
 export type SettingsPublicOAuthProvider = {
   ID?: string;
   Kind?: PortainerOAuthProviderKind;
@@ -4896,6 +4965,10 @@ export type SettingsSettingsUpdatePayload = {
    * URL to a logo that will be displayed on the login page as well as on top of the sidebar. Will use default Portainer logo when value is empty string
    */
   LogoURL?: string;
+  /**
+   * MCPSettings configures what the MCP endpoint offers; only the fields that are present are changed
+   */
+  MCPSettings?: SettingsMcpSettingsUpdatePayload;
   /**
    * OAuth providers offered on the login screen. Replaces the whole list; an entry without ID is new,
    * an entry without ClientSecret keeps its secret. When present, OAuthSettings is only read for KubeSecretKey
@@ -15219,7 +15292,7 @@ export type EndpointGroupListResponses = {
 export type EndpointGroupListResponse =
   EndpointGroupListResponses[keyof EndpointGroupListResponses];
 
-export type PostEndpointGroupsData = {
+export type EndpointGroupCreateData = {
   /**
    * Environment(Endpoint) Group details
    */
@@ -15229,7 +15302,7 @@ export type PostEndpointGroupsData = {
   url: '/endpoint_groups';
 };
 
-export type PostEndpointGroupsErrors = {
+export type EndpointGroupCreateErrors = {
   /**
    * Invalid request
    */
@@ -15240,15 +15313,15 @@ export type PostEndpointGroupsErrors = {
   500: unknown;
 };
 
-export type PostEndpointGroupsResponses = {
+export type EndpointGroupCreateResponses = {
   /**
    * Success
    */
   200: PortainerEndpointGroup;
 };
 
-export type PostEndpointGroupsResponse =
-  PostEndpointGroupsResponses[keyof PostEndpointGroupsResponses];
+export type EndpointGroupCreateResponse =
+  EndpointGroupCreateResponses[keyof EndpointGroupCreateResponses];
 
 export type EndpointGroupDeleteData = {
   body?: never;
@@ -15287,7 +15360,7 @@ export type EndpointGroupDeleteResponses = {
 export type EndpointGroupDeleteResponse =
   EndpointGroupDeleteResponses[keyof EndpointGroupDeleteResponses];
 
-export type GetEndpointGroupsByIdData = {
+export type EndpointGroupInspectData = {
   body?: never;
   path: {
     /**
@@ -15304,7 +15377,7 @@ export type GetEndpointGroupsByIdData = {
   url: '/endpoint_groups/{id}';
 };
 
-export type GetEndpointGroupsByIdErrors = {
+export type EndpointGroupInspectErrors = {
   /**
    * Invalid request
    */
@@ -15319,15 +15392,15 @@ export type GetEndpointGroupsByIdErrors = {
   500: unknown;
 };
 
-export type GetEndpointGroupsByIdResponses = {
+export type EndpointGroupInspectResponses = {
   /**
    * Success
    */
   200: EndpointgroupsEndpointGroupResponse;
 };
 
-export type GetEndpointGroupsByIdResponse =
-  GetEndpointGroupsByIdResponses[keyof GetEndpointGroupsByIdResponses];
+export type EndpointGroupInspectResponse =
+  EndpointGroupInspectResponses[keyof EndpointGroupInspectResponses];
 
 export type EndpointGroupUpdateData = {
   /**
@@ -25447,7 +25520,7 @@ export type CurrentUserInspectResponses = {
 export type CurrentUserInspectResponse =
   CurrentUserInspectResponses[keyof CurrentUserInspectResponses];
 
-export type GetWebhooksData = {
+export type WebhookListData = {
   body?: never;
   path?: never;
   query?: {
@@ -25459,7 +25532,7 @@ export type GetWebhooksData = {
   url: '/webhooks';
 };
 
-export type GetWebhooksErrors = {
+export type WebhookListErrors = {
   /**
    * Bad Request
    */
@@ -25470,17 +25543,17 @@ export type GetWebhooksErrors = {
   500: unknown;
 };
 
-export type GetWebhooksResponses = {
+export type WebhookListResponses = {
   /**
    * OK
    */
   200: Array<PortainerWebhook>;
 };
 
-export type GetWebhooksResponse =
-  GetWebhooksResponses[keyof GetWebhooksResponses];
+export type WebhookListResponse =
+  WebhookListResponses[keyof WebhookListResponses];
 
-export type PostWebhooksData = {
+export type WebhookCreateData = {
   /**
    * Webhook data
    */
@@ -25490,7 +25563,7 @@ export type PostWebhooksData = {
   url: '/webhooks';
 };
 
-export type PostWebhooksErrors = {
+export type WebhookCreateErrors = {
   /**
    * Invalid request
    */
@@ -25505,17 +25578,17 @@ export type PostWebhooksErrors = {
   500: unknown;
 };
 
-export type PostWebhooksResponses = {
+export type WebhookCreateResponses = {
   /**
    * OK
    */
   200: PortainerWebhook;
 };
 
-export type PostWebhooksResponse =
-  PostWebhooksResponses[keyof PostWebhooksResponses];
+export type WebhookCreateResponse =
+  WebhookCreateResponses[keyof WebhookCreateResponses];
 
-export type DeleteWebhooksByIdData = {
+export type WebhookDeleteData = {
   body?: never;
   path: {
     /**
@@ -25527,7 +25600,7 @@ export type DeleteWebhooksByIdData = {
   url: '/webhooks/{id}';
 };
 
-export type DeleteWebhooksByIdErrors = {
+export type WebhookDeleteErrors = {
   /**
    * Bad Request
    */
@@ -25538,14 +25611,14 @@ export type DeleteWebhooksByIdErrors = {
   500: unknown;
 };
 
-export type DeleteWebhooksByIdResponses = {
+export type WebhookDeleteResponses = {
   /**
    * Webhook deleted
    */
   202: unknown;
 };
 
-export type PostWebhooksByIdData = {
+export type WebhookExecuteData = {
   body?: never;
   path: {
     /**
@@ -25557,7 +25630,7 @@ export type PostWebhooksByIdData = {
   url: '/webhooks/{id}';
 };
 
-export type PostWebhooksByIdErrors = {
+export type WebhookExecuteErrors = {
   /**
    * Bad Request
    */
@@ -25568,14 +25641,14 @@ export type PostWebhooksByIdErrors = {
   500: unknown;
 };
 
-export type PostWebhooksByIdResponses = {
+export type WebhookExecuteResponses = {
   /**
    * Webhook executed
    */
   202: unknown;
 };
 
-export type PutWebhooksByIdData = {
+export type WebhookUpdateData = {
   /**
    * Webhook data
    */
@@ -25590,7 +25663,7 @@ export type PutWebhooksByIdData = {
   url: '/webhooks/{id}';
 };
 
-export type PutWebhooksByIdErrors = {
+export type WebhookUpdateErrors = {
   /**
    * Bad Request
    */
@@ -25605,15 +25678,15 @@ export type PutWebhooksByIdErrors = {
   500: unknown;
 };
 
-export type PutWebhooksByIdResponses = {
+export type WebhookUpdateResponses = {
   /**
    * OK
    */
   200: PortainerWebhook;
 };
 
-export type PutWebhooksByIdResponse =
-  PutWebhooksByIdResponses[keyof PutWebhooksByIdResponses];
+export type WebhookUpdateResponse =
+  WebhookUpdateResponses[keyof WebhookUpdateResponses];
 
 export type GetWebsocketAttachData = {
   body?: never;

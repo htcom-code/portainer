@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -420,4 +421,28 @@ func TestDispatcher_BindConcurrentWithDo(t *testing.T) {
 	resp, err := d.Do(t.Context(), &Request{Path: "/motd", Credential: APIKeyCredential("ptr_test")})
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
+}
+
+// Handlers tell a call made through the dispatcher from one that arrived on a
+// listener. The mark cannot be forged with a header.
+func TestIsInProcess(t *testing.T) {
+	t.Parallel()
+
+	var marked bool
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		marked = IsInProcess(r)
+	})
+
+	d := boundDispatcher(handler)
+
+	_, err := d.Do(t.Context(), &Request{Path: "/settings", Credential: APIKeyCredential("ptr_test")})
+	require.NoError(t, err)
+	assert.True(t, marked)
+
+	direct := httptest.NewRequest(http.MethodPut, "/api/settings", nil)
+	direct.Header.Set("X-In-Process", "true")
+
+	handler.ServeHTTP(httptest.NewRecorder(), direct)
+	assert.False(t, marked)
 }

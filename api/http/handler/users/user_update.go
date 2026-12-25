@@ -10,6 +10,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	httperrors "github.com/portainer/portainer/api/http/errors"
+	"github.com/portainer/portainer/api/http/inprocess"
 	"github.com/portainer/portainer/api/http/security"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -81,6 +82,13 @@ func (handler *Handler) userUpdate(w http.ResponseWriter, r *http.Request) *http
 	var payload userUpdatePayload
 	if err := request.DecodeAndValidateJSONPayload(r, &payload); err != nil {
 		return httperror.BadRequest("Invalid request payload", err)
+	}
+
+	// A caller that reaches the API through the MCP endpoint must not hand
+	// out administrator rights or set a password, which is a way into the UI
+	// and the whole API.
+	if inprocess.IsInProcess(r) && (payload.NewPassword != "" || payload.Role != 0) {
+		return httperror.Forbidden("Passwords and roles cannot be changed through the MCP endpoint", httperrors.ErrResourceAccessDenied)
 	}
 
 	if tokenData.Role != portainer.AdministratorRole && payload.Role != 0 {

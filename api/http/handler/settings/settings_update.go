@@ -3,6 +3,7 @@ package settings
 import (
 	"cmp"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -10,17 +11,19 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/filesystem"
+	"github.com/portainer/portainer/api/http/handler/mcp"
+	"github.com/portainer/portainer/api/http/inprocess"
 	"github.com/portainer/portainer/api/internal/edge"
 	"github.com/portainer/portainer/api/jwt"
 	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/pkg/libhelm"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
-	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 	"github.com/portainer/portainer/pkg/validate"
 
 	"github.com/pkg/errors"
+	"github.com/segmentio/encoding/json"
 	"golang.org/x/oauth2"
 )
 
@@ -66,9 +69,46 @@ type settingsUpdatePayload struct {
 	ForceSecureCookies *bool `example:"false"`
 	// EnableMCPServer exposes the Model Context Protocol endpoint at /api/mcp
 	EnableMCPServer *bool `example:"false"`
+	// MCPSettings configures what the MCP endpoint offers; only the fields that are present are changed
+	MCPSettings *mcpSettingsUpdatePayload
+}
+
+var errSettingsFromMCP = errors.New("this setting can only be changed by an administrator directly")
+
+// protectedFieldIn returns the first protected field that the payload sets,
+// or an empty string.
+func protectedFieldIn(payload *settingsUpdatePayload) string {
+	value := reflect.ValueOf(payload).Elem()
+
+	for _, name := range mcp.ProtectedSettingsFields {
+		if field := value.FieldByName(name); field.IsValid() && !field.IsZero() {
+			return name
+		}
+	}
+
+	return ""
+}
+
+type mcpSettingsUpdatePayload struct {
+	// AllowWrites serves the tools that change state; when false the endpoint is read-only. With writes allowed a caller can start containers or run commands that print secrets, whatever ExposeSecretValues says
+	AllowWrites *bool `example:"false"`
+	// EnableProxy serves the docker_proxy and kubernetes_proxy tools
+	EnableProxy *bool `example:"false"`
+	// ExposeSecretValues returns environment variable values, Kubernetes Secret data, edge keys and webhook tokens instead of [REDACTED]; ConfigMaps, Docker configs, stack files, Helm values, container labels and command arguments, logs and non-JSON responses are never redacted
+	ExposeSecretValues *bool `example:"false"`
+	// DisableGuidance stops the operating guide from being delivered in place of the first tool call of a caller
+	DisableGuidance *bool `example:"false"`
+	// Profiles selects the groups of tools that are served: BASE, DOCKER, KUBERNETES, GITOPS, EDGE, ADMIN or ALL; an empty list restores the default
+	Profiles *[]string `example:"BASE,DOCKER"`
 }
 
 func (payload *settingsUpdatePayload) Validate(r *http.Request) error {
+	if payload.MCPSettings != nil && payload.MCPSettings.Profiles != nil {
+		if err := mcp.ValidateProfiles(*payload.MCPSettings.Profiles); err != nil {
+			return err
+		}
+	}
+
 	if payload.AuthenticationMethod != nil && *payload.AuthenticationMethod != 1 && *payload.AuthenticationMethod != 2 && *payload.AuthenticationMethod != 3 {
 		return errors.New("Invalid authentication method value. Value must be one of: 1 (internal), 2 (LDAP/AD) or 3 (OAuth)")
 	}
@@ -142,8 +182,24 @@ func (payload *settingsUpdatePayload) Validate(r *http.Request) error {
 // @router /settings [put]
 func (handler *Handler) settingsUpdate(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
 	var payload settingsUpdatePayload
-	err := request.DecodeAndValidateJSONPayload(r, &payload)
+
+	err := json.NewDecoder(r.Body).Decode(&payload)
 	if err != nil {
+		return httperror.BadRequest("Invalid request payload", err)
+	}
+
+	// A caller that reaches the API through the MCP endpoint must not be able
+	// to lift the restrictions of that endpoint, nor to change who can
+	// authenticate and how. An administrator changes these settings directly.
+	// Checked before validation: a protected field is refused as such,
+	// whatever its value.
+	if inprocess.IsInProcess(r) {
+		if field := protectedFieldIn(&payload); field != "" {
+			return httperror.Forbidden("The setting "+field+" cannot be changed through the MCP endpoint", errSettingsFromMCP)
+		}
+	}
+
+	if err = payload.Validate(r); err != nil {
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
@@ -259,6 +315,14 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 	settings.EdgePortainerURL = *cmp.Or(payload.EdgePortainerURL, &settings.EdgePortainerURL)
 	settings.ForceSecureCookies = *cmp.Or(payload.ForceSecureCookies, &settings.ForceSecureCookies)
 	settings.EnableMCPServer = *cmp.Or(payload.EnableMCPServer, &settings.EnableMCPServer)
+
+	if mcpPayload := payload.MCPSettings; mcpPayload != nil {
+		settings.MCPSettings.AllowWrites = *cmp.Or(mcpPayload.AllowWrites, &settings.MCPSettings.AllowWrites)
+		settings.MCPSettings.EnableProxy = *cmp.Or(mcpPayload.EnableProxy, &settings.MCPSettings.EnableProxy)
+		settings.MCPSettings.ExposeSecretValues = *cmp.Or(mcpPayload.ExposeSecretValues, &settings.MCPSettings.ExposeSecretValues)
+		settings.MCPSettings.DisableGuidance = *cmp.Or(mcpPayload.DisableGuidance, &settings.MCPSettings.DisableGuidance)
+		settings.MCPSettings.Profiles = *cmp.Or(mcpPayload.Profiles, &settings.MCPSettings.Profiles)
+	}
 
 	if payload.SnapshotInterval != nil && *payload.SnapshotInterval != settings.SnapshotInterval {
 		if err := handler.updateSnapshotInterval(settings, *payload.SnapshotInterval); err != nil {

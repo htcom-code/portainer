@@ -18,6 +18,7 @@ import (
 	"github.com/docker/docker/api/types/image"
 )
 
+// @id WebhookExecute
 // @summary Execute a webhook
 // @description Acts on a passed in token UUID to restart the docker service
 // @description **Access policy**: public

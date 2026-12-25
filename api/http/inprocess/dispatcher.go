@@ -11,6 +11,8 @@ package inprocess
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -67,6 +69,19 @@ var droppedHeaders = map[string]bool{
 	http.CanonicalHeaderKey(portainer.APIKeyHeader): true,
 }
 
+type originContextKey struct{}
+
+// IsInProcess reports whether the request was made through a Dispatcher, that
+// is on behalf of a caller that does not talk to the API itself, such as a
+// model driving the MCP endpoint. A handler uses it to refuse changes by which
+// such a caller would widen its own access. The mark travels in the request
+// context and cannot be set from outside the process.
+func IsInProcess(r *http.Request) bool {
+	marked, _ := r.Context().Value(originContextKey{}).(bool)
+
+	return marked
+}
+
 // Credential is the single authentication header forwarded with a call. The
 // bouncer rejects a request that carries both an API key and an Authorization
 // header, so a call can hold only one.
@@ -91,6 +106,14 @@ func BearerCredential(token string) Credential {
 	}
 
 	return Credential{header: authorizationHeader, value: "Bearer " + token}
+}
+
+// Fingerprint identifies the credential without revealing it, for keeping
+// per-caller state.
+func (c Credential) Fingerprint() string {
+	sum := sha256.Sum256([]byte(c.header + "\x00" + c.value))
+
+	return hex.EncodeToString(sum[:])
 }
 
 // IsZero reports whether the credential is empty.
@@ -165,6 +188,11 @@ func NewDispatcher(opts ...Option) *Dispatcher {
 	return d
 }
 
+// Timeout returns the deadline applied to each call.
+func (d *Dispatcher) Timeout() time.Duration {
+	return d.timeout
+}
+
 // Bind sets the handler that serves the calls. It is safe to call
 // concurrently with Do.
 func (d *Dispatcher) Bind(handler http.Handler) {
@@ -180,7 +208,7 @@ func (d *Dispatcher) Do(ctx context.Context, req *Request) (*Response, error) {
 		return nil, ErrNotBound
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, d.timeout)
+	ctx, cancel := context.WithTimeout(context.WithValue(ctx, originContextKey{}, true), d.timeout)
 	defer cancel()
 
 	r, err := newHTTPRequest(ctx, req)
@@ -272,8 +300,10 @@ func newHTTPRequest(ctx context.Context, req *Request) (*http.Request, error) {
 	return r, nil
 }
 
-// validPath accepts an absolute path with no empty, "." or ".." segment, so a
-// path parameter cannot redirect a call to another operation.
+// validPath accepts an absolute path with no empty, "." or ".." segment. It
+// sees the path before it is percent-decoded, so it says nothing about an
+// encoded separator inside a segment: whoever substitutes path parameters has
+// to keep "/" and "%" out of their values.
 func validPath(p string) bool {
 	if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, "?#") {
 		return false
