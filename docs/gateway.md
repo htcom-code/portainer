@@ -103,10 +103,9 @@ server {
 
         proxy_http_version 1.1;
 
-        # Keeping the public host lets Portainer compare it with the Origin header of browsers.
-        # If the gateway must send another Host, start Portainer with
-        # --trusted-origins=https://gateway.example.com instead.
-        proxy_set_header Host              $host;
+        # The host the browser asked for, port included. Portainer compares it with the Origin header of
+        # browsers and with its public URL.
+        proxy_set_header Host              $http_host;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-For   $remote_addr;
 
@@ -124,40 +123,91 @@ server {
 
 Notes:
 
-- `$host` drops the port. When the gateway listens on a port other than 80 or 443, send
-  `proxy_set_header Host $http_host;` instead, so that the host Portainer sees is the one in the browser's
-  `Origin` header.
+- Use `$http_host`, not `$host`: `$host` drops the port. On a port other than 80 or 443 Portainer would
+  then see a host that differs from the browser's `Origin`, and refuse the console WebSocket (403) and
+  not recognise its public URL.
+- If the gateway must send another `Host`, start Portainer with
+  `--trusted-origins=https://gateway.example.com`, list the gateway in `--trusted-proxies`, and send
+  `proxy_set_header X-Forwarded-Host $http_host;`.
 - `X-Forwarded-For $remote_addr` replaces whatever the client sent. With `$proxy_add_x_forwarded_for`
   Portainer still takes the last entry, the one the gateway added.
 - Do not rewrite `Set-Cookie` paths (`proxy_cookie_path`) once the public URL is configured: Portainer
-  already sets them for the public path. Without a public URL, `proxy_cookie_path / /portainer/;` is the
-  way to keep the session cookie from the other applications, but it does not cover cookies set without a
-  `Path`.
+  already sets them for the public path.
 - Redirections sent by Portainer during an OAuth login are absolute URLs of the provider and are passed
   through; nothing has to be rewritten.
 
 ## When the gateway enforces a login
 
-If the gateway authenticates every request (OpenID Connect at the gateway, `auth_request`, a forward-auth
-service...), some routes must be let through without it. They are called by programs that cannot follow
-the gateway's login page, and each of them has its own authentication.
+If the gateway authenticates every request (OpenID Connect at the gateway, a forward-auth service...),
+some routes must be let through without it. They are called by programs that cannot follow the gateway's
+login page, and each of them has its own authentication in Portainer.
 
 | Route under the Portainer prefix                                                             | Caller                                       | Authentication done by Portainer                                                        |
 | -------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `/api/mcp`                                                                                   | MCP clients                                  | API key (`X-API-KEY`); OAuth access token once the embedded authorization server exists |
 | OAuth authorization server endpoints (planned: metadata, `authorize`, `token`, registration) | MCP clients, and the browser for `authorize` | Defined with that feature; this table will list the exact paths                         |
 | `/api/webhooks/*`, `/api/stacks/webhooks/*`                                                  | CI systems, registries                       | The secret webhook identifier in the URL                                                |
-| `/api/endpoints/*/edge/*` and the tunnel server port (8000 by default, not HTTP)             | Edge agents                                  | Edge key                                                                                |
+| `/api/endpoints/<id>/edge/*` and the tunnel server port (8000 by default, not HTTP)          | Edge agents                                  | Edge key                                                                                |
 | Any `/api/*` call carrying `X-API-KEY`                                                       | Scripts, Terraform, CLIs                     | API key                                                                                 |
 
+The example below uses nginx `auth_request`. `auth.internal.example.com` stands for the service that knows
+whether the browser is logged in at the gateway (it answers 2xx or 401) and that owns the login page; the
+names of its endpoints depend on the product.
+
 ```nginx
-    # Inside the same server block, before "location /portainer/".
-    # Program-to-program routes: no gateway login.
+# http level
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# Requests that carry a Portainer API key authenticate at Portainer, not at the gateway
+map $http_x_api_key $portainer_api_key_call {
+    default 1;
+    ''      0;
+}
+
+server {
+    listen 443 ssl;
+    server_name gateway.example.com;
+
+    # ssl_certificate ...; ssl_certificate_key ...;
+
+    # --- the gateway's own login ---------------------------------------------------------------
+
+    # Asked before every protected request: 2xx lets it through, 401 sends the browser to the login
+    location = /_gateway/check {
+        internal;
+
+        # API key calls under the Portainer API are let through to Portainer, which checks the key
+        if ($portainer_api_key_call) {
+            return 204;
+        }
+
+        proxy_pass http://auth.internal.example.com/check;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Cookie         $http_cookie;
+        proxy_set_header X-Original-URI $request_uri;
+    }
+
+    location @gateway_login {
+        return 302 /gateway/login?return=$request_uri;
+    }
+
+    # The login page and its callback are of course not protected
+    location /gateway/ {
+        proxy_pass http://auth.internal.example.com/;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # --- Portainer, program-to-program routes: no gateway login ---------------------------------
+
     location = /portainer/api/mcp {
-        auth_request off;   # or the equivalent of your gateway
         proxy_pass http://portainer.internal.example.com:9000/api/mcp;
         proxy_http_version 1.1;
-        proxy_set_header Host              $host;
+        proxy_set_header Host              $http_host;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-For   $remote_addr;
 
@@ -166,14 +216,64 @@ the gateway's login page, and each of them has its own authentication.
         proxy_read_timeout 1h;
     }
 
-    location /portainer/api/webhooks/ {
-        auth_request off;
+    location ^~ /portainer/api/webhooks/ {
         proxy_pass http://portainer.internal.example.com:9000/api/webhooks/;
-        proxy_set_header Host              $host;
+        proxy_set_header Host              $http_host;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-For   $remote_addr;
     }
+
+    location ^~ /portainer/api/stacks/webhooks/ {
+        proxy_pass http://portainer.internal.example.com:9000/api/stacks/webhooks/;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+    }
+
+    # Edge agents polling through the gateway: /portainer/api/endpoints/<id>/edge/...
+    location ~ ^/portainer/api/endpoints/[0-9]+/edge/ {
+        rewrite ^/portainer/(.*)$ /$1 break;
+        proxy_pass http://portainer.internal.example.com:9000;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_read_timeout 1h;
+    }
+
+    # --- Portainer, everything else: behind the gateway login -----------------------------------
+
+    location = /portainer {
+        return 301 /portainer/;
+    }
+
+    location /portainer/ {
+        auth_request /_gateway/check;
+        error_page 401 = @gateway_login;
+
+        proxy_pass http://portainer.internal.example.com:9000/;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 1h;
+        client_max_body_size 0;
+        proxy_request_buffering off;
+    }
+}
 ```
+
+Notes:
+
+- `error_page 401 = @gateway_login` only applies to the 401 of the check. A 401 answered by Portainer (an
+  expired Portainer session, a wrong API key) reaches the caller as it is, because `proxy_intercept_errors`
+  is off by default; keep it off.
+- The API key exception lets any request with an `X-API-KEY` header reach Portainer. Portainer answers 401
+  to a wrong key; the header does not open anything by itself.
+- The Edge tunnel server (port 8000 by default) is not HTTP and is not published by these rules. Publish it
+  as a TCP stream, or let agents reach it directly.
 
 The MCP endpoint only answers when it is enabled in the settings (`EnableMCPServer`). It refuses requests
 whose `Origin` is not Portainer's own or one of the trusted origins.
@@ -199,12 +299,56 @@ the gateway and returns without asking anything, and the user lands in Portainer
 The login screen is still shown, with the provider buttons and the internal form according to the
 internal login policy:
 
-- when the address carries `auto_login=false`: `https://gateway.example.com/portainer/?auto_login=false`
-  or `https://gateway.example.com/portainer/#!/auth?auto_login=false`. This is how the initial
-  administrator signs in with a password when the provider is down or misconfigured;
-- after a logout, in the same browser tab;
+- when the address carries `?auto_login=false` before the `#`:
+  `https://gateway.example.com/portainer/?auto_login=false`. This is how the initial administrator signs in
+  with a password through the gateway when the provider is down or misconfigured. Write the parameter in
+  this place: a parameter after the `#` is lost when the gateway shows its own login first;
+- after a logout the user asked for, in the same browser tab;
 - after one automatic attempt that did not open a session (the provider returned an error, the account was
-  refused), so that a failure never loops.
+  refused), and when a session that was just opened automatically is gone at once, so that a failure never
+  loops.
+
+A session that expires is renewed without a question while the session at the provider is alive: the
+login screen signs in again and returns to the page that was displayed. This is what automatic sign-in
+is for, and it means that the session lifetime of Portainer no longer ends access by itself: access
+ends when the session at the provider does, or when the user logs out. A lost or expired session never
+calls the provider's logout; only the "Log out" menu does.
+
+## Recovering from a wrong public URL
+
+A wrong host or port in the public URL is harmless: Portainer does not recognise its requests and treats
+everyone as before the setting existed. A wrong **path** is not, because the gateway removes the path and
+Portainer cannot see the mistake: users coming through the gateway sign in and are signed out by the next
+request, since the browser does not send the cookie back. The settings page asks for confirmation before
+saving a path that differs from the one it is viewed under.
+
+To correct it:
+
+1. Open Portainer at its own address (not through the gateway), for example `https://10.0.0.5:9443/`,
+   sign in as an administrator with a password, and correct or empty the field in Settings >
+   Authentication. That address is never affected by the public URL.
+2. If its own address is not reachable from a browser, use the API through the gateway. A session cookie is
+   not needed: the login answers a token, which is sent back as a bearer token. Keep the password out of
+   the command line and of the shell history:
+
+   ```sh
+   # prompts for the password of the administrator
+   read -r -s -p 'Password: ' PORTAINER_PASSWORD; echo
+   TOKEN=$(jq -n --arg u admin --arg p "$PORTAINER_PASSWORD" '{Username: $u, Password: $p}' |
+     curl -s https://gateway.example.com/portainer/api/auth -H 'Content-Type: application/json' -d @- |
+     jq -r .jwt)
+   unset PORTAINER_PASSWORD
+
+   # an empty value removes the public URL; put the right one instead to correct it
+   curl -s -X PUT https://gateway.example.com/portainer/api/settings \
+     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"PublicURL": ""}' | jq .PublicURL
+   ```
+
+   Behind a gateway that enforces its own login, run it from a machine that reaches Portainer directly, or
+   with an `X-API-KEY` header instead of the bearer token if an administrator has an access token.
+
+3. Browsers that signed in while the path was wrong need nothing more: their next login works.
 
 ## Checklist
 
