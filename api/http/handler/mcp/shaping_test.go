@@ -323,6 +323,13 @@ func TestShapeBody_hostileInput(t *testing.T) {
 		require.NotErrorIs(t, err, errNotJSON)
 	}
 
+	// A body that is not JSON at all is not measured: it is "not JSON", which
+	// the callers pass through or refuse as before.
+	binary := "\x00tar\x00" + strings.Repeat("[", 1000)
+
+	_, err := shapeBody(t.Context(), binary, shapeOptions{})
+	require.ErrorIs(t, err, errNotJSON)
+
 	// Brackets inside strings are text, not nesting.
 	result, err := shapeBody(t.Context(), `{"a": "`+strings.Repeat("[", 1000)+`", "b": "\"[[["}`, shapeOptions{selectExpression: "b"})
 	require.NoError(t, err)

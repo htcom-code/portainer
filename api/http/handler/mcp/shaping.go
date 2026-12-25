@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/portainer/portainer/pkg/third_party/jmespath"
@@ -29,6 +30,8 @@ const (
 	// stepsPerResponseByte is how many evaluation steps a select gets per
 	// byte of the response, on top of the fixed allowance.
 	stepsPerResponseByte = 8
+	// maxSelectDuration ends an evaluation however little it was charged.
+	maxSelectDuration = 10 * time.Second
 	// maxJSONDepth bounds the nesting of a response that is decoded, because
 	// redaction and projection recurse over it.
 	maxJSONDepth = 200
@@ -77,7 +80,12 @@ func project(ctx context.Context, data any, expression string, bodySize int) (an
 	limits := jmespath.DefaultLimits
 	limits.Steps += stepsPerResponseByte * int64(bodySize)
 
-	result, err := jmespath.Search(ctx, expression, data, limits)
+	// Whatever the limits miss, an evaluation ends: it can hold the turn that
+	// all large responses share.
+	evaluation, cancel := context.WithTimeout(ctx, maxSelectDuration)
+	defer cancel()
+
+	result, err := jmespath.Search(evaluation, expression, data, limits)
 
 	var (
 		subset *jmespath.SubsetError
@@ -89,6 +97,8 @@ func project(ctx context.Context, data any, expression string, bodySize int) (an
 		return nil, fmt.Errorf("`select` is not supported as written: %s. %s", subset.Reason, selectSubsetHelp)
 	case errors.As(err, &limit):
 		return nil, fmt.Errorf("`select` is too expensive to evaluate: %w. Select fewer fields at once, or filter less", err)
+	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
+		return nil, fmt.Errorf("`select` took longer than %s to evaluate. Select fewer fields at once, or filter less", maxSelectDuration)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return nil, err
 	case err != nil:
@@ -136,7 +146,9 @@ func shapeBody(ctx context.Context, body string, options shapeOptions) (shaped, 
 		return shaped{text: body}, nil
 	}
 
-	if depth := jsonDepth(body); depth > maxJSONDepth {
+	// Only what starts like a JSON document is measured: a binary body such
+	// as an image archive is full of brackets and is not JSON at all.
+	if looksLikeJSON(body) && jsonDepth(body) > maxJSONDepth {
 		return shaped{}, fmt.Errorf("the response is nested more than %d levels deep and cannot be processed", maxJSONDepth)
 	}
 
@@ -170,6 +182,12 @@ func shapeBody(ctx context.Context, body string, options shapeOptions) (shaped, 
 	}
 
 	return result, nil
+}
+
+func looksLikeJSON(text string) bool {
+	trimmed := strings.TrimLeft(text, " \t\r\n")
+
+	return strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[")
 }
 
 // jsonDepth returns the deepest nesting of arrays and objects in a JSON text,

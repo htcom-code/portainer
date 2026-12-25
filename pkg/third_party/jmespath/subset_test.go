@@ -283,3 +283,24 @@ func randomSubsetExpression(rng *rand.Rand, depth int, selected bool) string {
 		return inner() + "[?" + leaf() + "]." + leaf()
 	}
 }
+
+// A function that reads a string costs its length. Repeated over a long
+// string, a few hundred characters of expression otherwise kept a core busy
+// for minutes while the budget had counted next to nothing.
+func TestSearch_readingALongStringIsCharged(t *testing.T) {
+	document := strings.Repeat("x", 4<<20)
+
+	for _, call := range []string{"length(@)", "contains(@, 'y')"} {
+		steps, _, err := evaluate(call, document, DefaultLimits)
+		require.NoError(t, err, call)
+		assert.GreaterOrEqual(t, steps, int64(len(document)/bytesPerStep), call)
+
+		repeated := "[" + strings.TrimSuffix(strings.Repeat("@,", 100), ",") + "][?" +
+			strings.TrimSuffix(strings.Repeat("("+call+"||`true`)&&", 40), "&&") + "]"
+
+		_, err = Search(context.Background(), repeated, document, DefaultLimits)
+
+		var limit *LimitError
+		require.ErrorAs(t, err, &limit, call)
+	}
+}

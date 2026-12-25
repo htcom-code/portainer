@@ -426,6 +426,9 @@ func (f *functionCaller) CallFunction(name string, arguments []interface{}, intr
 			case worksCopy, worksSort:
 				err = intr.budget.alloc(len(typed))
 			}
+		case string:
+			// Whatever the function, it may read the string to its end.
+			err = intr.budget.step(1 + len(typed)/bytesPerStep)
 		}
 		if err != nil {
 			return nil, err
@@ -499,6 +502,10 @@ func sameList(list []interface{}, arguments []interface{}) bool {
 	}
 	return false
 }
+
+// bytesPerStep is how many bytes of a string a function reads in about the
+// time of one evaluation step.
+const bytesPerStep = 16
 
 // sortFactor is the number of steps charged per element of a list argument,
 // to account for the comparisons of a sort.
