@@ -45,14 +45,14 @@ func TestSettingsUpdatePayload_everyFieldIsClassifiedForMCP(t *testing.T) {
 
 	var fields []string
 
-	for i := range payload.NumField() {
-		name := payload.Field(i).Name
+	for field := range payload.Fields() {
+		name := field.Name
 		fields = append(fields, name)
 
 		protected := slices.Contains(mcp.ProtectedSettingsFields, name)
 		harmless := slices.Contains(harmlessSettingsFields, name)
 
-		assert.True(t, protected != harmless,
+		assert.NotEqual(t, protected, harmless,
 			"settings field %s must be in exactly one of mcp.ProtectedSettingsFields (not changeable through the MCP endpoint) and harmlessSettingsFields", name)
 	}
 
@@ -120,7 +120,7 @@ func TestSettingsUpdate_protectedFieldsAreRefusedInProcess(t *testing.T) {
 	assert.Equal(t, "https://example.com/logo.png", storedSettings(t, dataStore).LogoURL)
 
 	// The same protected field sent to the API directly is accepted.
-	_, status := update(t, handler, `{"MCPSettings": {"EnableProxy": true}, "UserSessionTimeout": "4h"}`)
+	_, status := update(t, handler, `{"MCPSettings": {"EnableProxy": true}, "InternalAuthPolicy": "everyone"}`)
 	require.Equal(t, http.StatusOK, status)
 	assert.True(t, storedSettings(t, dataStore).MCPSettings.EnableProxy)
 }

@@ -18,12 +18,12 @@ import (
 	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/pkg/libhelm"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
-	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 	"github.com/portainer/portainer/pkg/validate"
 
 	"github.com/pkg/errors"
+	"github.com/segmentio/encoding/json"
 	"golang.org/x/oauth2"
 )
 
@@ -182,7 +182,8 @@ func (payload *settingsUpdatePayload) Validate(r *http.Request) error {
 // @router /settings [put]
 func (handler *Handler) settingsUpdate(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
 	var payload settingsUpdatePayload
-	err := request.DecodeAndValidateJSONPayload(r, &payload)
+
+	err := json.NewDecoder(r.Body).Decode(&payload)
 	if err != nil {
 		return httperror.BadRequest("Invalid request payload", err)
 	}
@@ -190,10 +191,16 @@ func (handler *Handler) settingsUpdate(w http.ResponseWriter, r *http.Request) *
 	// A caller that reaches the API through the MCP endpoint must not be able
 	// to lift the restrictions of that endpoint, nor to change who can
 	// authenticate and how. An administrator changes these settings directly.
+	// Checked before validation: a protected field is refused as such,
+	// whatever its value.
 	if inprocess.IsInProcess(r) {
 		if field := protectedFieldIn(&payload); field != "" {
 			return httperror.Forbidden("The setting "+field+" cannot be changed through the MCP endpoint", errSettingsFromMCP)
 		}
+	}
+
+	if err = payload.Validate(r); err != nil {
+		return httperror.BadRequest("Invalid request payload", err)
 	}
 
 	var settings *portainer.Settings
