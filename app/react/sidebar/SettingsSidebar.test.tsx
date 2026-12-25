@@ -107,6 +107,7 @@ describe('SettingsSidebar', () => {
       expect(
         screen.getByTestId('portainerSidebar-edgeCompute')
       ).toBeInTheDocument();
+      expect(screen.getByTestId('portainerSidebar-mcp')).toBeInTheDocument();
     });
 
     it('should render Get Help link with correct CE URL', () => {

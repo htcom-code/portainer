@@ -3,6 +3,8 @@ import { FormSectionTitle } from '@@/form-components/FormSectionTitle';
 import { TextTip } from '@@/Tip/TextTip';
 import { Link } from '@@/Link';
 
+import { McpConnectionExample } from '../access-tokens/McpConnectionExample';
+
 export function DisplayUserAccessToken({ apikey }: { apikey: string }) {
   return (
     <>
@@ -24,6 +26,7 @@ export function DisplayUserAccessToken({ apikey }: { apikey: string }) {
         </div>
         <hr />
       </div>
+      <McpConnectionExample apiKey={apikey} />
       <Button
         as={Link}
         props={{

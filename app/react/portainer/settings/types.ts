@@ -201,6 +201,9 @@ export interface Settings {
   AllowDeviceMappingForRegularUsers: boolean;
   AllowContainerCapabilitiesForRegularUsers: boolean;
   ForceSecureCookies: boolean;
+  /** Exposes the Model Context Protocol endpoint at /api/mcp */
+  EnableMCPServer?: boolean;
+  MCPSettings?: McpSettings;
   GlobalDeploymentOptions?: GlobalDeploymentOptions;
   Edge: {
     PingInterval: number;
@@ -272,4 +275,18 @@ export interface PublicSettingsResponse {
     /** The check in interval for edge agent (in seconds) - used in non async mode [seconds] */
     CheckinInterval: number;
   };
+}
+
+/** What the MCP endpoint offers. Every false or empty value is the restrictive choice. */
+export interface McpSettings {
+  /** Serve the tools that change state; when false the endpoint is read-only */
+  AllowWrites: boolean;
+  /** Serve the docker_proxy and kubernetes_proxy tools */
+  EnableProxy: boolean;
+  /** Return secret values instead of [REDACTED] */
+  ExposeSecretValues: boolean;
+  /** Do not deliver the operating guide in place of a caller's first tool call */
+  DisableGuidance: boolean;
+  /** BASE, DOCKER, KUBERNETES, GITOPS, EDGE, ADMIN or ALL; empty means the default */
+  Profiles: string[] | null;
 }

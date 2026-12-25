@@ -19,4 +19,10 @@ export interface AccessToken {
 
   /** Digest represents SHA256 hash of the raw API key */
   digest?: string;
+
+  /** Unix timestamp (UTC) from which the API key is refused; 0 when it does not expire */
+  expiresAt?: number;
+
+  /** The API key may only read */
+  readOnly?: boolean;
 }

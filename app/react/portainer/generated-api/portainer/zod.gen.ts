@@ -835,9 +835,11 @@ export const zPortainerApiKey = z.object({
   dateCreated: z.int().optional(),
   description: z.string().optional(),
   digest: z.string().optional(),
+  expiresAt: z.int().optional(),
   id: z.int().optional(),
   lastUsed: z.int().optional(),
   prefix: z.string().optional(),
+  readOnly: z.boolean().optional(),
   userId: z.int().optional(),
 });
 
@@ -2623,7 +2625,9 @@ export const zUsersThemePayload = z.object({
 
 export const zUsersUserAccessTokenCreatePayload = z.object({
   description: z.string(),
+  expiresAt: z.int().optional(),
   password: z.string(),
+  readOnly: z.boolean().optional(),
 });
 
 export const zUsersUserCreatePayload = z.object({
