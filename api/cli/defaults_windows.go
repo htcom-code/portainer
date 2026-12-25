@@ -19,6 +19,7 @@ const (
 	defaultBaseURL                = "/"
 	defaultSecretKeyName          = "portainer"
 	defaultPullLimitCheckDisabled = "false"
+	defaultHTTP2Disabled          = "false"
 	defaultMaxBatchSize           = "1000"
 	defaultMaxBatchDelay          = "20ms"
 )

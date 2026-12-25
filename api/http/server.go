@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"crypto/tls"
+	stdlog "log"
 	"net/http"
 	"time"
 
@@ -114,6 +115,7 @@ type Server struct {
 	PendingActionsService       *pendingactions.PendingActionsService
 	PlatformService             platform.Service
 	PullLimitCheckDisabled      bool
+	HTTP2Disabled               bool
 	TrustedOrigins              []string
 	SetupToken                  string
 }
@@ -371,14 +373,7 @@ func (server *Server) Start(ctx context.Context) error {
 	}
 
 	log.Info().Str("bind_address", server.BindAddressHTTPS).Msg("starting HTTPS server")
-	httpsServer := &http.Server{
-		Addr:         server.BindAddressHTTPS,
-		Handler:      handler,
-		ErrorLog:     errorLogger,
-		TLSNextProto: make(map[string]func(*http.Server, *tls.Conn, http.Handler)), // Disable HTTP/2
-	}
-
-	httpsServer.TLSConfig = crypto.CreateTLSConfiguration(false)
+	httpsServer := newHTTPSServer(server.BindAddressHTTPS, handler, errorLogger, server.HTTP2Disabled)
 	httpsServer.TLSConfig.GetCertificate = func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 		return server.SSLService.GetRawCertificate(), nil
 	}
@@ -387,6 +382,43 @@ func (server *Server) Start(ctx context.Context) error {
 	go snapshot.NewBackgroundSnapshotter(server.DataStore, server.ReverseTunnelService)
 
 	return httpsServer.ListenAndServeTLS("", "")
+}
+
+const (
+	// httpsIdleTimeout bounds how long an idle keep-alive connection is kept open.
+	// It applies to HTTP/1.1 keep-alive connections and to idle HTTP/2 connections.
+	// It does not affect hijacked connections (WebSocket, exec/attach streams).
+	httpsIdleTimeout = 2 * time.Minute
+
+	// http2MaxConcurrentStreams caps the number of concurrent streams a single
+	// HTTP/2 connection may open.
+	http2MaxConcurrentStreams = 250
+)
+
+// newHTTPSServer builds the HTTPS server. HTTP/2 is negotiated over ALPN
+// unless http2Disabled is set.
+//
+// WebSocket and other Upgrade-based endpoints keep working with HTTP/2
+// enabled because the server does not advertise the extended CONNECT
+// protocol (RFC 8441), so clients open those on a separate HTTP/1.1
+// connection. GODEBUG=http2xconnect=1 changes that and must not be set.
+func newHTTPSServer(addr string, handler http.Handler, errorLogger *stdlog.Logger, http2Disabled bool) *http.Server {
+	srv := &http.Server{
+		Addr:        addr,
+		Handler:     handler,
+		ErrorLog:    errorLogger,
+		IdleTimeout: httpsIdleTimeout,
+		TLSConfig:   crypto.CreateTLSConfiguration(false),
+	}
+
+	if http2Disabled {
+		// A non-nil, empty TLSNextProto map disables HTTP/2.
+		srv.TLSNextProto = make(map[string]func(*http.Server, *tls.Conn, http.Handler))
+	} else {
+		srv.HTTP2 = &http.HTTP2Config{MaxConcurrentStreams: http2MaxConcurrentStreams}
+	}
+
+	return srv
 }
 
 func shutdown(shutdownCtx context.Context, httpServer *http.Server) {
