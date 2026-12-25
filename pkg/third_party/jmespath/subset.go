@@ -28,7 +28,8 @@ type functionKind int
 const (
 	// returnsScalar: a number, a boolean, a short string or null.
 	returnsScalar functionKind = iota
-	// returnsFromArguments: a list or a value taken from its arguments.
+	// returnsFromArguments: a list or a value taken from its arguments, or
+	// a text that contains them.
 	returnsFromArguments
 )
 
@@ -40,7 +41,7 @@ var allowedFunctions = map[string]functionKind{
 	"abs": returnsScalar, "avg": returnsScalar, "ceil": returnsScalar, "floor": returnsScalar,
 	"sum": returnsScalar, "length": returnsScalar, "type": returnsScalar, "to_number": returnsScalar,
 	"contains": returnsScalar, "starts_with": returnsScalar, "ends_with": returnsScalar,
-	"join": returnsScalar,
+	"join": returnsFromArguments,
 	"keys": returnsFromArguments, "values": returnsFromArguments,
 	"sort": returnsFromArguments, "sort_by": returnsFromArguments, "reverse": returnsFromArguments,
 	"min": returnsFromArguments, "max": returnsFromArguments,

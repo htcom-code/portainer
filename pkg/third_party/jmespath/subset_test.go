@@ -95,6 +95,10 @@ func TestSearch_subset(t *testing.T) {
 		{expression: "max_by(items[].{a:@}, &a.Id).{b:@}", want: twice},
 		{expression: "values({a:@}) | [@,@]", want: twice},
 		{expression: "(a || [@,@]) | [@,@]", want: twice},
+		// The text of join holds its elements once per place, so it carries
+		// the factor of a multi-select on.
+		{expression: "total | join('', [@,@]) | join('', [@,@])", want: twice},
+		{expression: "join('', [join('', [a,a]) | [@,@]])", want: twice},
 		{expression: "[@,@] | items[?[@,@]]", want: twice},
 		{expression: "sort_by([@,@], &[@,@])", want: twice},
 		// Literals that carry data of their own.

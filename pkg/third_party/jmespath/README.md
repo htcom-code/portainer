@@ -62,7 +62,7 @@ this for random accepted expressions, on documents of three sizes.
 | `abs`, `avg`, `ceil`, `floor`, `sum`, `length`, `type`, `to_number`, `contains`, `starts_with`, `ends_with` | read their arguments once and return a scalar |
 | `keys`, `values`, `reverse`, `sort`, `min`, `max` | one pass or one sort over one list or object; the result is no larger than the argument |
 | `sort_by`, `min_by`, `max_by` | as above; the key expression is evaluated on single elements and its result is compared and dropped |
-| `join` with a literal separator of at most 16 characters | the text is at most the joined strings plus 16 bytes per element |
+| `join` with a literal separator of at most 16 characters | the text is at most the joined strings plus 16 bytes per element. The text of a joined multi-select counts as a result of that multi-select, so `join('', [@,@])` cannot be chained |
 
 Not in the subset: `map` (an expression per element into new values),
 `to_string` (serializes, and so pays for every place a value is shared),
