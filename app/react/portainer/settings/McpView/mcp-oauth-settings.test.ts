@@ -3,6 +3,7 @@ import {
   isUsablePublicUrl,
   lines,
   redirectUriError,
+  riskyOAuthChanges,
   toOAuthFormValues,
   toOAuthPayload,
   validateOAuth,
@@ -153,6 +154,41 @@ describe('mcp-oauth-settings', () => {
       expect(validateOAuth({ ...base, clients: [client, client] })).toMatch(
         /registered twice/
       );
+    });
+  });
+
+  describe('riskyOAuthChanges', () => {
+    const before = {
+      enabled: false,
+      documentHosts: 'claude.ai\nvscode.dev',
+      clients: [{ id: 'a', name: 'A', redirectUris: 'http://localhost/cb' }],
+    };
+
+    it('asks for nothing when nothing is widened', () => {
+      expect(riskyOAuthChanges(before, before)).toEqual([]);
+      expect(
+        riskyOAuthChanges(
+          { ...before, enabled: true },
+          { enabled: false, documentHosts: 'claude.ai', clients: [] }
+        )
+      ).toEqual([]);
+    });
+
+    it('names the switch, added hosts and new clients', () => {
+      const changes = riskyOAuthChanges(before, {
+        enabled: true,
+        documentHosts: 'claude.ai\nvscode.dev\nExample.com',
+        clients: [
+          ...before.clients,
+          { id: 'b', name: 'B', redirectUris: 'http://localhost/cb' },
+        ],
+      });
+
+      expect(changes).toHaveLength(3);
+      expect(changes[0]).toMatch(/^Sign-in with OAuth:/);
+      expect(changes[1]).toMatch(/example\.com/);
+      expect(changes[1]).not.toMatch(/claude\.ai/);
+      expect(changes[2]).toMatch(/^Registered clients: b /);
     });
   });
 });

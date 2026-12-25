@@ -6515,6 +6515,11 @@ definitions:
           empty string
         example: https://mycompany.mydomain.tld/logo.png
         type: string
+      MCPOAuthEnabled:
+        description: Whether an MCP client can connect to the MCP endpoint by signing
+          the user in with OAuth, without an access token
+        example: false
+        type: boolean
       OAuthLoginURI:
         description: The URL used for oauth login
         example: https://gitlab.com/oauth

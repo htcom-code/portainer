@@ -2273,6 +2273,7 @@ export const zSettingsPublicSettingsResponse = z.object({
   IsDockerDesktopExtension: z.boolean().optional(),
   KubeconfigExpiry: z.string().optional().default('0'),
   LogoURL: z.string().optional(),
+  MCPOAuthEnabled: z.boolean().optional(),
   OAuthLoginURI: z.string().optional(),
   OAuthLogoutURI: z.string().optional(),
   OAuthProviders: z.array(zSettingsPublicOAuthProvider).optional(),

@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { server } from '@/setup-tests/server';
@@ -92,6 +92,15 @@ describe('McpOAuthSettings', () => {
 
     await user.click(saveButton());
 
+    // Switching it on and accepting a new client are confirmed first
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/^Sign-in with OAuth:/)).toBeVisible();
+    expect(
+      within(dialog).getByText(/^Registered clients: inspector/)
+    ).toBeVisible();
+    expect(saved).toHaveLength(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Turn on' }));
+
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toEqual({
       MCPSettings: {
@@ -169,6 +178,27 @@ describe('McpOAuthSettings', () => {
     expect(saved[0]).toMatchObject({
       MCPSettings: { OAuth: { Enabled: false } },
     });
+  });
+
+  it('does not save what was not confirmed', async () => {
+    const saved = setup(base);
+    const user = userEvent.setup();
+    await loaded();
+
+    const hosts = screen.getByLabelText('Hosts of client documents');
+    await user.type(hosts, '{enter}example.com');
+    await user.click(saveButton());
+
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText(/^Hosts of client documents:.*example\.com/)
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    );
+    expect(saved).toHaveLength(0);
   });
 
   it('says that it has no effect while the MCP endpoint is off', async () => {

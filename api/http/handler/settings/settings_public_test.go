@@ -162,3 +162,25 @@ func TestSettingsPublic_FollowsTheAddressOfTheRequest(t *testing.T) {
 	})
 	assert.Equal(t, "https://sso.example.com/logout", outsider.LogoutURI)
 }
+
+// The flag tells the application whether to show how to connect an MCP
+// client without an access token. It is the effective state: the switch
+// alone does nothing without the MCP endpoint and a usable public URL.
+func TestGeneratePublicSettings_mcpOAuthEnabled(t *testing.T) {
+	t.Parallel()
+
+	settings := func(change func(*portainer.Settings)) *portainer.Settings {
+		s := &portainer.Settings{PublicURL: "https://gateway.example.com/portainer", EnableMCPServer: true}
+		s.MCPSettings.OAuth.Enabled = true
+		change(s)
+
+		return s
+	}
+
+	assert.True(t, generatePublicSettings(settings(func(*portainer.Settings) {})).MCPOAuthEnabled)
+	assert.False(t, generatePublicSettings(&portainer.Settings{}).MCPOAuthEnabled)
+	assert.False(t, generatePublicSettings(settings(func(s *portainer.Settings) { s.MCPSettings.OAuth.Enabled = false })).MCPOAuthEnabled)
+	assert.False(t, generatePublicSettings(settings(func(s *portainer.Settings) { s.EnableMCPServer = false })).MCPOAuthEnabled)
+	assert.False(t, generatePublicSettings(settings(func(s *portainer.Settings) { s.PublicURL = "" })).MCPOAuthEnabled)
+	assert.False(t, generatePublicSettings(settings(func(s *portainer.Settings) { s.PublicURL = "http://gateway.example.com" })).MCPOAuthEnabled)
+}

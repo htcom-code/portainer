@@ -5053,6 +5053,10 @@ export type SettingsPublicSettingsResponse = {
    */
   LogoURL?: string;
   /**
+   * Whether an MCP client can connect to the MCP endpoint by signing the user in with OAuth, without an access token
+   */
+  MCPOAuthEnabled?: boolean;
+  /**
    * The URL used for oauth login
    */
   OAuthLoginURI?: string;

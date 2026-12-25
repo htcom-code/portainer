@@ -156,3 +156,46 @@ export function validateOAuth(values: McpOAuthFormValues) {
 
   return '';
 }
+
+/**
+ * What is being turned on that widens who can reach the MCP endpoint, and how: each is confirmed
+ * before it is saved, like the switches of the endpoint itself.
+ */
+export function riskyOAuthChanges(
+  before: McpOAuthFormValues,
+  after: McpOAuthFormValues
+) {
+  const changes: string[] = [];
+
+  if (!before.enabled && after.enabled) {
+    changes.push(
+      'Sign-in with OAuth: every user will be able to connect an MCP client by signing in and confirming, without an access token. The client then acts for that user.'
+    );
+  }
+
+  const known = lines(before.documentHosts).map((host) => host.toLowerCase());
+  const added = lines(after.documentHosts)
+    .map((host) => host.toLowerCase())
+    .filter((host) => !known.includes(host));
+  if (added.length > 0) {
+    changes.push(
+      `Hosts of client documents: Portainer will fetch documents from ${added.join(
+        ', '
+      )}, and anyone who can publish a document there can present a client to your users.`
+    );
+  }
+
+  const registered = before.clients.map((client) => client.id.trim());
+  const newClients = after.clients
+    .map((client) => client.id.trim())
+    .filter((id) => !registered.includes(id));
+  if (newClients.length > 0) {
+    changes.push(
+      `Registered clients: ${newClients.join(
+        ', '
+      )} will be accepted with the redirect URIs you entered.`
+    );
+  }
+
+  return changes;
+}

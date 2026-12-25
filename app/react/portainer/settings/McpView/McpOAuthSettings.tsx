@@ -11,6 +11,9 @@ import { FormSectionTitle } from '@@/form-components/FormSectionTitle';
 import { Button, LoadingButton } from '@@/buttons';
 import { TextTip } from '@@/Tip/TextTip';
 import { Code } from '@@/Code';
+import { confirm } from '@@/modals/confirm';
+import { ModalType } from '@@/modals';
+import { buildConfirmButton } from '@@/modals/utils';
 
 import { useSettings, useUpdateSettingsMutation } from '../queries';
 
@@ -18,6 +21,7 @@ import {
   McpOAuthClientValues,
   McpOAuthFormValues,
   isUsablePublicUrl,
+  riskyOAuthChanges,
   toOAuthFormValues,
   toOAuthPayload,
   validateOAuth,
@@ -234,8 +238,31 @@ export function McpOAuthSettings() {
     update({ clients: values.clients.filter((_, i) => i !== index) });
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
+    const changes = riskyOAuthChanges(stored, values);
+    if (changes.length > 0) {
+      const confirmed = await confirm({
+        title: 'Let more MCP clients connect?',
+        modalType: ModalType.Warn,
+        message: (
+          <>
+            <p>You are turning on:</p>
+            <ul>
+              {changes.map((change) => (
+                <li key={change}>{change}</li>
+              ))}
+            </ul>
+          </>
+        ),
+        confirmButton: buildConfirmButton('Turn on', 'danger'),
+      });
+
+      if (!confirmed) {
+        return;
+      }
+    }
 
     mutation.mutate(toOAuthPayload(values), {
       onSuccess() {

@@ -259,6 +259,8 @@ export interface PublicSettingsResponse {
   KubeconfigExpiry: string;
   /** Whether team sync is enabled */
   TeamSync: boolean;
+  /** Whether an MCP client can connect by signing the user in with OAuth, without an access token */
+  MCPOAuthEnabled?: boolean;
   /** Whether to hide default registry (only on BE) */
   DefaultRegistry?: {
     Hide: boolean;

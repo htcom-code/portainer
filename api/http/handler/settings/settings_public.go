@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/mcpoauth"
 	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/api/publicurl"
 	"github.com/portainer/portainer/pkg/featureflags"
@@ -12,6 +13,8 @@ import (
 )
 
 type publicSettingsResponse struct {
+	// Whether an MCP client can connect to the MCP endpoint by signing the user in with OAuth, without an access token
+	MCPOAuthEnabled bool `json:"MCPOAuthEnabled" example:"false"`
 	// URL to a logo that will be displayed on the login page as well as on top of the sidebar. Will use default Portainer logo when value is empty string
 	LogoURL string `json:"LogoURL" example:"https://mycompany.mydomain.tld/logo.png"`
 	// Active authentication method for the Portainer instance. Valid values are: 1 for internal, 2 for LDAP, or 3 for oauth
@@ -111,6 +114,9 @@ func generatePublicSettings(appSettings *portainer.Settings) *publicSettingsResp
 	publicSettings.Edge.CheckinInterval = appSettings.EdgeAgentCheckinInterval
 
 	publicSettings.IsDockerDesktopExtension = appSettings.IsDockerDesktopExtension
+
+	// Not a secret: a client learns the same from the 401 of the MCP endpoint.
+	publicSettings.MCPOAuthEnabled = mcpoauth.ConfigFromSettings(appSettings).Enabled
 
 	publicSettings.OAuthProviders = []publicOAuthProvider{}
 	publicSettings.InternalAuthPolicy = oauth.EffectiveInternalAuthPolicy(appSettings.InternalAuthPolicy)
