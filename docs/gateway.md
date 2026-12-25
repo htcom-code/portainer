@@ -94,6 +94,9 @@ server {
 
 Notes:
 
+- `$host` drops the port. When the gateway listens on a port other than 80 or 443, send
+  `proxy_set_header Host $http_host;` instead, so that the host Portainer sees is the one in the browser's
+  `Origin` header.
 - `X-Forwarded-For $remote_addr` replaces whatever the client sent. With `$proxy_add_x_forwarded_for`
   Portainer still takes the last entry, the one the gateway added.
 - Do not rewrite `Set-Cookie` paths (`proxy_cookie_path`) once the public URL is configured: Portainer
