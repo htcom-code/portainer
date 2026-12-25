@@ -3117,6 +3117,10 @@ export type PortainerOAuthProvider = {
   AllowedEmailDomains?: Array<string>;
   AuthStyle?: Oauth2AuthStyle;
   AuthorizationURI?: string;
+  /**
+   * The login screen goes to this provider at once, without a click. At most one provider
+   */
+  AutoLogin?: boolean;
   ClientID?: string;
   ClientSecret?: string;
   DefaultTeamID?: number;
@@ -3573,6 +3577,11 @@ export type PortainerSettings = {
    */
   OAuthProviders?: Array<PortainerOAuthProvider>;
   OAuthSettings?: PortainerOAuthSettings;
+  /**
+   * The address users reach Portainer at, behind a gateway included: scheme, host and optional path.
+   * Empty when not configured. Read it through the publicurl package
+   */
+  PublicURL?: string;
   /**
    * The interval in which environment(endpoint) snapshots are created
    */
@@ -4820,6 +4829,10 @@ export type SettingsMcpSettingsUpdatePayload = {
 };
 
 export type SettingsPublicOAuthProvider = {
+  /**
+   * The login screen goes to this provider at once, unless it was told not to
+   */
+  AutoLogin?: boolean;
   ID?: string;
   Kind?: PortainerOAuthProviderKind;
   /**
@@ -4831,6 +4844,11 @@ export type SettingsPublicOAuthProvider = {
    */
   LogoutURI?: string;
   Name?: string;
+  /**
+   * The address the provider sends the browser back to. A login only completes at that address: the
+   * login screen compares it with its own
+   */
+  RedirectURI?: string;
 };
 
 export type SettingsPublicSettingsResponse = {
@@ -4975,6 +4993,10 @@ export type SettingsSettingsUpdatePayload = {
    */
   OAuthProviders?: Array<PortainerOAuthProvider>;
   OAuthSettings?: PortainerOAuthSettings;
+  /**
+   * The address users reach Portainer at: scheme, host and optional path. An empty value removes it
+   */
+  PublicURL?: string;
   /**
    * The interval in which environment(endpoint) snapshots are created
    */

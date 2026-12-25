@@ -7,6 +7,7 @@ export function SettingsViewModel(data) {
   this.OAuthSettings = new OAuthSettingsViewModel(data.OAuthSettings);
   this.OAuthProviders = data.OAuthProviders || [];
   this.InternalAuthPolicy = data.InternalAuthPolicy;
+  this.PublicURL = data.PublicURL || '';
   this.SnapshotInterval = data.SnapshotInterval;
   this.TemplatesURL = data.TemplatesURL;
   this.EdgeAgentCheckinInterval = data.EdgeAgentCheckinInterval;

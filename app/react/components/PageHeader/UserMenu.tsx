@@ -55,6 +55,7 @@ export function UserMenu() {
 
         <MenuLink
           to="portainer.logout"
+          params={{ explicit: true }}
           label="Log out"
           data-cy="userMenu-logOut"
         />

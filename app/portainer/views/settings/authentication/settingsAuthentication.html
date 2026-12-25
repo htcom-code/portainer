@@ -17,6 +17,8 @@
             </span>
           </div>
 
+          <public-url-field value="settings.PublicURL" on-change="(onChangePublicURL)"></public-url-field>
+
           <authentication-method-selector value="authMethod" on-change="(onChangeAuthMethod)"></authentication-method-selector>
 
           <internal-auth
@@ -25,6 +27,7 @@
             is-loading="state.actionInProgress"
             value="settings.InternalAuthSettings"
             on-change="(onChangePasswordLength)"
+            disabled="!isPublicURLValid()"
           ></internal-auth>
 
           <ldap-settings
@@ -52,6 +55,8 @@
           <oauth-providers-settings
             ng-if="authenticationMethodSelected(3)"
             providers="settings.OAuthProviders"
+            saved-providers="savedOAuthProviders"
+            public-url="settings.PublicURL"
             policy="settings.InternalAuthPolicy"
             teams="teams"
             on-change="(onChangeOAuthProviders)"

@@ -4,6 +4,9 @@ import { dispatchCacheRefreshEvent } from '@/portainer/services/http-request.hel
 import { isSameDocumentUrl, isValidReturnUrl } from '@/portainer/helpers/url-utils';
 import { storeReturnUrl, getReturnUrl, cleanReturnUrl } from '@/react/portainer/helpers/returnUrl';
 import { setLoginOAuthProvider } from '@/react/auth/loginMethod';
+import { autoLoginGaveUp, autoLoginProvider, markAutoLoginAttempted } from '@/react/auth/autoLogin';
+
+const NO_RETURN_STATES = ['portainer.logout', 'portainer.auth', 'portainer.init'];
 
 class AuthenticationController {
   /* @ngInject */
@@ -112,6 +115,12 @@ class AuthenticationController {
     const path = new URL(returnUrl, this.$window.location.href).hash.replace(/^#!/, '');
     const match = this.$urlService.match({ path });
     if (match?.rule?.type !== 'STATE' || match.rule.state.name === this.$state.current.name) {
+      return false;
+    }
+
+    // A login never leads to the logout, to a login screen or to the first set-up, whatever was stored
+    // and however it was spelled: the router says which state the address is, and that is what is checked.
+    if (NO_RETURN_STATES.some((name) => match.rule.state.name === name || match.rule.state.name.startsWith(`${name}.`))) {
       return false;
     }
 
@@ -282,6 +291,30 @@ class AuthenticationController {
       if (this.Authentication.isAuthenticated()) {
         await this.postLoginSteps();
       }
+      // Automatic sign-in: go to the provider marked for it, unless something says to show this screen
+      // (see autoLogin.ts: the address asks for it, a logout, an earlier attempt, a message to show)
+      const provider = autoLoginProvider({
+        oauthActive: this.state.showOAuthLogin,
+        providers: this.state.OAuthProviders,
+        reason: error,
+        search: this.$window.location.search,
+        hash: this.$window.location.hash,
+      });
+      if (provider && !this.Authentication.isAuthenticated() && (await this.UserService.administratorExists())) {
+        markAutoLoginAttempted();
+        this.onSelectOAuthProvider(provider);
+        // relative, like the buttons: it follows the base of the page under a sub-path
+        this.$window.location.href = provider.LoginURL;
+        return;
+      }
+
+      // Automatic sign-in is held back because the sessions it opens do not last: say why nothing happens
+      const hasAutoLogin = this.state.OAuthProviders.some((p) => p.AutoLogin);
+      if (!error && !this.Authentication.isAuthenticated() && this.state.showOAuthLogin && hasAutoLogin && autoLoginGaveUp()) {
+        this.state.AuthenticationError =
+          'You were signed in automatically, but the session did not last, so automatic sign-in has stopped in this tab. If it happens to everyone, the public URL of Portainer may be wrong: an administrator can check it from the address of Portainer itself. You can still sign in below.';
+      }
+
       this.state.loginInProgress = false;
 
       await this.authEnabledFlowAsync();

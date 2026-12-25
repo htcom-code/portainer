@@ -84,4 +84,52 @@ describe('OAuthLoginButtons', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith(providers[1]);
   });
+
+  describe('at an address the provider does not return to', () => {
+    // jsdom serves the page from http://localhost:3000/ or similar: anything else is "elsewhere"
+    const viaGateway: PublicOAuthProvider[] = [
+      {
+        ...providers[0],
+        RedirectURI: 'https://gateway.example.com/portainer/',
+      },
+      {
+        ...providers[1],
+        RedirectURI: 'https://gateway.example.com/portainer/',
+      },
+    ];
+
+    it('starts the login at the address it completes at, and says where the user is taken', () => {
+      render(<OAuthLoginButtons providers={viaGateway} />);
+
+      expect(
+        screen.getByRole('link', { name: /login with google/i })
+      ).toHaveAttribute(
+        'href',
+        'https://gateway.example.com/portainer/api/auth/oauth/login?provider=google-3f9a1c'
+      );
+
+      // once, not once per button
+      expect(screen.getAllByTestId('auth-oauth-continues-at')).toHaveLength(1);
+      expect(
+        screen.getByText('Continues at https://gateway.example.com/portainer/')
+      ).toBeVisible();
+    });
+
+    it('says nothing where the login comes back to the page', () => {
+      const here = `${window.location.origin}/`;
+
+      render(
+        <OAuthLoginButtons
+          providers={[{ ...providers[0], RedirectURI: here }, providers[2]]}
+        />
+      );
+
+      expect(
+        screen.queryByTestId('auth-oauth-continues-at')
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole('link', { name: /login with google/i })
+      ).toHaveAttribute('href', 'api/auth/oauth/login?provider=google-3f9a1c');
+    });
+  });
 });

@@ -11,6 +11,7 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/authorization"
 	"github.com/portainer/portainer/api/oauth"
+	"github.com/portainer/portainer/api/publicurl"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -96,7 +97,7 @@ func (handler *Handler) authenticate(rw http.ResponseWriter, r *http.Request) *h
 	}
 
 	if user != nil && isUserInitialAdmin(user) || settings.AuthenticationMethod == portainer.AuthenticationInternal {
-		return handler.authenticateInternal(rw, r, user, payload.Password, settings.ForceSecureCookies)
+		return handler.authenticateInternal(rw, r, user, payload.Password, settings)
 	}
 
 	if settings.AuthenticationMethod == portainer.AuthenticationOAuth {
@@ -110,11 +111,11 @@ func (handler *Handler) authenticate(rw http.ResponseWriter, r *http.Request) *h
 			return httperror.NewError(http.StatusUnprocessableEntity, "Invalid credentials", httperrors.ErrUnauthorized)
 		}
 
-		return handler.writeToken(rw, r, user, !handler.passwordStrengthChecker.Check(payload.Password), settings.ForceSecureCookies)
+		return handler.writeToken(rw, r, user, !handler.passwordStrengthChecker.Check(payload.Password), settings)
 	}
 
 	if settings.AuthenticationMethod == portainer.AuthenticationLDAP {
-		return handler.authenticateLDAP(rw, r, user, payload.Username, payload.Password, &settings.LDAPSettings, settings.ForceSecureCookies)
+		return handler.authenticateLDAP(rw, r, user, payload.Username, payload.Password, &settings.LDAPSettings, settings)
 	}
 
 	return httperror.NewError(http.StatusUnprocessableEntity, "Login method is not supported", httperrors.ErrUnauthorized)
@@ -124,17 +125,17 @@ func isUserInitialAdmin(user *portainer.User) bool {
 	return int(user.ID) == 1
 }
 
-func (handler *Handler) authenticateInternal(w http.ResponseWriter, r *http.Request, user *portainer.User, password string, forceSecureCookies bool) *httperror.HandlerError {
+func (handler *Handler) authenticateInternal(w http.ResponseWriter, r *http.Request, user *portainer.User, password string, settings *portainer.Settings) *httperror.HandlerError {
 	if err := handler.CryptoService.CompareHashAndData(user.Password, password); err != nil {
 		return httperror.NewError(http.StatusUnprocessableEntity, "Invalid credentials", httperrors.ErrUnauthorized)
 	}
 
 	forceChangePassword := !handler.passwordStrengthChecker.Check(password)
 
-	return handler.writeToken(w, r, user, forceChangePassword, forceSecureCookies)
+	return handler.writeToken(w, r, user, forceChangePassword, settings)
 }
 
-func (handler *Handler) authenticateLDAP(w http.ResponseWriter, r *http.Request, user *portainer.User, username, password string, ldapSettings *portainer.LDAPSettings, forceSecureCookies bool) *httperror.HandlerError {
+func (handler *Handler) authenticateLDAP(w http.ResponseWriter, r *http.Request, user *portainer.User, username, password string, ldapSettings *portainer.LDAPSettings, settings *portainer.Settings) *httperror.HandlerError {
 	if err := handler.LDAPService.AuthenticateUser(username, password, ldapSettings); err != nil {
 		if errors.Is(err, httperrors.ErrUnauthorized) {
 			return httperror.NewError(http.StatusUnprocessableEntity, "Invalid credentials", httperrors.ErrUnauthorized)
@@ -159,28 +160,54 @@ func (handler *Handler) authenticateLDAP(w http.ResponseWriter, r *http.Request,
 		log.Warn().Err(err).Msg("unable to automatically sync user teams with ldap")
 	}
 
-	return handler.writeToken(w, r, user, false, forceSecureCookies)
+	return handler.writeToken(w, r, user, false, settings)
 }
 
-func (handler *Handler) writeToken(w http.ResponseWriter, r *http.Request, user *portainer.User, forceChangePassword bool, forceSecureCookies bool) *httperror.HandlerError {
+func (handler *Handler) writeToken(w http.ResponseWriter, r *http.Request, user *portainer.User, forceChangePassword bool, settings *portainer.Settings) *httperror.HandlerError {
 	tokenData := composeTokenData(user, forceChangePassword)
 
-	return handler.persistAndWriteToken(w, r, tokenData, forceSecureCookies)
+	return handler.persistAndWriteToken(w, r, tokenData, settings)
 }
 
-func (handler *Handler) persistAndWriteToken(w http.ResponseWriter, r *http.Request, tokenData *portainer.TokenData, forceSecureCookies bool) *httperror.HandlerError {
+func (handler *Handler) persistAndWriteToken(w http.ResponseWriter, r *http.Request, tokenData *portainer.TokenData, settings *portainer.Settings) *httperror.HandlerError {
 	token, expirationTime, err := handler.JWTService.GenerateToken(tokenData)
 	if err != nil {
 		return httperror.InternalServerError("Unable to generate JWT token", err)
 	}
 
-	security.AddAuthCookie(w, token, expirationTime, handler.isSecureCookie(r, forceSecureCookies))
+	security.AddAuthCookie(w, token, expirationTime, handler.authCookieScope(r, settings))
 
 	return response.JSON(w, &authenticateResponse{JWT: token})
 }
 
-func (handler *Handler) isSecureCookie(r *http.Request, forceSecureCookies bool) bool {
-	return r.TLS != nil || middlewares.IsHTTPSRequest(r, nil) || forceSecureCookies
+// throughPublicURL tells whether the request came in through the public URL, as opposed to Portainer's
+// own address (see publicurl.ForRequest)
+func (handler *Handler) throughPublicURL(r *http.Request, settings *portainer.Settings) bool {
+	return handler.publicURLOf(r, settings) != ""
+}
+
+// publicURLOf returns the public URL when it applies to the request, and "" otherwise: everything derived
+// from it then falls back to what Portainer does without one.
+func (handler *Handler) publicURLOf(r *http.Request, settings *portainer.Settings) string {
+	return publicurl.ForRequest(settings.PublicURL, r, handler.TrustedProxies)
+}
+
+// isSecureCookie tells whether the user reaches Portainer over HTTPS: the listener is TLS, the request
+// came through an https public URL, a proxy says so (any peer when no trusted proxy is configured, as
+// before; only the trusted ones otherwise), or the administrator forces it.
+func (handler *Handler) isSecureCookie(r *http.Request, settings *portainer.Settings) bool {
+	return r.TLS != nil ||
+		publicurl.IsHTTPS(handler.publicURLOf(r, settings)) ||
+		middlewares.IsHTTPSRequest(r, handler.TrustedProxies) ||
+		settings.ForceSecureCookies
+}
+
+// authCookieScope scopes the session cookie to the public URL for the requests that came through it
+func (handler *Handler) authCookieScope(r *http.Request, settings *portainer.Settings) security.AuthCookieScope {
+	return security.AuthCookieScope{
+		Secure: handler.isSecureCookie(r, settings),
+		Path:   publicurl.CookiePath(handler.publicURLOf(r, settings)),
+	}
 }
 
 func (handler *Handler) syncUserTeamsWithLDAPGroups(user *portainer.User, settings *portainer.LDAPSettings) error {

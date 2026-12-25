@@ -124,43 +124,104 @@ func Test_mwAuthenticateFirst(t *testing.T) {
 	}
 }
 
-func Test_extractKeyFromCookie(t *testing.T) {
+func Test_extractKeysFromCookies(t *testing.T) {
 	t.Parallel()
-	is := assert.New(t)
 
-	tt := []struct {
-		name     string
-		token    string
-		succeeds bool
-	}{
-		{
-			name:     "missing cookie",
-			token:    "",
-			succeeds: false,
-		},
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	assert.Empty(t, extractKeysFromCookies(req), "missing cookie")
 
-		{
-			name:     "valid cookie",
-			token:    "abc",
-			succeeds: true,
-		},
+	testhelpers.AddTestSecurityCookie(req, "abc")
+	assert.Equal(t, []string{"abc"}, extractKeysFromCookies(req))
+
+	// Same name, several paths: all of them, in the order the browser sent them, other cookies left out
+	req.AddCookie(&http.Cookie{Name: "other", Value: "x"})
+	req.AddCookie(&http.Cookie{Name: portainer.AuthCookieKey, Value: ""})
+	testhelpers.AddTestSecurityCookie(req, "def")
+	assert.Equal(t, []string{"abc", "def"}, extractKeysFromCookies(req))
+
+	// Bounded: every candidate costs a signature verification
+	for range 10 {
+		testhelpers.AddTestSecurityCookie(req, "more")
+	}
+	assert.Len(t, extractKeysFromCookies(req), maxSessionCookies)
+}
+
+// A browser sends every session cookie whose path matches, the longest path first. The one that is a
+// session must be found behind those that no longer are.
+func TestCookieAuthLookup_SeveralSessionCookies(t *testing.T) {
+	t.Parallel()
+	_, store := datastore.MustNewTestStore(t, true, true)
+
+	jwtService, err := jwt.NewService("1h", store)
+	require.NoError(t, err)
+
+	require.NoError(t, store.User().Create(&portainer.User{ID: 1}))
+	require.NoError(t, store.User().Create(&portainer.User{ID: 2}))
+
+	bouncer := NewRequestBouncer(t.Context(), store, jwtService, apikey.NewAPIKeyService(nil, nil))
+
+	newToken := func(id portainer.UserID) string {
+		token, _, err := jwtService.GenerateToken(&portainer.TokenData{ID: id})
+		require.NoError(t, err)
+
+		return token
 	}
 
-	for _, test := range tt {
+	lookup := func(tokens ...string) (*portainer.TokenData, error) {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
-		if test.token != "" {
-			testhelpers.AddTestSecurityCookie(req, test.token)
+		for _, token := range tokens {
+			req.AddCookie(&http.Cookie{Name: portainer.AuthCookieKey, Value: token})
 		}
 
-		apiKey, err := extractKeyFromCookie(req)
-		is.Equal(test.token, apiKey)
-		if !test.succeeds {
-			require.Error(t, err, "Should return error")
-			is.ErrorIs(err, http.ErrNoCookie)
-		} else {
-			require.NoError(t, err)
-		}
+		return bouncer.CookieAuthLookup(req)
 	}
+
+	loggedOut, current := newToken(1), newToken(2)
+	bouncer.RevokeJWT(loggedOut)
+
+	// No cookie: nobody, and no error
+	tokenData, err := lookup()
+	require.NoError(t, err)
+	assert.Nil(t, tokenData)
+
+	// The cookie of a session that was logged out, alone: refused as before
+	_, err = lookup(loggedOut)
+	require.ErrorIs(t, err, ErrRevokedJWT)
+
+	// ...in front of the session that replaced it (the public URL was cleared in between): found
+	tokenData, err = lookup(loggedOut, current)
+	require.NoError(t, err)
+	require.NotNil(t, tokenData)
+	assert.Equal(t, portainer.UserID(2), tokenData.ID)
+
+	// Something that is not a token at all in front
+	tokenData, err = lookup("garbage", loggedOut, current)
+	require.NoError(t, err)
+	assert.Equal(t, portainer.UserID(2), tokenData.ID)
+
+	// Two valid sessions: the first one, as the browser orders them
+	other := newToken(1)
+	tokenData, err = lookup(other, current)
+	require.NoError(t, err)
+	assert.Equal(t, portainer.UserID(1), tokenData.ID)
+
+	// Nothing valid: the reason the first one was refused
+	_, err = lookup(loggedOut, "garbage")
+	require.ErrorIs(t, err, ErrRevokedJWT)
+
+	// A valid session beyond the bound is not looked for
+	_, err = lookup("a", "b", "c", "d", current)
+	require.Error(t, err)
+
+	// A presented API key or bearer token keeps the place it had: the order of the lookups is unchanged,
+	// and the bearer lookup does not read cookies
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Header.Set(jwtTokenHeader, "Bearer "+other)
+	req.AddCookie(&http.Cookie{Name: portainer.AuthCookieKey, Value: current})
+
+	bearer, err := bouncer.JWTAuthLookup(req)
+	require.NoError(t, err)
+	assert.Equal(t, portainer.UserID(1), bearer.ID)
 }
 
 func Test_extractBearerToken(t *testing.T) {

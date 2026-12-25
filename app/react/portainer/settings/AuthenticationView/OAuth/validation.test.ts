@@ -7,8 +7,12 @@ import {
 
 import { MICROSOFT_TENANT_PLACEHOLDER, newProvider } from './presets';
 import {
+  dropsIdentityLinks,
+  identityNamespace,
   isValid,
   parseDomains,
+  publicUrlPathMismatch,
+  validatePublicURL,
   validateProvider,
   validateProviders,
 } from './validation';
@@ -302,5 +306,198 @@ describe('newProvider', () => {
     expect(newProvider(OAuthProviderKind.GitHub).Scopes).toBe(
       'read:user user:email'
     );
+  });
+});
+
+describe('dropsIdentityLinks', () => {
+  const custom = provider(OAuthProviderKind.Custom, {
+    ID: 'default',
+    Name: 'SSO',
+    AuthorizationURI: 'https://sso.example.com/authorize',
+    AccessTokenURI: 'https://sso.example.com/token',
+    ResourceURI: 'https://sso.example.com/userinfo',
+    UserIdentifier: 'email',
+  });
+
+  it('is false for a provider that was never saved', () => {
+    expect(dropsIdentityLinks(custom, undefined)).toBe(false);
+  });
+
+  it.each([
+    ['name', { Name: 'Other' }, false],
+    ['scopes', { Scopes: 'a b' }, false],
+    ['client of a provider without issuer', { ClientID: 'other' }, false],
+    [
+      'path of the resource URL',
+      { ResourceURI: 'https://sso.example.com/v2/me' },
+      false,
+    ],
+    ['user identifier', { UserIdentifier: 'preferred_username' }, true],
+    [
+      'host of the resource URL',
+      { ResourceURI: 'https://other.example.com/userinfo' },
+      true,
+    ],
+    ['issuer added', { Issuer: 'https://sso.example.com' }, true],
+    ['kind', { Kind: OAuthProviderKind.GitHub }, true],
+  ] as const)('%s', (_, edit, expected) => {
+    expect(dropsIdentityLinks({ ...custom, ...edit }, custom)).toBe(expected);
+  });
+
+  it('follows the rules of the server for OpenID Connect providers', () => {
+    const google = provider(OAuthProviderKind.Google);
+    expect(identityNamespace(google)).toBe('oidc|https://accounts.google.com');
+    expect(dropsIdentityLinks({ ...google, ClientID: 'rotated' }, google)).toBe(
+      false
+    );
+    expect(
+      dropsIdentityLinks({ ...google, Issuer: `${google.Issuer}/` }, google)
+    ).toBe(false);
+
+    // Microsoft subjects are pairwise: another application, other subjects
+    const microsoft = provider(OAuthProviderKind.Microsoft, {
+      Issuer: 'https://login.microsoftonline.com/my-tenant/v2.0',
+    });
+    expect(
+      dropsIdentityLinks({ ...microsoft, ClientID: 'other' }, microsoft)
+    ).toBe(true);
+  });
+});
+
+describe('validatePublicURL', () => {
+  // what publicurl.Normalize accepts on the server
+  it.each([
+    '',
+    '  ',
+    'https://gateway.example.com',
+    'https://gateway.example.com/',
+    'https://gateway.example.com/tools/portainer/',
+    'https://gateway.example.com/portainer//',
+    'HTTPS://GW.Example.com/Portainer',
+    'http://192.168.1.10:9000',
+    'https://gateway.example.com:8443/portainer',
+  ])('accepts %j', (value) => {
+    expect(validatePublicURL(value)).toBeUndefined();
+  });
+
+  // and what it refuses
+  it.each([
+    'gateway.example.com/portainer',
+    '/portainer',
+    'ftp://gateway.example.com',
+    'javascript:alert(1)',
+    'https://user:password@gateway.example.com',
+    'https://gateway.example.com/portainer?x=1',
+    'https://gateway.example.com/portainer?',
+    'https://gateway.example.com/portainer#!/auth',
+    'https://gateway.example.com/a/../b',
+    'https://gateway.example.com/./portainer',
+    'https://gateway.example.com//portainer',
+    'https://gateway.example.com/port ainer',
+    'https://gateway.example.com/port;ainer',
+    'https://gateway.example.com/port%2Fainer',
+    'https://gateway.example.com/portäiner',
+  ])('refuses %j', (value) => {
+    expect(validatePublicURL(value)).toBeDefined();
+  });
+});
+
+describe('publicUrlPathMismatch', () => {
+  const origin = 'https://gateway.example.com';
+
+  it('is undefined when the public URL is the address of the page', () => {
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com/portainer',
+        origin,
+        '/portainer/'
+      )
+    ).toBeUndefined();
+    expect(
+      publicUrlPathMismatch(
+        'HTTPS://Gateway.Example.com/portainer/',
+        origin,
+        '/portainer/'
+      )
+    ).toBeUndefined();
+    expect(
+      publicUrlPathMismatch('https://gateway.example.com', origin, '/')
+    ).toBeUndefined();
+  });
+
+  it('reports another path on the host the page is viewed through', () => {
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com/portaner',
+        origin,
+        '/portainer/'
+      )
+    ).toEqual({ configuredPath: '/portaner', pagePath: '/portainer' });
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com/portainer',
+        origin,
+        '/'
+      )
+    ).toEqual({ configuredPath: '/portainer', pagePath: '/' });
+    // paths keep their letter case on the server
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com/Portainer',
+        origin,
+        '/portainer/'
+      )
+    ).toBeDefined();
+  });
+
+  it('says nothing about the root of the host: cookies get Path=/ and the page keeps working', () => {
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com',
+        origin,
+        '/portainer/'
+      )
+    ).toBeUndefined();
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com/',
+        origin,
+        '/tools/portainer/'
+      )
+    ).toBeUndefined();
+  });
+
+  it('reports a path that only contains the path of the page: the cookie of an OAuth login would miss', () => {
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com/tools',
+        origin,
+        '/tools/portainer/'
+      )
+    ).toEqual({ configuredPath: '/tools', pagePath: '/tools/portainer' });
+  });
+
+  it('says nothing about another host: the administrator may be at the address of Portainer itself', () => {
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com/portainer',
+        'https://10.0.0.5:9443',
+        '/'
+      )
+    ).toBeUndefined();
+    expect(
+      publicUrlPathMismatch(
+        'https://gateway.example.com/portainer',
+        'https://gateway.example.com:9443',
+        '/'
+      )
+    ).toBeUndefined();
+  });
+
+  it('says nothing about an empty or invalid public URL', () => {
+    expect(publicUrlPathMismatch('', origin, '/portainer/')).toBeUndefined();
+    expect(
+      publicUrlPathMismatch('not a url', origin, '/portainer/')
+    ).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 import { hasAuthorizations as useUserHasAuthorization } from '@/react/hooks/useUser';
 import { clearLoginMethod, clearLoginOAuthProvider, LoginMethod, setLoginMethod } from '@/react/auth/loginMethod';
+import { keepAutoLoginMarkers, resetAutoLogin } from '@/react/auth/autoLogin';
 import { getCurrentUser } from '../users/queries/useLoadCurrentUser';
 import * as userHelpers from '../users/user.helpers';
 import { clear as clearSessionStorage } from './session-storage';
@@ -56,7 +57,8 @@ angular.module('portainer.app').factory('Authentication', [
         await Auth.logout().$promise;
       }
 
-      clearSessionStorage();
+      // everything of the session goes, except what the login screen needs to know about automatic sign-in
+      keepAutoLoginMarkers(clearSessionStorage);
       StateManager.clean();
       EndpointProvider.clean();
       LocalStorage.cleanAuthData();
@@ -78,6 +80,7 @@ angular.module('portainer.app').factory('Authentication', [
       // the server issued the state and checks it, together with the cookie of the browser that started the login
       await OAuth.validate({ code: code, state: state }).$promise;
       setLoginMethod(LoginMethod.OAuth);
+      resetAutoLogin();
       await loadUserData();
     }
 
@@ -89,6 +92,7 @@ angular.module('portainer.app').factory('Authentication', [
       await Auth.login({ username: username, password: password }).$promise;
       setLoginMethod(LoginMethod.Password);
       clearLoginOAuthProvider();
+      resetAutoLogin();
       await loadUserData();
     }
 

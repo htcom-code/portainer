@@ -184,3 +184,150 @@ export function isValid(providers: OAuthProvider[]) {
     (errors) => Object.keys(errors).length === 0
   );
 }
+
+function host(value: string) {
+  try {
+    return new URL(value).host.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * What the subjects of a provider are relative to; mirrors IdentityNamespace in api/oauth/providers.go.
+ * When it changes for a saved provider, the server removes the identity links of that provider.
+ */
+export function identityNamespace(
+  provider: Pick<
+    OAuthProvider,
+    'Kind' | 'Issuer' | 'ClientID' | 'ResourceURI' | 'UserIdentifier'
+  >
+) {
+  if (isOIDC(provider)) {
+    const issuer = provider.Issuer.replace(/\/$/, '');
+
+    return provider.Kind === OAuthProviderKind.Microsoft
+      ? `oidc|${issuer}|${provider.ClientID}`
+      : `oidc|${issuer}`;
+  }
+
+  if (provider.Kind === OAuthProviderKind.GitHub) {
+    return `github|${host(provider.ResourceURI)}`;
+  }
+
+  return `oauth2|${host(provider.ResourceURI)}|${provider.UserIdentifier}`;
+}
+
+/** Whether saving this edit of a saved provider removes its identity links */
+export function dropsIdentityLinks(
+  provider: OAuthProvider,
+  saved: OAuthProvider | undefined
+) {
+  return !!saved && identityNamespace(provider) !== identityNamespace(saved);
+}
+
+const PUBLIC_URL_MESSAGE =
+  'Enter the address users reach Portainer at: https://host or https://host/path, without query or fragment.';
+
+/**
+ * Same rule as publicurl.Normalize on the server: http or https, a host, an optional path made of plain
+ * segments, nothing else. Letter case and trailing slashes are accepted (the server normalizes them).
+ * Empty is valid: no public URL.
+ */
+export function validatePublicURL(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return PUBLIC_URL_MESSAGE;
+  }
+
+  if (
+    (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+    !url.hostname ||
+    url.username ||
+    url.password ||
+    trimmed.includes('?') ||
+    trimmed.includes('#')
+  ) {
+    return PUBLIC_URL_MESSAGE;
+  }
+
+  // The path as written, not as the browser would clean it: "a/../b" and "a//b" are refused by the server
+  const written = trimmed.replace(/^[a-z]+:\/\/[^/]*/i, '').replace(/\/+$/, '');
+
+  const plain = written
+    .split('/')
+    .slice(1)
+    .every(
+      (segment) =>
+        segment !== '' &&
+        segment !== '.' &&
+        segment !== '..' &&
+        // what the server sees once the path is encoded: anything outside plain ASCII becomes %xx
+        /^[\x21-\x7e]+$/.test(segment) &&
+        !/[;,%\\"<>^`{|}]/.test(segment)
+    );
+
+  return plain ? undefined : PUBLIC_URL_MESSAGE;
+}
+
+function hostOf(address: string) {
+  try {
+    return new URL(address).host;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The public URL as the server stores it: scheme and host lowered, no trailing slash */
+export function normalizePublicURL(value: string) {
+  const trimmed = value.trim().replace(/\/+$/, '');
+  const match = trimmed.match(/^([a-z]+:\/\/[^/]*)(.*)$/i);
+
+  return match ? match[1].toLowerCase() + match[2] : trimmed;
+}
+
+/**
+ * Tells when a public URL names the host this page is viewed through, with a path (not the root) other
+ * than the one the page is under. That is a public URL that cannot be right: the host is the same, so the administrator
+ * is coming through it, and the page knows its own path. Saving it would scope the session cookie of
+ * everyone coming through that host to a path the browser never asks for.
+ * Returns the two paths, or undefined when there is nothing to object to.
+ */
+export function publicUrlPathMismatch(
+  value: string,
+  origin: string,
+  basePath: string
+) {
+  if (!value.trim() || validatePublicURL(value)) {
+    return undefined;
+  }
+
+  const normalized = normalizePublicURL(value);
+  const match = normalized.match(/^([a-z]+:\/\/[^/]*)(.*)$/);
+  if (!match) {
+    return undefined;
+  }
+
+  if (hostOf(match[1]) !== hostOf(origin)) {
+    return undefined;
+  }
+
+  const configuredPath = match[2] || '/';
+  const pagePath = basePath.replace(/\/+$/, '') || '/';
+
+  // A public URL at the root of the host scopes nothing: cookies get Path=/ there, as without public URL,
+  // and this page keeps working whatever path it is under. Any other path must be this page's own: the
+  // session cookie and the cookie of an OAuth login are set for exactly that path.
+  if (configuredPath === '/' || configuredPath === pagePath) {
+    return undefined;
+  }
+
+  return { configuredPath, pagePath };
+}

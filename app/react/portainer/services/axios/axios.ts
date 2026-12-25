@@ -19,6 +19,8 @@ import {
 } from '@/portainer/services/http-request.helper';
 import { dockerMaxAPIVersionInterceptor } from '@/portainer/services/dockerMaxApiVersionInterceptor';
 
+import { leaveForLogin } from './unauthenticated';
+
 export { parseAxiosError } from './utils/parseAxiosError';
 
 const portainerCacheHeader = 'X-Portainer-Cache';
@@ -125,34 +127,14 @@ export function agentInterceptor(config: InternalAxiosRequestConfig) {
 axios.interceptors.request.use(dockerMaxAPIVersionInterceptor);
 axios.interceptors.request.use(agentInterceptor);
 
-let isRedirectingToLogout = false;
-
 axios.interceptors.response.use(undefined, (error) => {
   if (
     error.response?.status === 401 &&
     !error.config.url.includes('/v2/') && // docker proxy through agent
-    !error.config.url.includes('/api/v4/') && // gitlab proxy
-    !isRedirectingToLogout &&
-    isTransitionRequiresAuthentication()
+    !error.config.url.includes('/api/v4/') // gitlab proxy
   ) {
-    isRedirectingToLogout = true;
-    // eslint-disable-next-line no-console
-    console.error('Unauthorized request, logging out');
-    window.location.hash = '/logout';
-    window.location.reload();
+    leaveForLogin();
   }
 
   return Promise.reject(error);
 });
-
-const UNAUTHENTICATED_ROUTES = [
-  '/logout',
-  '/internal-auth',
-  '/auth',
-  '/init/admin',
-];
-function isTransitionRequiresAuthentication() {
-  return !UNAUTHENTICATED_ROUTES.some((route) =>
-    window.location.hash.includes(route)
-  );
-}

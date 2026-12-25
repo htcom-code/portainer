@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"net"
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
@@ -18,12 +19,14 @@ import (
 // Handler is the HTTP handler used to handle authentication operations.
 type Handler struct {
 	*mux.Router
-	DataStore                   dataservices.DataStore
-	CryptoService               portainer.CryptoService
-	JWTService                  portainer.JWTService
-	LDAPService                 portainer.LDAPService
-	OAuthService                portainer.OAuthService
-	OAuthStates                 *oauth.StateStore
+	DataStore     dataservices.DataStore
+	CryptoService portainer.CryptoService
+	JWTService    portainer.JWTService
+	LDAPService   portainer.LDAPService
+	OAuthService  portainer.OAuthService
+	OAuthStates   *oauth.StateStore
+	// TrustedProxies are the proxies whose X-Forwarded-Proto is believed. Empty: any peer, as before
+	TrustedProxies              []*net.IPNet
 	ProxyManager                *proxy.Manager
 	KubernetesTokenCacheManager *kubernetes.TokenCacheManager
 	KubernetesClientFactory     *cli.ClientFactory

@@ -1253,6 +1253,7 @@ export const zPortainerOAuthProvider = z.object({
   AllowedEmailDomains: z.array(z.string()).optional(),
   AuthStyle: zOauth2AuthStyle.optional(),
   AuthorizationURI: z.string().optional(),
+  AutoLogin: z.boolean().optional(),
   ClientID: z.string().optional(),
   ClientSecret: z.string().optional(),
   DefaultTeamID: z.int().optional(),
@@ -1542,6 +1543,7 @@ export const zPortainerSettings = z.object({
   MCPSettings: zPortainerMcpSettings.optional(),
   OAuthProviders: z.array(zPortainerOAuthProvider).optional(),
   OAuthSettings: zPortainerOAuthSettings.optional(),
+  PublicURL: z.string().optional(),
   SnapshotInterval: z.string().optional(),
   TemplatesURL: z.string().optional(),
   TrustOnFirstConnect: z.boolean().optional(),
@@ -2187,11 +2189,13 @@ export const zSettingsMcpSettingsUpdatePayload = z.object({
 });
 
 export const zSettingsPublicOAuthProvider = z.object({
+  AutoLogin: z.boolean().optional(),
   ID: z.string().optional(),
   Kind: zPortainerOAuthProviderKind.optional(),
   LoginURL: z.string().optional(),
   LogoutURI: z.string().optional(),
   Name: z.string().optional(),
+  RedirectURI: z.string().optional(),
 });
 
 export const zSettingsPublicSettingsResponse = z.object({
@@ -2239,6 +2243,7 @@ export const zSettingsSettingsUpdatePayload = z.object({
   MCPSettings: zSettingsMcpSettingsUpdatePayload.optional(),
   OAuthProviders: z.array(zPortainerOAuthProvider).optional(),
   OAuthSettings: zPortainerOAuthSettings.optional(),
+  PublicURL: z.string().optional(),
   SnapshotInterval: z.string().optional(),
   TemplatesURL: z.string().optional(),
   TrustOnFirstConnect: z.boolean().optional(),

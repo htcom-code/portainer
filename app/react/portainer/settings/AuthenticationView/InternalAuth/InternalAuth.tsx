@@ -12,6 +12,8 @@ export interface Props {
   isLoading: boolean;
   value: Settings['InternalAuthSettings'];
   onChange(value: number): void;
+  /** Something else on the page is invalid (the public URL): nothing can be saved */
+  disabled?: boolean;
 }
 
 export function InternalAuth({
@@ -19,6 +21,7 @@ export function InternalAuth({
   isLoading,
   value,
   onChange,
+  disabled,
 }: Props) {
   async function onSubmit() {
     if (value.RequiredPasswordLength < 10) {
@@ -60,7 +63,11 @@ export function InternalAuth({
         />
       </div>
 
-      <SaveAuthSettingsButton onSubmit={onSubmit} isLoading={isLoading} />
+      <SaveAuthSettingsButton
+        onSubmit={onSubmit}
+        isLoading={isLoading}
+        disabled={disabled}
+      />
     </>
   );
 }

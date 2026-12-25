@@ -34,6 +34,12 @@ export async function checkAuthorizations(transition: Transition) {
     return undefined;
   }
 
+  // The address that was asked for, read before waiting: while the session is being checked, a 401
+  // can already have moved the page to the logout route, and that is not where to come back to.
+  // (storeReturnUrl refuses such a route anyway.)
+  const requestedUrl =
+    window.location.pathname + window.location.search + window.location.hash;
+
   const isLoggedIn = await authService.init();
 
   if (!isLoggedIn) {
@@ -42,9 +48,7 @@ export async function checkAuthorizations(transition: Transition) {
       'User is not authenticated, redirecting to login, access:',
       access
     );
-    const currentUrl =
-      window.location.pathname + window.location.search + window.location.hash;
-    storeReturnUrl(currentUrl);
+    storeReturnUrl(requestedUrl);
     return $state.target('portainer.logout');
   }
 

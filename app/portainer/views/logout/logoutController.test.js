@@ -10,7 +10,7 @@ vi.mock('angular', () => ({
 
 const OAUTH_LOGOUT_URI = 'https://idp.example.com/logout';
 
-function buildController({ userId, loginMethod, oauthLogoutUri = OAUTH_LOGOUT_URI, oauthProviders, transitionParams = {} }) {
+function buildController({ userId, loginMethod, oauthLogoutUri = OAUTH_LOGOUT_URI, oauthProviders, transitionParams = { explicit: true } }) {
   if (loginMethod) {
     setLoginMethod(loginMethod);
   }
@@ -44,6 +44,7 @@ function buildController({ userId, loginMethod, oauthLogoutUri = OAUTH_LOGOUT_UR
 describe('LogoutController', () => {
   beforeEach(() => {
     localStorage.clear();
+    window.sessionStorage.clear();
   });
 
   it('should send a password session to the login page when an OAuth logout URL is set', async () => {
@@ -106,6 +107,37 @@ describe('LogoutController', () => {
 
     expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
     expect($window.location.href).toBe('');
+  });
+
+  describe('when the session was lost or missing (the route is entered without the user asking to log out)', () => {
+    it('should not call the logout of the provider: that would end the single sign-on session', async () => {
+      const { controller, $state, $window } = buildController({ userId: 2, loginMethod: LoginMethod.OAuth, transitionParams: {} });
+
+      await controller.logoutAsync();
+
+      expect($window.location.href).toBe('');
+      expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
+    });
+
+    it('should let the login screen sign in automatically, and keep the page to come back to', async () => {
+      const { controller } = buildController({ userId: 2, loginMethod: LoginMethod.OAuth, transitionParams: { error: '' } });
+      localStorage.setItem('portainer.RETURN_URL', JSON.stringify('#!/users'));
+
+      await controller.logoutAsync();
+
+      expect(window.sessionStorage.getItem('portainer.OAUTH_AUTO_LOGIN_LOGGED_OUT')).toBeNull();
+      expect(localStorage.getItem('portainer.RETURN_URL')).toBe(JSON.stringify('#!/users'));
+    });
+  });
+
+  it('should keep the user out after a logout they asked for', async () => {
+    const { controller } = buildController({ userId: 2, loginMethod: LoginMethod.OAuth });
+    localStorage.setItem('portainer.RETURN_URL', JSON.stringify('#!/users'));
+
+    await controller.logoutAsync();
+
+    expect(window.sessionStorage.getItem('portainer.OAUTH_AUTO_LOGIN_LOGGED_OUT')).not.toBeNull();
+    expect(localStorage.getItem('portainer.RETURN_URL')).toBeNull();
   });
 
   describe('with several OAuth providers', () => {

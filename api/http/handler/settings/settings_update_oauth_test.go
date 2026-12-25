@@ -473,3 +473,61 @@ func TestSettingsUpdate_KeepsARecoveryPath(t *testing.T) {
 	_, status = update(t, handler, `{"LogoURL": ""}`)
 	assert.Equal(t, http.StatusOK, status)
 }
+
+func TestSettingsUpdate_PublicURL(t *testing.T) {
+	t.Parallel()
+
+	handler, dataStore := newSettingsTestHandler(t)
+
+	assert.Empty(t, storedSettings(t, dataStore).PublicURL, "not configured by default")
+
+	answered, status := update(t, handler, `{"PublicURL": " https://Gateway.Example.com/portainer/ "}`)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, "https://gateway.example.com/portainer", answered.PublicURL)
+	assert.Equal(t, "https://gateway.example.com/portainer", storedSettings(t, dataStore).PublicURL)
+
+	// Another setting does not touch it
+	_, status = update(t, handler, `{"LogoURL": ""}`)
+	require.Equal(t, http.StatusOK, status)
+	assert.Equal(t, "https://gateway.example.com/portainer", storedSettings(t, dataStore).PublicURL)
+
+	for _, invalid := range []string{"gateway.example.com", "javascript:alert(1)", "https://gateway.example.com/a?b=c", "https://gateway.example.com/a/../b", "https://user@gateway.example.com"} {
+		body, err := json.Marshal(map[string]string{"PublicURL": invalid})
+		require.NoError(t, err)
+
+		_, status = update(t, handler, string(body))
+		assert.Equal(t, http.StatusBadRequest, status, invalid)
+	}
+	assert.Equal(t, "https://gateway.example.com/portainer", storedSettings(t, dataStore).PublicURL)
+
+	// An empty value removes it
+	_, status = update(t, handler, `{"PublicURL": ""}`)
+	require.Equal(t, http.StatusOK, status)
+	assert.Empty(t, storedSettings(t, dataStore).PublicURL)
+}
+
+func TestSettingsUpdate_OneAutoLoginProvider(t *testing.T) {
+	t.Parallel()
+
+	handler, dataStore := newSettingsTestHandler(t)
+
+	auto := func(provider string) string {
+		return strings.Replace(provider, `"Name"`, `"AutoLogin": true, "Name"`, 1)
+	}
+
+	_, status := update(t, handler, `{"OAuthProviders": [`+auto(googleProvider)+`,`+auto(githubProvider)+`]}`)
+	assert.Equal(t, http.StatusBadRequest, status)
+
+	_, status = update(t, handler, `{"AuthenticationMethod": 3, "PublicURL": "https://gateway.example.com/portainer", "OAuthProviders": [`+googleProvider+`,`+auto(githubProvider)+`]}`)
+	require.Equal(t, http.StatusOK, status)
+
+	// The login screen learns which provider to go to, and nothing else new
+	public := generatePublicSettings(storedSettings(t, dataStore))
+	require.Len(t, public.OAuthProviders, 2)
+	assert.False(t, public.OAuthProviders[0].AutoLogin)
+	assert.True(t, public.OAuthProviders[1].AutoLogin)
+
+	body, err := json.Marshal(public)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "gateway.example.com", "the public URL is not part of the public settings")
+}

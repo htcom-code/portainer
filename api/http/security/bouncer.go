@@ -1,6 +1,7 @@
 package security
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -433,22 +434,30 @@ func (bouncer *RequestBouncer) CookieAuthLookup(r *http.Request) (*portainer.Tok
 }
 
 func (bouncer *RequestBouncer) cookieAuthLookup(r *http.Request) (*portainer.ScopedTokenData, error) {
-	// get token from the Authorization header or query parameter
-	token, err := extractKeyFromCookie(r)
-	if err != nil {
-		return nil, nil
+	var firstErr error
+
+	// A browser can send several session cookies: cookies of the same name and different paths live side
+	// by side (the session cookie is scoped to the public URL, which can be set, changed or removed while
+	// browsers are signed in), and the one it sends first is the one with the longest path, not the one
+	// that is still good. A cookie left over from a session that was logged out must not hide the
+	// session that replaced it: the first cookie that is a valid, unrevoked session is the session.
+	for _, token := range extractKeysFromCookies(r) {
+		tokenData, jti, _, err := bouncer.jwtService.ParseAndVerifyToken(token)
+		if err != nil {
+			firstErr = cmp.Or(firstErr, err)
+			continue
+		}
+
+		if _, ok := bouncer.revokedJWT.Load(jti); ok {
+			firstErr = cmp.Or(firstErr, ErrRevokedJWT)
+			continue
+		}
+
+		return tokenData, nil
 	}
 
-	tokenData, jti, _, err := bouncer.jwtService.ParseAndVerifyToken(token)
-	if err != nil {
-		return nil, err
-	}
-
-	if _, ok := bouncer.revokedJWT.Load(jti); ok {
-		return nil, ErrRevokedJWT
-	}
-
-	return tokenData, nil
+	// No cookie at all: (nil, nil). Otherwise why the first one was refused, as when there was only one
+	return nil, firstErr
 }
 
 // JWTAuthLookup looks up a valid bearer in the request.
@@ -551,25 +560,58 @@ func extractBearerToken(r *http.Request) (string, bool) {
 	return token, true
 }
 
+// AuthCookieScope is where the session cookie is valid
+type AuthCookieScope struct {
+	// Secure is set when users reach Portainer over HTTPS
+	Secure bool
+	// Path is the path users reach Portainer under ("/portainer"); empty means the whole host, as before
+	// the public URL was a setting
+	Path string
+}
+
+func (scope AuthCookieScope) path() string {
+	if scope.Path == "" {
+		return "/"
+	}
+
+	return scope.Path
+}
+
 // AddAuthCookie adds the jwt token to the response cookie.
-func AddAuthCookie(w http.ResponseWriter, token string, expirationTime time.Time, secure bool) {
+//
+// It does not touch a session cookie of another path: the host-wide cookie may be the session of the
+// same browser at Portainer's own address, on the same host name as the gateway (cookies ignore ports).
+// When both are sent to the public path, the one with the longer path comes first and is the one used.
+func AddAuthCookie(w http.ResponseWriter, token string, expirationTime time.Time, scope AuthCookieScope) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     portainer.AuthCookieKey,
 		Value:    token,
-		Path:     "/",
+		Path:     scope.path(),
 		Expires:  expirationTime,
 		HttpOnly: true,
-		Secure:   secure,
+		Secure:   scope.Secure,
 		SameSite: http.SameSiteStrictMode,
 	})
 }
 
 // RemoveAuthCookie removes the jwt token from the response cookie.
-func RemoveAuthCookie(w http.ResponseWriter, secure bool) {
+//
+// Under a public path it also removes the host-wide session cookie: the browser sends that one to the
+// public path too (a session opened before the public URL was set, or at Portainer's own address on the
+// same host name), and it would otherwise keep the user signed in after the logout.
+func RemoveAuthCookie(w http.ResponseWriter, scope AuthCookieScope) {
+	if scope.path() != "/" {
+		expireAuthCookie(w, "/", scope.Secure)
+	}
+
+	expireAuthCookie(w, scope.path(), scope.Secure)
+}
+
+func expireAuthCookie(w http.ResponseWriter, path string, secure bool) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     portainer.AuthCookieKey,
 		Value:    "",
-		Path:     "/",
+		Path:     path,
 		Expires:  time.Unix(0, 0),
 		HttpOnly: true,
 		MaxAge:   -1,
@@ -578,14 +620,25 @@ func RemoveAuthCookie(w http.ResponseWriter, secure bool) {
 	})
 }
 
-// extractKeyFromCookie extracts the jwt token from the cookie.
-func extractKeyFromCookie(r *http.Request) (string, error) {
-	cookie, err := r.Cookie(portainer.AuthCookieKey)
-	if err != nil {
-		return "", err
+// maxSessionCookies bounds the work done for a request: each candidate costs a signature verification.
+// Paths in use over time are few (host-wide, one public path, perhaps a former one).
+const maxSessionCookies = 4
+
+// extractKeysFromCookies returns the session tokens presented by the browser, in the order it sent them
+func extractKeysFromCookies(r *http.Request) []string {
+	var tokens []string
+
+	for _, cookie := range r.Cookies() {
+		if cookie.Name != portainer.AuthCookieKey || cookie.Value == "" {
+			continue
+		}
+
+		if tokens = append(tokens, cookie.Value); len(tokens) == maxSessionCookies {
+			break
+		}
 	}
 
-	return cookie.Value, nil
+	return tokens
 }
 
 // extractAPIKey extracts the api key from the X-API-KEY request header.

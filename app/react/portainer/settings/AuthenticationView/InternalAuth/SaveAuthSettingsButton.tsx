@@ -4,9 +4,14 @@ import { FormSectionTitle } from '@@/form-components/FormSectionTitle';
 export interface Props {
   onSubmit(): void;
   isLoading: boolean;
+  disabled?: boolean;
 }
 
-export function SaveAuthSettingsButton({ onSubmit, isLoading }: Props) {
+export function SaveAuthSettingsButton({
+  onSubmit,
+  isLoading,
+  disabled,
+}: Props) {
   return (
     <>
       <FormSectionTitle>Actions</FormSectionTitle>
@@ -16,6 +21,7 @@ export function SaveAuthSettingsButton({ onSubmit, isLoading }: Props) {
             loadingText="Saving..."
             data-cy="save-auth-settings-button"
             isLoading={isLoading}
+            disabled={disabled}
             onClick={() => onSubmit()}
           >
             Save settings

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	stdlog "log"
+	"net"
 	"net/http"
 	"time"
 
@@ -119,6 +120,7 @@ type Server struct {
 	PullLimitCheckDisabled      bool
 	HTTP2Disabled               bool
 	TrustedOrigins              []string
+	TrustedProxies              []*net.IPNet
 	SetupToken                  string
 }
 
@@ -131,7 +133,8 @@ func (server *Server) Start(ctx context.Context) error {
 		requestBouncer.DisableCSP()
 	}
 
-	rateLimiter := security.NewRateLimiter(10, 1*time.Second, 1*time.Hour, nil)
+	// With trusted proxies configured, the limiter counts per client behind them instead of per proxy
+	rateLimiter := security.NewRateLimiter(10, 1*time.Second, 1*time.Hour, server.TrustedProxies)
 	offlineGate := offlinegate.NewOfflineGate()
 
 	passwordStrengthChecker := security.NewPasswordStrengthChecker(server.DataStore.Settings())
@@ -144,6 +147,7 @@ func (server *Server) Start(ctx context.Context) error {
 	authHandler.ProxyManager = server.ProxyManager
 	authHandler.KubernetesTokenCacheManager = kubernetesTokenCacheManager
 	authHandler.OAuthService = server.OAuthService
+	authHandler.TrustedProxies = server.TrustedProxies
 
 	adminMonitor := adminmonitor.New(5*time.Minute, server.DataStore)
 	adminMonitor.Start(ctx)
@@ -244,6 +248,7 @@ func (server *Server) Start(ctx context.Context) error {
 	settingsHandler.LDAPService = server.LDAPService
 	settingsHandler.SnapshotService = server.SnapshotService
 	settingsHandler.SetupTokenRequired = server.SetupToken != ""
+	settingsHandler.TrustedProxies = server.TrustedProxies
 
 	var sslHandler = sslhandler.NewHandler(requestBouncer)
 	sslHandler.SSLService = server.SSLService
