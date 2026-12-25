@@ -20,6 +20,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/endpointrelation"
 	"github.com/portainer/portainer/api/dataservices/extension"
 	"github.com/portainer/portainer/api/dataservices/helmuserrepository"
+	"github.com/portainer/portainer/api/dataservices/mcpoauthgrant"
 	"github.com/portainer/portainer/api/dataservices/oauthidentity"
 	"github.com/portainer/portainer/api/dataservices/pendingactions"
 	"github.com/portainer/portainer/api/dataservices/registry"
@@ -85,6 +86,7 @@ type Store struct {
 	WorkflowService           *workflow.Service
 	PendingActionsService     *pendingactions.Service
 	OAuthIdentityService      *oauthidentity.Service
+	MCPOAuthGrantService      *mcpoauthgrant.Service
 }
 
 func (store *Store) initServices() error {
@@ -283,7 +285,18 @@ func (store *Store) initServices() error {
 	}
 	store.OAuthIdentityService = oauthIdentityService
 
+	mcpOAuthGrantService, err := mcpoauthgrant.NewService(store.connection)
+	if err != nil {
+		return err
+	}
+	store.MCPOAuthGrantService = mcpOAuthGrantService
+
 	return nil
+}
+
+// MCPOAuthGrant gives access to the grants users give to MCP clients
+func (store *Store) MCPOAuthGrant() dataservices.MCPOAuthGrantService {
+	return store.MCPOAuthGrantService
 }
 
 // OAuthIdentity gives access to the links between OAuth identities and users

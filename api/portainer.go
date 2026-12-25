@@ -1365,6 +1365,79 @@ type (
 		// KUBERNETES, GITOPS, EDGE, ADMIN, or ALL. When empty the default
 		// applies: BASE, DOCKER, KUBERNETES, GITOPS.
 		Profiles []string `json:"Profiles" example:"BASE,DOCKER"`
+		// OAuth configures sign-in to the MCP endpoint with OAuth, next to
+		// API keys.
+		OAuth MCPOAuthSettings `json:"OAuth"`
+	}
+
+	// MCPOAuthSettings configures the authorization server that lets MCP
+	// clients sign users in to the MCP endpoint. The zero value is off.
+	MCPOAuthSettings struct {
+		// Enabled serves the authorization server and accepts its tokens at
+		// the MCP endpoint. It only takes effect while the MCP endpoint is
+		// enabled and a public URL is set.
+		Enabled bool `json:"Enabled" example:"false"`
+		// ClientDocumentHosts are the hosts a client may publish its client
+		// ID metadata document on. Portainer fetches such a document when a
+		// client presents its address as client ID. When nil the default
+		// applies: claude.ai and vscode.dev. An empty list fetches nothing,
+		// which leaves the pre-registered clients.
+		ClientDocumentHosts []string `json:"ClientDocumentHosts" example:"claude.ai,vscode.dev"`
+		// Clients are the clients registered here by an administrator, for
+		// clients without a metadata document and for instances that cannot
+		// reach the internet.
+		Clients []MCPOAuthClient `json:"Clients"`
+	}
+
+	// MCPOAuthClient is a public OAuth client registered by an administrator.
+	MCPOAuthClient struct {
+		// ID is the client_id the client is configured with.
+		ID string `json:"ID" example:"my-mcp-client"`
+		// Name is shown on the consent screen.
+		Name string `json:"Name" example:"My MCP client"`
+		// RedirectURIs are matched exactly, except for the port of a
+		// loopback address.
+		RedirectURIs []string `json:"RedirectURIs" example:"http://localhost/callback"`
+	}
+
+	// MCPOAuthGrantID identifies an MCP OAuth grant.
+	MCPOAuthGrantID int
+
+	// MCPOAuthGrant is the access a user has given to one MCP client. It
+	// holds the digests of the tokens that are valid for it, never the
+	// tokens; the digests are not part of any API response.
+	MCPOAuthGrant struct {
+		ID     MCPOAuthGrantID `json:"Id"`
+		UserID UserID          `json:"UserID"`
+		// ClientID, ClientName and RedirectURI are those of the client at
+		// the time of consent.
+		ClientID    string `json:"ClientID"`
+		ClientName  string `json:"ClientName"`
+		RedirectURI string `json:"RedirectURI"`
+		// Resource is the address of the MCP endpoint the tokens are valid
+		// for: a grant does not survive a change of the public URL.
+		Resource string `json:"Resource"`
+		// Write is true when the user allowed changes; otherwise the tokens
+		// are read-only.
+		Write      bool  `json:"Write"`
+		CreatedAt  int64 `json:"CreatedAt"`
+		LastUsedAt int64 `json:"LastUsedAt"`
+		// ExpiresAt is when the grant ends whatever its use.
+		ExpiresAt int64 `json:"ExpiresAt"`
+
+		AccessDigest     string `json:"AccessDigest"`
+		AccessExpiresAt  int64  `json:"AccessExpiresAt"`
+		RefreshDigest    string `json:"RefreshDigest"`
+		RefreshExpiresAt int64  `json:"RefreshExpiresAt"`
+		// RefreshFamilyDigest is the digest of the part that every refresh
+		// token of this grant carries, from the first to the current one. A
+		// refresh token with that part that is not the current one is an
+		// earlier token of the grant, however many rotations ago.
+		RefreshFamilyDigest string `json:"RefreshFamilyDigest"`
+		// PreviousRefreshDigest is the refresh token that the current one
+		// replaced, at RotatedAt.
+		PreviousRefreshDigest string `json:"PreviousRefreshDigest"`
+		RotatedAt             int64  `json:"RotatedAt"`
 	}
 
 	// SnapshotJob represents a scheduled job that can create environment(endpoint) snapshots

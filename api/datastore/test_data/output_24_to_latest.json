@@ -100,6 +100,7 @@
   ],
   "extension": null,
   "helm_user_repository": null,
+  "mcp_oauth_grants": null,
   "oauth_identities": null,
   "pending_actions": null,
   "registries": [
@@ -639,6 +640,11 @@
       "DisableGuidance": false,
       "EnableProxy": false,
       "ExposeSecretValues": false,
+      "OAuth": {
+        "ClientDocumentHosts": null,
+        "Clients": null,
+        "Enabled": false
+      },
       "Profiles": null
     },
     "OAuthProviders": [],

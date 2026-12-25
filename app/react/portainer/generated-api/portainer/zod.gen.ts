@@ -809,6 +809,42 @@ export const zKubernetesNamespacesToggleSystemPayload = z.object({
   System: z.boolean().optional(),
 });
 
+export const zMcpoauthGrantView = z.object({
+  ClientID: z.string().optional(),
+  ClientName: z.string().optional(),
+  CreatedAt: z.int().optional(),
+  ExpiresAt: z.int().optional(),
+  Id: z.int().optional(),
+  LastUsedAt: z.int().optional(),
+  RedirectHost: z.string().optional(),
+  UserID: z.int().optional(),
+  Username: z.string().optional(),
+  Write: z.boolean().optional(),
+});
+
+export const zMcpoauthConsentDecidePayload = z.object({
+  Approve: z.boolean().optional(),
+  Request: z.string(),
+  Write: z.boolean().optional(),
+});
+
+export const zMcpoauthConsentDecideResponse = z.object({
+  RedirectURL: z.string().optional(),
+});
+
+export const zMcpoauthConsentInspectResponse = z.object({
+  ClientID: z.string().optional(),
+  ClientKind: z.string().optional(),
+  ClientName: z.string().optional(),
+  ExpiresAt: z.int().optional(),
+  LoopbackOnly: z.boolean().optional(),
+  RedirectHost: z.string().optional(),
+  Resource: z.string().optional(),
+  Username: z.string().optional(),
+  WriteAvailable: z.boolean().optional(),
+  WriteRequested: z.boolean().optional(),
+});
+
 export const zMotdMotd = z.object({
   ContentLayout: z.record(z.string(), z.string()).optional(),
   Hash: z.array(z.int()).optional(),
@@ -1206,11 +1242,24 @@ export const zPortainerLdapSearchSettings = z.object({
   UserNameAttribute: z.string().optional(),
 });
 
+export const zPortainerMcpoAuthClient = z.object({
+  ID: z.string().optional(),
+  Name: z.string().optional(),
+  RedirectURIs: z.array(z.string()).optional(),
+});
+
+export const zPortainerMcpoAuthSettings = z.object({
+  ClientDocumentHosts: z.array(z.string()).optional(),
+  Clients: z.array(zPortainerMcpoAuthClient).optional(),
+  Enabled: z.boolean().optional(),
+});
+
 export const zPortainerMcpSettings = z.object({
   AllowWrites: z.boolean().optional(),
   DisableGuidance: z.boolean().optional(),
   EnableProxy: z.boolean().optional(),
   ExposeSecretValues: z.boolean().optional(),
+  OAuth: zPortainerMcpoAuthSettings.optional(),
   Profiles: z.array(z.string()).optional(),
 });
 
@@ -2182,11 +2231,18 @@ export const zPortainerEdgeGroup = z.object({
   TagIds: z.array(z.int()).optional(),
 });
 
+export const zSettingsMcpOAuthSettingsUpdatePayload = z.object({
+  ClientDocumentHosts: z.array(z.string()).optional(),
+  Clients: z.array(zPortainerMcpoAuthClient).optional(),
+  Enabled: z.boolean().optional(),
+});
+
 export const zSettingsMcpSettingsUpdatePayload = z.object({
   AllowWrites: z.boolean().optional(),
   DisableGuidance: z.boolean().optional(),
   EnableProxy: z.boolean().optional(),
   ExposeSecretValues: z.boolean().optional(),
+  OAuth: zSettingsMcpOAuthSettingsUpdatePayload.optional(),
   Profiles: z.array(z.string()).optional(),
 });
 
@@ -2217,6 +2273,7 @@ export const zSettingsPublicSettingsResponse = z.object({
   IsDockerDesktopExtension: z.boolean().optional(),
   KubeconfigExpiry: z.string().optional().default('0'),
   LogoURL: z.string().optional(),
+  MCPOAuthEnabled: z.boolean().optional(),
   OAuthLoginURI: z.string().optional(),
   OAuthLogoutURI: z.string().optional(),
   OAuthProviders: z.array(zSettingsPublicOAuthProvider).optional(),
@@ -7122,6 +7179,43 @@ export const zLdapCheckResponse = z.void();
  * OK
  */
 export const zMotdResponse = zMotdMotd;
+
+export const zMcpoAuthConsentInspectQuery = z.object({
+  request: z.string(),
+});
+
+/**
+ * Success
+ */
+export const zMcpoAuthConsentInspectResponse = zMcpoauthConsentInspectResponse;
+
+/**
+ * Decision
+ */
+export const zMcpoAuthConsentDecideBody = zMcpoauthConsentDecidePayload;
+
+/**
+ * Success
+ */
+export const zMcpoAuthConsentDecideResponse = zMcpoauthConsentDecideResponse;
+
+export const zMcpoAuthGrantListQuery = z.object({
+  all: z.boolean().optional(),
+});
+
+/**
+ * Success
+ */
+export const zMcpoAuthGrantListResponse = z.array(zMcpoauthGrantView);
+
+export const zMcpoAuthGrantDeletePath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Success
+ */
+export const zMcpoAuthGrantDeleteResponse = z.void();
 
 /**
  * Success

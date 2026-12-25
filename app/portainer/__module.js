@@ -137,6 +137,20 @@ angular
         },
       };
 
+      // Where a signed-in user answers the authorization request of an MCP client. The authorization
+      // endpoint (api/mcpoauth) sends the browser here; a visitor without session logs in first and comes
+      // back through the return address.
+      const mcpOAuthConsent = {
+        name: 'portainer.mcpOAuthConsent',
+        url: '/mcp-oauth/consent?request',
+        views: {
+          'content@': {
+            component: 'mcpOAuthConsentView',
+          },
+          'sidebar@': {},
+        },
+      };
+
       var authentication = {
         name: 'portainer.auth',
         url: '/auth',
@@ -499,6 +513,7 @@ angular
       $stateRegistryProvider.register(account);
       $stateRegistryProvider.register(tokenCreation);
       $stateRegistryProvider.register(authentication);
+      $stateRegistryProvider.register(mcpOAuthConsent);
       $stateRegistryProvider.register(logout);
       $stateRegistryProvider.register(endpoints);
       $stateRegistryProvider.register(endpoint);

@@ -1,6 +1,9 @@
 import { baseHref } from '@/portainer/helpers/pathHelper';
 import { useIsPureAdmin } from '@/react/hooks/useUser';
-import { useSettings } from '@/react/portainer/settings/queries';
+import {
+  usePublicSettings,
+  useSettings,
+} from '@/react/portainer/settings/queries';
 
 import { Code } from '@@/Code';
 import { FormSectionTitle } from '@@/form-components/FormSectionTitle';
@@ -45,6 +48,8 @@ export function useMcpEndpointUrl() {
 
 export function buildMcpExamples(url: string, token: string) {
   return {
+    // Without a key: the client signs the user in with OAuth
+    claudeCodeOAuth: `claude mcp add --transport http portainer ${url}`,
     claudeCode: `claude mcp add --transport http portainer ${url} --header "X-API-KEY: ${token}"`,
     headers: `URL: ${url}\nX-API-KEY: ${token}`,
   };
@@ -61,6 +66,9 @@ interface Props {
 export function McpConnectionExample({ apiKey }: Props) {
   const url = useMcpEndpointUrl();
   const examples = buildMcpExamples(url, apiKey || tokenPlaceholder);
+  const oauthQuery = usePublicSettings({
+    select: (settings) => !!settings.MCPOAuthEnabled,
+  });
 
   return (
     <div data-cy="mcp-connection-example">
@@ -72,6 +80,18 @@ export function McpConnectionExample({ apiKey }: Props) {
         {!apiKey &&
           ` Replace ${tokenPlaceholder} with a token; it is only shown once, when it is created.`}
       </TextTip>
+      {oauthQuery.data && (
+        <div className="pt-3" data-cy="mcp-connection-example-oauth">
+          <p className="mb-1">
+            Claude Code, without an access token: it opens this Portainer in
+            your browser, where you sign in and confirm. Run <code>/mcp</code>{' '}
+            in Claude Code, or <code>claude mcp login portainer</code>, to
+            start. The connection appears under Connected applications on this
+            page.
+          </p>
+          <Code showCopyButton>{examples.claudeCodeOAuth}</Code>
+        </div>
+      )}
       <div className="pt-3">
         <p className="mb-1">Claude Code</p>
         <Code showCopyButton>{examples.claudeCode}</Code>

@@ -374,6 +374,156 @@ Portainer never trusts an identity asserted by the gateway in a header (`X-Forwa
 `X-Forwarded-Email` and the like are ignored): a request that reaches Portainer without passing the gateway
 could forge them. Do not rely on such headers reaching Portainer.
 
+## MCP clients that sign in with OAuth
+
+Portainer can let an MCP client, such as Claude Code, connect by signing the user in instead of with an
+access token (Settings > MCP > Sign-in with OAuth; off by default). Portainer is then its own OAuth
+authorization server. It needs a public URL that starts with `https://`: the two addresses a client works
+with are derived from it.
+
+|                                                                  | Address                                           |
+| ---------------------------------------------------------------- | ------------------------------------------------- |
+| MCP endpoint, which the user enters in the client                | `https://gateway.example.com/portainer/api/mcp`   |
+| Authorization server (issuer), which the client finds on its own | `https://gateway.example.com/portainer/api/oauth` |
+
+A client is a program, not a browser: it cannot pass the gateway's login. These addresses must reach
+Portainer without it:
+
+| Address                                                                                                                     | Who asks                                                                         | Through the gateway                                          |
+| --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `/portainer/api/mcp`                                                                                                        | the client; without credentials Portainer answers 401 and names the next address | open (already in the example above)                          |
+| `/portainer/api/mcp/.well-known/oauth-protected-resource`                                                                   | the client, following that answer                                                | open                                                         |
+| `/portainer/api/oauth/.well-known/openid-configuration` and `/portainer/api/oauth/.well-known/oauth-authorization-server`   | the client, as its last attempt                                                  | open                                                         |
+| `/portainer/api/oauth/token` and `/portainer/api/oauth/revoke`                                                              | the client                                                                       | open                                                         |
+| `/.well-known/oauth-authorization-server/portainer/api/oauth`, then `/.well-known/openid-configuration/portainer/api/oauth` | the client, as its first and second attempt                                      | **root of the host**: send to Portainer, or answer 404       |
+| `/.well-known/oauth-protected-resource/portainer/api/mcp`                                                                   | a client that ignores the 401 answer                                             | **root of the host**: send to Portainer, or answer 404       |
+| `/portainer/api/oauth/authorize`                                                                                            | the user's browser                                                               | may stay behind the gateway's login                          |
+| `/portainer/api/oauth/consent`, `/portainer/api/oauth/grants`                                                               | the application in the user's browser                                            | behind the gateway's login, like the rest of the application |
+
+The addresses at the root of the host are the ones to look at. The standards put the well-known name
+first and the path of the issuer after it, so a client asks for them outside `/portainer/`, where another
+application or the gateway's login may answer. A client goes on to its next attempt after a 404 (and
+after a 401), but **stops when it receives a page**: an HTML answer with status 200, or a redirection to a
+login page. Measured with the client of the MCP Go SDK 1.9.1. Either send these addresses to Portainer,
+as below, or make sure they answer 404.
+
+```nginx
+    # Inside the same server block, next to "location = /portainer/api/mcp".
+
+    # Discovery at the root of the host. Portainer answers these addresses as they are, with the
+    # sub-path in them, so the path is passed on unchanged (no URI after the host in proxy_pass).
+    location = /.well-known/oauth-authorization-server/portainer/api/oauth {
+        proxy_pass http://portainer.internal.example.com:9000;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+    }
+
+    location = /.well-known/openid-configuration/portainer/api/oauth {
+        proxy_pass http://portainer.internal.example.com:9000;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+    }
+
+    location = /.well-known/oauth-protected-resource/portainer/api/mcp {
+        proxy_pass http://portainer.internal.example.com:9000;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+    }
+
+    # Discovery under the sub-path
+    location = /portainer/api/mcp/.well-known/oauth-protected-resource {
+        proxy_pass http://portainer.internal.example.com:9000/api/mcp/.well-known/oauth-protected-resource;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+    }
+
+    location ^~ /portainer/api/oauth/.well-known/ {
+        proxy_pass http://portainer.internal.example.com:9000/api/oauth/.well-known/;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+    }
+
+    # Opened in the user's browser. It is a page: without a gateway session it starts the gateway's
+    # login, as "location /portainer/" does, and not the plain 401 of "location /portainer/api/".
+    location = /portainer/api/oauth/authorize {
+        auth_request /_gateway/check;
+        error_page 401 = /_gateway/start;
+
+        proxy_pass http://portainer.internal.example.com:9000/api/oauth/authorize;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+    }
+
+    # Where the client exchanges and returns its tokens. No session and no cookie is involved:
+    # what is accepted here is decided by Portainer alone.
+    location = /portainer/api/oauth/token {
+        proxy_pass http://portainer.internal.example.com:9000/api/oauth/token;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+    }
+
+    location = /portainer/api/oauth/revoke {
+        proxy_pass http://portainer.internal.example.com:9000/api/oauth/revoke;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+    }
+```
+
+Notes:
+
+- `/portainer/api/oauth/authorize` is opened in the user's browser. Behind a gateway that enforces a login
+  the user logs in there first; the gateway has to send the browser back to the address that was asked
+  for, **with its query string**. Portainer then shows its own page, "Connect an application", to the
+  signed-in user. With automatic sign-in (below) that is one click.
+- These endpoints are limited per client address: a request over the rate is answered `429` with
+  `Retry-After`, and nobody is banned. The token endpoint has a budget of its own, so that a flood of
+  other requests cannot stop a client from refreshing. Without `--trusted-proxies` every client that
+  comes through the gateway has the gateway's address for Portainer and **they all share one budget**:
+  one client that asks too fast slows the others down until it stops. With the gateway declared
+  (`--trusted-proxies <address of the gateway>`), Portainer takes the client's address from
+  `X-Forwarded-For`, which the rules above set, and each client has its own budget.
+- What a connected application may do is never more than its user may do, and only reading unless the user
+  ticks "allow changes" and the setting "Allow writes" is on. Its token is accepted by the MCP endpoint
+  only, not by the rest of the API.
+- Clients are known by a document they publish (Claude Code at `claude.ai`, VS Code at `vscode.dev`), which
+  Portainer fetches over HTTPS from the hosts listed in the settings, without a proxy. **An instance that
+  cannot reach the internet** cannot fetch it: empty the list of hosts and register the client in the
+  settings instead, with a client ID that is also configured in the client (for Claude Code:
+  `claude mcp add --transport http --client-id <id> --callback-port <port> ...`). Clients cannot register
+  themselves.
+- Tested: Claude Code and the client of the MCP Go SDK, on the same machine or network as Portainer.
+  **Not tested: claude.ai and the Claude desktop and mobile apps.** They connect from Anthropic's servers,
+  not from the user's machine, so the MCP endpoint, the token endpoint and the discovery addresses must be
+  reachable from the internet for them, and their redirect address is `https://claude.ai/api/mcp/auth_callback`.
+- The number of client documents Portainer fetches is limited for the whole instance (30 a minute), and
+  anyone can cause a fetch by starting a sign-in. A document that was fetched before stays in use for up
+  to a day when it cannot be fetched again, so clients that have been used keep working. A client whose
+  document has never been fetched has to wait while the limit is used up by someone else. Registered
+  clients need no fetch.
+- The public URL cannot be removed, or changed to one that does not start with `https://`, while OAuth
+  sign-in is on: switch OAuth off first.
+- Changing the public URL disconnects every application: its access was given for the old address of the
+  MCP endpoint. Going back to the old address does not bring it back; users connect again.
+- Removing a registered client, or a host from the list of client documents, ends the use of the
+  applications that were connected through it, at their next request.
+- Disconnecting an application stops its next request. A tool call that is already running is not
+  interrupted and may finish (a call runs for at most 120 seconds).
+- If a refresh token is copied, the copy is noticed when both holders have used it: the application is
+  then disconnected for both. There is one gap, kept so that a client that sends two refreshes at once,
+  or repeats one after a lost answer, is not disconnected: the token that was replaced last is only
+  refused, not treated as a copy, for 10 seconds after its replacement. A thief who refreshes just
+  before the rightful client is therefore not noticed if that client tries only once within those
+  10 seconds and then gives up. The user sees the application under "Connected applications" either
+  way and can disconnect it there.
+
 ## Signing in once
 
 A user who has logged in at the gateway can enter Portainer without a second manual login when both use
@@ -461,3 +611,7 @@ To correct it:
 - [ ] A container console opens (WebSocket upgrade).
 - [ ] `/portainer/api/mcp` is answered by Portainer, not by the gateway's login page, when called without
       credentials: 401 when the MCP endpoint is enabled, 404 when it is not.
+- [ ] With OAuth sign-in for MCP clients enabled: that 401 carries a `WWW-Authenticate` header;
+      `/.well-known/oauth-authorization-server/portainer/api/oauth` at the root of the host answers with
+      JSON from Portainer or with 404, never with a page; `/portainer/api/oauth/token` answers a POST
+      without credentials with status 400 and JSON, not with the gateway's login.

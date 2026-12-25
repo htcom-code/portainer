@@ -30,7 +30,10 @@ const (
 var (
 	// Protocol upgrades, the login flow (it sets cookies and revokes tokens)
 	// and the callbacks that only an Edge agent can make.
-	excludedTags = []string{"websocket", "auth", "edge_agent"}
+	// mcp_oauth: the consent and connected-application routes of the OAuth
+	// authorization server of this endpoint. A caller of the endpoint must not
+	// approve its own authorization request or manage grants.
+	excludedTags = []string{"websocket", "auth", "edge_agent", "mcp_oauth"}
 
 	excludedPathPrefixes = []string{"/websocket"}
 

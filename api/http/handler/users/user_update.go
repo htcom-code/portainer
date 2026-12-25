@@ -159,7 +159,17 @@ func (handler *Handler) userUpdate(w http.ResponseWriter, r *http.Request) *http
 
 		updatedUser = current
 
-		return tx.User().Update(current.ID, current)
+		if err := tx.User().Update(current.ID, current); err != nil {
+			return err
+		}
+
+		// A new password, set by the user or by an administrator, ends the
+		// applications connected to the MCP endpoint as it ends the sessions.
+		if payload.NewPassword != "" {
+			return tx.MCPOAuthGrant().DeleteByUserID(current.ID)
+		}
+
+		return nil
 	}); errors.Is(err, errLastAdmin) {
 		return httperror.Conflict("Cannot remove the administrator role from the last administrator", err)
 	} else if err != nil {

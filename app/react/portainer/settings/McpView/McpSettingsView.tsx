@@ -18,6 +18,7 @@ import { buildConfirmButton } from '@@/modals/utils';
 
 import { useSettings, useUpdateSettingsMutation } from '../queries';
 
+import { McpOAuthSettings } from './McpOAuthSettings';
 import {
   McpFormValues,
   profileOptions,
@@ -95,7 +96,8 @@ export function McpSettingsView() {
                         ? 'Below the public URL of this instance (Settings > Authentication).'
                         : 'Derived from the address this page is served from, because no public URL is set (Settings > Authentication).'}{' '}
                       Clients authenticate with the X-API-KEY header and an
-                      access token; see My account &gt; Access tokens.
+                      access token; see My account &gt; Access tokens. Or, when
+                      it is enabled below, by signing in with OAuth.
                     </p>
                   </div>
                 </div>
@@ -230,6 +232,8 @@ export function McpSettingsView() {
           </Widget>
         </div>
       </div>
+
+      <McpOAuthSettings />
     </>
   );
 

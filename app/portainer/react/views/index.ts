@@ -11,6 +11,7 @@ import { McpSettingsView } from '@/react/portainer/settings/McpView';
 import { InitEdgeView } from '@/react/portainer/init/InitEdgeView/InitEdgeView';
 import { SettingsView } from '@/react/portainer/settings/SettingsView/SettingsView';
 import { CreateHelmRepositoriesView } from '@/react/portainer/account/helm-repositories/CreateHelmRepositoryView';
+import { ConsentView } from '@/react/portainer/mcp-oauth/ConsentView';
 
 import { wizardModule } from './wizard';
 import { teamsModule } from './teams';
@@ -36,6 +37,10 @@ export const viewsModule = angular
     environmentsModule,
     gitopsViewsModule,
   ])
+  .component(
+    'mcpOAuthConsentView',
+    r2a(withUIRouter(withReactQuery(withCurrentUser(ConsentView))), [])
+  )
   .component(
     'homeView',
     r2a(withUIRouter(withReactQuery(withCurrentUser(HomeView))), [])

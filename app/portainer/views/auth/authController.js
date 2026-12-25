@@ -8,6 +8,31 @@ import { autoLoginGaveUp, autoLoginProvider, markAutoLoginAttempted } from '@/re
 
 const NO_RETURN_STATES = ['portainer.logout', 'portainer.auth', 'portainer.init'];
 
+/**
+ * The parts of a route as the router matches them: "/logs?page=2&tag=a&tag=b#top" gives the path
+ * "/logs", the query as an object ({ page: '2', tag: ['a', 'b'] }) and the fragment "top".
+ */
+export function routeParts(route) {
+  const fragmentAt = route.indexOf('#');
+  const beforeFragment = fragmentAt === -1 ? route : route.slice(0, fragmentAt);
+  const hash = fragmentAt === -1 ? '' : route.slice(fragmentAt + 1);
+
+  const queryAt = beforeFragment.indexOf('?');
+  const path = queryAt === -1 ? beforeFragment : beforeFragment.slice(0, queryAt);
+  const query = queryAt === -1 ? '' : beforeFragment.slice(queryAt + 1);
+
+  const search = {};
+  new URLSearchParams(query).forEach((value, name) => {
+    if (!Object.prototype.hasOwnProperty.call(search, name)) {
+      search[name] = value;
+    } else {
+      search[name] = [].concat(search[name], value);
+    }
+  });
+
+  return { path, search, hash };
+}
+
 class AuthenticationController {
   /* @ngInject */
   constructor(
@@ -112,8 +137,12 @@ class AuthenticationController {
       return true;
     }
 
-    const path = new URL(returnUrl, this.$window.location.href).hash.replace(/^#!/, '');
-    const match = this.$urlService.match({ path });
+    // The route is everything after "#!": a path, and possibly a query and a fragment of its own. The
+    // router matches them as separate parts; given the whole as "path", an address with a query
+    // matched no route at all and the login fell back to home.
+    const route = new URL(returnUrl, this.$window.location.href).hash.replace(/^#!/, '');
+    const { path, search, hash } = routeParts(route);
+    const match = this.$urlService.match({ path, search, hash });
     if (match?.rule?.type !== 'STATE' || match.rule.state.name === this.$state.current.name) {
       return false;
     }
@@ -124,7 +153,8 @@ class AuthenticationController {
       return false;
     }
 
-    this.$urlService.url(path);
+    // The address is handed to the router as it was stored, so that a parameter arrives unchanged
+    this.$urlService.url(route);
     this.$urlService.sync();
     return true;
   }

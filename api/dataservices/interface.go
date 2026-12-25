@@ -39,6 +39,7 @@ type (
 		Workflow() WorkflowService
 		PendingActions() PendingActionsService
 		OAuthIdentity() OAuthIdentityService
+		MCPOAuthGrant() MCPOAuthGrantService
 	}
 
 	DataStore interface {
@@ -94,6 +95,14 @@ type (
 		IdentitiesByUserID(userID portainer.UserID) ([]portainer.OAuthIdentity, error)
 		DeleteByUserID(userID portainer.UserID) error
 		DeleteByProviderID(providerID string) error
+	}
+
+	// MCPOAuthGrantService represents a service to manage the grants users give to MCP clients
+	MCPOAuthGrantService interface {
+		BaseCRUD[portainer.MCPOAuthGrant, portainer.MCPOAuthGrantID]
+		GrantsByUserID(userID portainer.UserID) ([]portainer.MCPOAuthGrant, error)
+		DeleteByUserID(userID portainer.UserID) error
+		DeleteAll() error
 	}
 
 	PendingActionsService interface {

@@ -21,6 +21,7 @@ import (
 	"github.com/portainer/portainer/api/http/handler/kubernetes"
 	"github.com/portainer/portainer/api/http/handler/ldap"
 	"github.com/portainer/portainer/api/http/handler/mcp"
+	"github.com/portainer/portainer/api/http/handler/mcpoauth"
 	"github.com/portainer/portainer/api/http/handler/motd"
 	"github.com/portainer/portainer/api/http/handler/registries"
 	"github.com/portainer/portainer/api/http/handler/resourcecontrols"
@@ -60,6 +61,7 @@ type Handler struct {
 	FileHandler            *file.Handler
 	LDAPHandler            *ldap.Handler
 	MCPHandler             *mcp.Handler
+	MCPOAuthHandler        *mcpoauth.Handler
 	MOTDHandler            *motd.Handler
 	RegistryHandler        *registries.Handler
 	ResourceControlHandler *resourcecontrols.Handler
@@ -151,6 +153,9 @@ type Handler struct {
 // @tag.name ldap
 // @tag.description Manage LDAP settings
 // @tag.x-displayName LDAP
+// @tag.name mcp_oauth
+// @tag.description Answer the authorization requests of MCP clients and manage the applications connected to the MCP endpoint
+// @tag.x-displayName MCP OAuth
 // @tag.name motd
 // @tag.description Fetch the message of the day
 // @tag.x-displayName Message of the day
@@ -206,6 +211,10 @@ type Handler struct {
 // ServeHTTP delegates a request to the appropriate subhandler.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
+	// The OAuth authorization server of the MCP endpoint: /api/oauth, and the
+	// discovery documents at the well-known addresses clients derive from it.
+	case mcpoauth.Serves(r.URL.Path):
+		h.MCPOAuthHandler.ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/endpoints") && strings.Contains(r.URL.Path, "/edge/"):
 		h.EndpointEdgeHandler.ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/auth"):

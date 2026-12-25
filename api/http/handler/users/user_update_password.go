@@ -99,7 +99,13 @@ func (handler *Handler) userUpdatePassword(w http.ResponseWriter, r *http.Reques
 		current.Password = hashedPassword
 		current.TokenIssueAt = time.Now().Unix()
 
-		return tx.User().Update(current.ID, current)
+		if err := tx.User().Update(current.ID, current); err != nil {
+			return err
+		}
+
+		// A new password ends the sessions; it ends the applications
+		// connected to the MCP endpoint as well.
+		return tx.MCPOAuthGrant().DeleteByUserID(current.ID)
 	}); err != nil {
 		return httperror.InternalServerError("Unable to persist user changes inside the database", err)
 	}

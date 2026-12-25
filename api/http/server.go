@@ -37,6 +37,7 @@ import (
 	kubehandler "github.com/portainer/portainer/api/http/handler/kubernetes"
 	"github.com/portainer/portainer/api/http/handler/ldap"
 	"github.com/portainer/portainer/api/http/handler/mcp"
+	mcpoauthhandler "github.com/portainer/portainer/api/http/handler/mcpoauth"
 	"github.com/portainer/portainer/api/http/handler/motd"
 	"github.com/portainer/portainer/api/http/handler/registries"
 	"github.com/portainer/portainer/api/http/handler/resourcecontrols"
@@ -67,6 +68,7 @@ import (
 	"github.com/portainer/portainer/api/internal/upgrade"
 	k8s "github.com/portainer/portainer/api/kubernetes"
 	"github.com/portainer/portainer/api/kubernetes/cli"
+	"github.com/portainer/portainer/api/mcpoauth"
 	motdservice "github.com/portainer/portainer/api/motd"
 	"github.com/portainer/portainer/api/pendingactions"
 	"github.com/portainer/portainer/api/platform"
@@ -74,6 +76,7 @@ import (
 	"github.com/portainer/portainer/api/stacks/teardown"
 	"github.com/portainer/portainer/pkg/agentidentity"
 	libhelmtypes "github.com/portainer/portainer/pkg/libhelm/types"
+	"github.com/portainer/portainer/pkg/schedule"
 
 	"github.com/rs/zerolog/log"
 )
@@ -318,6 +321,16 @@ func (server *Server) Start(ctx context.Context) error {
 	apiDispatcher := inprocess.NewDispatcher()
 	mcpHandler := mcp.NewHandler(requestBouncer, server.DataStore, apiDispatcher, server.TrustedOrigins)
 
+	// The authorization server that signs users in to the MCP endpoint. Its
+	// tokens are accepted by the bouncer at that endpoint only. The endpoints
+	// that need no session are limited per client address, by the trusted
+	// proxy rule, without a ban.
+	mcpOAuthService := mcpoauth.NewService(server.DataStore)
+	requestBouncer.SetMCPTokenVerifier(mcpoauthhandler.TokenVerifier{Service: mcpOAuthService})
+	mcpOAuthHandler := mcpoauthhandler.NewHandler(requestBouncer, mcpOAuthService, mcpoauthhandler.Limits{TrustedProxies: server.TrustedProxies})
+
+	go schedule.RunOnInterval(ctx, time.Hour, mcpOAuthService.Cleanup, nil)
+
 	server.Handler = &handler.Handler{
 		RoleHandler:            roleHandler,
 		AuthHandler:            authHandler,
@@ -338,6 +351,7 @@ func (server *Server) Start(ctx context.Context) error {
 		HelmTemplatesHandler:   helmTemplatesHandler,
 		KubernetesHandler:      kubernetesHandler,
 		MCPHandler:             mcpHandler,
+		MCPOAuthHandler:        mcpOAuthHandler,
 		MOTDHandler:            motdHandler,
 		RegistryHandler:        registryHandler,
 		ResourceControlHandler: resourceControlHandler,

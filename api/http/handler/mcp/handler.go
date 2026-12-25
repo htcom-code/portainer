@@ -18,6 +18,7 @@ import (
 	"github.com/portainer/portainer/api/http/csrf"
 	"github.com/portainer/portainer/api/http/inprocess"
 	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/mcpoauth"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 
 	"github.com/gorilla/mux"
@@ -29,7 +30,7 @@ const serverName = "portainer"
 
 var (
 	errDisabled          = errors.New("the MCP endpoint is disabled in the settings")
-	errMissingCredential = errors.New("an API key is required")
+	errMissingCredential = errors.New("an API key or an access token is required")
 )
 
 // Handler is the HTTP handler used to serve the MCP endpoint.
@@ -103,6 +104,7 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 
 	endpoint := bouncer.AuthenticatedAccess(withCaller(streamable))
 	endpoint = requireCredential(endpoint)
+	endpoint = offerOAuth(endpoint)
 	endpoint = h.requireTrustedOrigin(endpoint)
 	endpoint = h.requireEnabled(endpoint)
 
@@ -194,6 +196,7 @@ func (h *Handler) requireEnabled(next http.Handler) http.Handler {
 		}
 
 		ctx := context.WithValue(r.Context(), settingsContextKey{}, settings.MCPSettings)
+		ctx = context.WithValue(ctx, oauthContextKey{}, mcpoauth.ConfigFromSettings(settings))
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

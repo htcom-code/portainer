@@ -570,6 +570,18 @@ import type {
   LogoutData,
   LogoutErrors,
   LogoutResponses,
+  McpoAuthConsentDecideData,
+  McpoAuthConsentDecideErrors,
+  McpoAuthConsentDecideResponses,
+  McpoAuthConsentInspectData,
+  McpoAuthConsentInspectErrors,
+  McpoAuthConsentInspectResponses,
+  McpoAuthGrantDeleteData,
+  McpoAuthGrantDeleteErrors,
+  McpoAuthGrantDeleteResponses,
+  McpoAuthGrantListData,
+  McpoAuthGrantListErrors,
+  McpoAuthGrantListResponses,
   MotdData,
   MotdResponses,
   OAuthLoginData,
@@ -1294,6 +1306,14 @@ import {
   zLdapCheckBody,
   zLdapCheckResponse,
   zLogoutResponse,
+  zMcpoAuthConsentDecideBody,
+  zMcpoAuthConsentDecideResponse,
+  zMcpoAuthConsentInspectQuery,
+  zMcpoAuthConsentInspectResponse,
+  zMcpoAuthGrantDeletePath,
+  zMcpoAuthGrantDeleteResponse,
+  zMcpoAuthGrantListQuery,
+  zMcpoAuthGrantListResponse,
   zMotdResponse,
   zOAuthLoginQuery,
   zPatchKubernetesDeploymentBody,
@@ -9064,6 +9084,145 @@ export const motd = <ThrowOnError extends boolean = true>(
       { name: 'Authorization', type: 'apiKey' },
     ],
     url: '/motd',
+    ...options,
+  });
+
+/**
+ * Inspect an MCP authorization request
+ *
+ * Returns what the consent page shows about the authorization request of an MCP client: the client, where it returns to and what it asks for. From this call on the request belongs to the signed-in user.
+ * **Access policy**: authenticated, in a user session (not with an API key)
+ */
+export const mcpoAuthConsentInspect = <ThrowOnError extends boolean = true>(
+  options: Options<McpoAuthConsentInspectData, ThrowOnError>
+): RequestResult<
+  McpoAuthConsentInspectResponses,
+  McpoAuthConsentInspectErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    McpoAuthConsentInspectResponses,
+    McpoAuthConsentInspectErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: zMcpoAuthConsentInspectQuery,
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zMcpoAuthConsentInspectResponse.parseAsync(data),
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/oauth/consent',
+    ...options,
+  });
+
+/**
+ * Approve or refuse an MCP authorization request
+ *
+ * Records the decision of the signed-in user about the authorization request of an MCP client and returns the address the browser continues at. A request is decided once.
+ * **Access policy**: authenticated, in a user session (not with an API key)
+ */
+export const mcpoAuthConsentDecide = <ThrowOnError extends boolean = true>(
+  options: Options<McpoAuthConsentDecideData, ThrowOnError>
+): RequestResult<
+  McpoAuthConsentDecideResponses,
+  McpoAuthConsentDecideErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    McpoAuthConsentDecideResponses,
+    McpoAuthConsentDecideErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zMcpoAuthConsentDecideBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zMcpoAuthConsentDecideResponse.parseAsync(data),
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/oauth/consent',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * List connected MCP applications
+ *
+ * Lists the applications that were given access to the MCP endpoint with OAuth: those of the signed-in user, or those of every user when all is true (administrators only). No token is ever part of the answer.
+ * **Access policy**: authenticated
+ */
+export const mcpoAuthGrantList = <ThrowOnError extends boolean = true>(
+  options?: Options<McpoAuthGrantListData, ThrowOnError>
+): RequestResult<
+  McpoAuthGrantListResponses,
+  McpoAuthGrantListErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    McpoAuthGrantListResponses,
+    McpoAuthGrantListErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: zMcpoAuthGrantListQuery.optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zMcpoAuthGrantListResponse.parseAsync(data),
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/oauth/grants',
+    ...options,
+  });
+
+/**
+ * Disconnect an MCP application
+ *
+ * Ends the access an application was given to the MCP endpoint with OAuth. Its tokens stop working at once. Users disconnect their own applications; administrators disconnect anyone's.
+ * **Access policy**: authenticated
+ */
+export const mcpoAuthGrantDelete = <ThrowOnError extends boolean = true>(
+  options: Options<McpoAuthGrantDeleteData, ThrowOnError>
+): RequestResult<
+  McpoAuthGrantDeleteResponses,
+  McpoAuthGrantDeleteErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).delete<
+    McpoAuthGrantDeleteResponses,
+    McpoAuthGrantDeleteErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zMcpoAuthGrantDeletePath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zMcpoAuthGrantDeleteResponse.parseAsync(data),
+    security: [{ name: 'Authorization', type: 'apiKey' }],
+    url: '/oauth/grants/{id}',
     ...options,
   });
 

@@ -255,6 +255,13 @@ function loadPage() {
         $stateProvider.state({ name: 'portainer.home', url: '/home', template: '<div>home</div>' });
         $stateProvider.state({ name: 'portainer.users', url: '/users', template: '<div>users</div>' });
         $stateProvider.state({ name: 'portainer.account', url: '/account', template: '<div>account</div>' });
+        // routes with a query, as in app/portainer/__module.js and elsewhere in the application
+        $stateProvider.state({ name: 'portainer.mcpOAuthConsent', url: '/mcp-oauth/consent?request', template: '<div>consent</div>' });
+        $stateProvider.state({ name: 'portainer.logs', url: '/logs?page&filter', template: '<div>logs</div>' });
+        // the first set-up
+        $stateProvider.state({ name: 'portainer.init', abstract: true, url: '/init', template: '<div ui-view></div>', data: { access: undefined } });
+        $stateProvider.state({ name: 'portainer.init.admin', url: '/admin', template: '<div>init</div>' });
+        $stateProvider.state({ name: 'portainer.init.edge', url: '/edge', template: '<div>init</div>' });
       },
     ])
     .run(['$transitions', ($transitions) => requiresAuthHook($transitions)]);
@@ -316,6 +323,10 @@ async function follow() {
 
 function currentState() {
   return page.injector.get('$state').current.name;
+}
+
+function currentParams() {
+  return page.injector.get('$state').params;
 }
 
 async function loginWithPassword() {
@@ -625,5 +636,160 @@ describe('a logout the user asked for, right after an automatic sign-in', () => 
 
     expect(currentState()).toBe('portainer.auth');
     expect(page.auth.state.AuthenticationError).toBe('');
+  });
+});
+
+/**
+ * A route with a query. The consent page of the MCP sign-in is one: the authorization endpoint sends the
+ * browser to it with the sealed request in its address, and a visitor without session has to arrive
+ * there after the login, with the request unchanged.
+ */
+describe('a page with a query opened without a session', () => {
+  // as sealed by the server: URL-safe base64 without padding, several hundred characters, with - and _
+  const sealed = `${'Ab-_09'.repeat(120)}-_z`;
+  const consent = `/#!/mcp-oauth/consent?request=${sealed}`;
+
+  function expectConsentPage() {
+    expect(currentState()).toBe('portainer.mcpOAuthConsent');
+    expect(currentParams().request).toBe(sealed);
+    expect(currentParams().request).toHaveLength(723);
+    expect(window.location.hash).toBe(`#!/mcp-oauth/consent?request=${sealed}`);
+    expect(world.logouts).toBe(0);
+    expect(getReturnUrl()).toBeNull();
+  }
+
+  it('arrives at the consent page after a password login, with the request unchanged', async () => {
+    await open(consent);
+
+    expect(currentState()).toBe('portainer.auth');
+    expect(getReturnUrl()).toBe(consent);
+
+    await loginWithPassword();
+
+    expect(world.logins).toBe(1);
+    expectConsentPage();
+    expect(world.leftFor).toEqual([]);
+  });
+
+  it('arrives at the consent page after a login with a provider button', async () => {
+    world = newWorld({ authenticationMethod: 3, providers: [PROVIDER] });
+
+    await open(consent);
+    expect(currentState()).toBe('portainer.auth');
+    expect(world.leftFor).toEqual([]);
+
+    await returnFromProvider();
+
+    expect(world.logins).toBe(1);
+    expectConsentPage();
+    expect(world.leftFor).toEqual([]);
+  });
+
+  it('arrives at the consent page after an automatic sign-in', async () => {
+    world = newWorld({ authenticationMethod: 3, providers: [{ ...PROVIDER, AutoLogin: true }] });
+
+    await open(consent);
+    expect(world.leftFor).toEqual(['api/auth/oauth/login?provider=sso']);
+
+    await returnFromProvider();
+
+    expect(world.logins).toBe(1);
+    expectConsentPage();
+    expect(world.leftFor).toEqual(['api/auth/oauth/login?provider=sso']);
+  });
+
+  it('comes back to the consent page when the session is lost while it is displayed', async () => {
+    world.session = true;
+
+    await open(consent);
+    expect(currentState()).toBe('portainer.mcpOAuthConsent');
+    expect(currentParams().request).toBe(sealed);
+
+    await loseSession();
+    expect(currentState()).toBe('portainer.auth');
+
+    await loginWithPassword();
+
+    expectConsentPage();
+  });
+
+  it('opens the consent page directly with a session', async () => {
+    world.session = true;
+
+    await open(consent);
+
+    expect(world.reloads).toBe(0);
+    expect(currentState()).toBe('portainer.mcpOAuthConsent');
+    expect(currentParams().request).toBe(sealed);
+  });
+
+  it('arrives at another route with its query parameters, encoded ones included', async () => {
+    await open('/#!/logs?page=2&filter=a%20b%26c');
+
+    expect(currentState()).toBe('portainer.auth');
+
+    await loginWithPassword();
+
+    expect(currentState()).toBe('portainer.logs');
+    expect(currentParams().page).toBe('2');
+    expect(currentParams().filter).toBe('a b&c');
+    expect(world.logouts).toBe(0);
+  });
+
+  // A query used to make these fall back to home by accident: the address with its query matched no
+  // route. Now that a query is understood, the route they name is what refuses them.
+  it.each([
+    '#!/logout?x=1',
+    '/#!/logout?x=1',
+    '/?y=2#!/logout?x=1',
+    '#!/logout/?x=1',
+    '#/logout?x=1',
+    '#!/logout?returnUrl=%23!%2Fusers',
+    '#!/logout?request=abc',
+    '#!/%6Cogout?x=1',
+    '#!/LOGOUT?x=1',
+    '#!/auth?x=1',
+    '#!/auth?reload=true',
+    '#!/%61uth?x=1',
+    '#!/init/admin?x=1',
+    '#!/init/admin/?x=1',
+    '#!/internal-auth?x=1',
+    // not on the list of routes without session (app/react/auth/publicRoutes.ts), so the stored value
+    // is accepted as such: here it is the state the router finds for the address that refuses it
+    '#!/init/edge',
+    '#!/init/edge?x=1',
+    '#!/init/edge?x=1#top',
+  ])('never follows %s', async (stored) => {
+    await open('/');
+    localStorage.setItem('portainer.RETURN_URL', JSON.stringify(stored));
+
+    await loginWithPassword();
+
+    expect(world.logouts).toBe(0);
+    expect(world.session).toBe(true);
+    expect(world.leftFor).toEqual([]);
+    expect(currentState()).toBe('portainer.home');
+  });
+
+  it.each(['/?returnUrl=%23!%2Flogout%3Fx%3D1', '/?returnUrl=%23!%2Fauth%3Fx%3D1', '/?returnUrl=%23!%2Finit%2Fadmin%3Fx%3D1'])(
+    'refuses %s in the address of the login page',
+    async (address) => {
+      await open(address);
+
+      await loginWithPassword();
+
+      expect(world.logouts).toBe(0);
+      expect(world.session).toBe(true);
+      expect(currentState()).toBe('portainer.home');
+    }
+  );
+
+  it('follows a returnUrl with a query given in the address of the login page', async () => {
+    await open(`/?returnUrl=${encodeURIComponent(`#!/mcp-oauth/consent?request=${sealed}`)}`);
+
+    await loginWithPassword();
+
+    expect(currentState()).toBe('portainer.mcpOAuthConsent');
+    expect(currentParams().request).toBe(sealed);
   });
 });

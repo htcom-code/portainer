@@ -153,6 +153,8 @@ function setup(settings: typeof restrictive) {
 
   server.use(
     http.get('/api/settings', () => HttpResponse.json(current)),
+    // The OAuth section below the form lists the connected applications
+    http.get('/api/oauth/grants', () => HttpResponse.json([])),
     http.put('/api/settings', async ({ request }) => {
       const body = (await request.json()) as SavedSettings;
       saved.push(body);

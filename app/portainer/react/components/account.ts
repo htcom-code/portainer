@@ -7,6 +7,7 @@ import { withReactQuery } from '@/react-tools/withReactQuery';
 import { HelmRepositoryDatatable } from '@/react/portainer/account/AccountView/HelmRepositoryDatatable';
 import { AccessTokensDatatable } from '@/react/portainer/account/AccountView/AccessTokensDatatable';
 import { ApplicationSettingsWidget } from '@/react/portainer/account/AccountView/ApplicationSettings';
+import { ConnectedApplicationsDatatable } from '@/react/portainer/mcp-oauth/ConnectedApplicationsDatatable';
 
 export const accountModule = angular
   .module('portainer.app.react.components.account', [])
@@ -22,6 +23,15 @@ export const accountModule = angular
     r2a(
       withUIRouter(withReactQuery(withCurrentUser(HelmRepositoryDatatable))),
       []
+    )
+  )
+  .component(
+    'mcpConnectedApplicationsDatatable',
+    r2a(
+      withUIRouter(
+        withReactQuery(withCurrentUser(ConnectedApplicationsDatatable))
+      ),
+      ['all']
     )
   )
   .component(

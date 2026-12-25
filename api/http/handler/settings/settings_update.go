@@ -15,6 +15,7 @@ import (
 	"github.com/portainer/portainer/api/http/inprocess"
 	"github.com/portainer/portainer/api/internal/edge"
 	"github.com/portainer/portainer/api/jwt"
+	"github.com/portainer/portainer/api/mcpoauth"
 	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/api/publicurl"
 	"github.com/portainer/portainer/pkg/libhelm"
@@ -76,7 +77,10 @@ type settingsUpdatePayload struct {
 	MCPSettings *mcpSettingsUpdatePayload
 }
 
-var errSettingsFromMCP = errors.New("this setting can only be changed by an administrator directly")
+var (
+	errSettingsFromMCP        = errors.New("this setting can only be changed by an administrator directly")
+	errMCPOAuthNeedsPublicURL = errors.New("no usable public URL")
+)
 
 // protectedFieldIn returns the first protected field that the payload sets,
 // or an empty string.
@@ -103,6 +107,17 @@ type mcpSettingsUpdatePayload struct {
 	DisableGuidance *bool `example:"false"`
 	// Profiles selects the groups of tools that are served: BASE, DOCKER, KUBERNETES, GITOPS, EDGE, ADMIN or ALL; an empty list restores the default
 	Profiles *[]string `example:"BASE,DOCKER"`
+	// OAuth configures sign-in to the MCP endpoint with OAuth; only the fields that are present are changed
+	OAuth *mcpOAuthSettingsUpdatePayload
+}
+
+type mcpOAuthSettingsUpdatePayload struct {
+	// Enabled serves the OAuth authorization server of the MCP endpoint and accepts its tokens there. It needs a public URL with https
+	Enabled *bool `example:"false"`
+	// ClientDocumentHosts are the hosts a client may publish its client ID metadata document on; an empty list accepts pre-registered clients only
+	ClientDocumentHosts *[]string `example:"claude.ai,vscode.dev"`
+	// Clients are the pre-registered clients; the list replaces the stored one
+	Clients *[]portainer.MCPOAuthClient
 }
 
 func (payload *settingsUpdatePayload) Validate(r *http.Request) error {
@@ -315,8 +330,20 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 	}
 
 	if payload.PublicURL != nil {
+		previous := settings.PublicURL
+
 		// validated with the payload
 		settings.PublicURL, _ = publicurl.Normalize(*payload.PublicURL)
+
+		// The applications connected to the MCP endpoint were given access
+		// to the endpoint at its address. With another address their tokens
+		// are refused; they are removed as well, so that going back to an
+		// earlier address does not bring back access that was meant to end.
+		if settings.PublicURL != previous {
+			if err := tx.MCPOAuthGrant().DeleteAll(); err != nil {
+				return nil, httperror.InternalServerError("Unable to disconnect the applications connected to the MCP endpoint", err)
+			}
+		}
 	}
 
 	if payload.InternalAuthPolicy != nil {
@@ -336,6 +363,30 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 		settings.MCPSettings.ExposeSecretValues = *cmp.Or(mcpPayload.ExposeSecretValues, &settings.MCPSettings.ExposeSecretValues)
 		settings.MCPSettings.DisableGuidance = *cmp.Or(mcpPayload.DisableGuidance, &settings.MCPSettings.DisableGuidance)
 		settings.MCPSettings.Profiles = *cmp.Or(mcpPayload.Profiles, &settings.MCPSettings.Profiles)
+
+		if oauthPayload := mcpPayload.OAuth; oauthPayload != nil {
+			oauth := settings.MCPSettings.OAuth
+			oauth.Enabled = *cmp.Or(oauthPayload.Enabled, &oauth.Enabled)
+			oauth.ClientDocumentHosts = *cmp.Or(oauthPayload.ClientDocumentHosts, &oauth.ClientDocumentHosts)
+			oauth.Clients = *cmp.Or(oauthPayload.Clients, &oauth.Clients)
+
+			oauth, err := mcpoauth.ValidateSettings(oauth)
+			if err != nil {
+				return nil, httperror.BadRequest(err.Error(), err)
+			}
+
+			settings.MCPSettings.OAuth = oauth
+		}
+	}
+
+	// Issuer and resource are addresses under the public URL, and clients
+	// only talk to an authorization server over HTTPS. The two settings are
+	// held together whichever of them a request changes: OAuth is not
+	// switched on without such a URL, and the URL is not removed or made
+	// unusable while OAuth is on.
+	changesOAuth := payload.MCPSettings != nil && payload.MCPSettings.OAuth != nil
+	if (payload.PublicURL != nil || changesOAuth) && settings.MCPSettings.OAuth.Enabled && !mcpoauth.UsablePublicURL(settings.PublicURL) {
+		return nil, httperror.BadRequest("OAuth sign-in to the MCP endpoint needs a public URL that starts with https://", errMCPOAuthNeedsPublicURL)
 	}
 
 	if payload.SnapshotInterval != nil && *payload.SnapshotInterval != settings.SnapshotInterval {

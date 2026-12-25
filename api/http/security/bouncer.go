@@ -69,6 +69,7 @@ type (
 		dataStore     dataservices.DataStore
 		jwtService    portainer.JWTService
 		apiKeyService apikey.APIKeyService
+		mcpTokens     MCPTokenVerifier
 		revokedJWT    sync.Map
 		hsts          bool
 		csp           bool
@@ -293,6 +294,7 @@ func unwrapTokenData(tokenData *portainer.ScopedTokenData, err error) (*portaine
 // - authenticating the request with a valid token
 func (bouncer *RequestBouncer) mwAuthenticatedUser(h http.Handler, allowedScopes []portainer.TokenScope) http.Handler {
 	h = bouncer.mwAuthenticateFirst([]tokenLookup{
+		bouncer.mcpTokenLookup,
 		bouncer.apiKeyLookup,
 		bouncer.cookieAuthLookup,
 		bouncer.jwtAuthLookup,
