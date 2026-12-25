@@ -1,7 +1,7 @@
 import angular from 'angular';
 import { dispatchCacheRefreshEvent } from '@/portainer/services/http-request.helper';
 import { cleanReturnUrl } from '@/react/portainer/helpers/returnUrl';
-import { getLoginMethod, LoginMethod } from '@/react/auth/loginMethod';
+import { getLoginMethod, getLoginOAuthProvider, LoginMethod } from '@/react/auth/loginMethod';
 
 const INITIAL_ADMIN_ID = 1;
 
@@ -32,6 +32,7 @@ class LogoutController {
     const error = this.$transition$.params().error;
     const settings = await this.SettingsService.publicSettings();
     const isPasswordSession = this.isPasswordSession();
+    const oauthLogoutURI = this.oauthLogoutURI(settings);
 
     try {
       await this.Authentication.logout();
@@ -41,12 +42,21 @@ class LogoutController {
 
       cleanReturnUrl();
       this.LocalStorage.storeLogoutReason(error);
-      if (settings.OAuthLogoutURI && !isPasswordSession) {
-        this.$window.location.href = settings.OAuthLogoutURI;
+      if (oauthLogoutURI && !isPasswordSession) {
+        this.$window.location.href = oauthLogoutURI;
       } else {
         this.$state.go('portainer.auth', { reload: true });
       }
     }
+  }
+
+  // The logout URL of the provider the user signed in with. A session that predates the provider list,
+  // or whose provider was removed, falls back to the first provider.
+  oauthLogoutURI(settings) {
+    const providerId = getLoginOAuthProvider();
+    const provider = (settings.OAuthProviders || []).find((p) => p.ID === providerId);
+
+    return provider ? provider.LogoutURI : settings.OAuthLogoutURI;
   }
 
   isPasswordSession() {

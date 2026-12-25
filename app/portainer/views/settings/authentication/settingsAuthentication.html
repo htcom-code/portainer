@@ -49,13 +49,16 @@
             is-ldap-form-valid="isLDAPFormValid()"
           ></ad-settings>
 
-          <oauth-settings
+          <oauth-providers-settings
             ng-if="authenticationMethodSelected(3)"
-            settings="OAuthSettings"
+            providers="settings.OAuthProviders"
+            policy="settings.InternalAuthPolicy"
             teams="teams"
+            on-change="(onChangeOAuthProviders)"
+            on-change-policy="(onChangeInternalAuthPolicy)"
             on-save-settings="(saveSettings)"
-            save-button-state="state.actionInProgress"
-          ></oauth-settings>
+            is-loading="state.actionInProgress"
+          ></oauth-providers-settings>
         </form>
       </rd-widget-body>
     </rd-widget>

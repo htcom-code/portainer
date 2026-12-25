@@ -20,6 +20,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/endpointrelation"
 	"github.com/portainer/portainer/api/dataservices/extension"
 	"github.com/portainer/portainer/api/dataservices/helmuserrepository"
+	"github.com/portainer/portainer/api/dataservices/oauthidentity"
 	"github.com/portainer/portainer/api/dataservices/pendingactions"
 	"github.com/portainer/portainer/api/dataservices/registry"
 	"github.com/portainer/portainer/api/dataservices/resourcecontrol"
@@ -83,6 +84,7 @@ type Store struct {
 	WebhookService            *webhook.Service
 	WorkflowService           *workflow.Service
 	PendingActionsService     *pendingactions.Service
+	OAuthIdentityService      *oauthidentity.Service
 }
 
 func (store *Store) initServices() error {
@@ -275,7 +277,18 @@ func (store *Store) initServices() error {
 	}
 	store.PendingActionsService = pendingActionsService
 
+	oauthIdentityService, err := oauthidentity.NewService(store.connection)
+	if err != nil {
+		return err
+	}
+	store.OAuthIdentityService = oauthIdentityService
+
 	return nil
+}
+
+// OAuthIdentity gives access to the links between OAuth identities and users
+func (store *Store) OAuthIdentity() dataservices.OAuthIdentityService {
+	return store.OAuthIdentityService
 }
 
 // PendingActions gives access to the PendingActions data management layer
@@ -426,6 +439,7 @@ type storeExport struct {
 	EndpointRelation   []portainer.EndpointRelation   `json:"endpoint_relations,omitempty"`
 	Extensions         []portainer.Extension          `json:"extension,omitempty"`
 	HelmUserRepository []portainer.HelmUserRepository `json:"helm_user_repository,omitempty"`
+	OAuthIdentity      []portainer.OAuthIdentity      `json:"oauth_identities,omitempty"`
 	Registry           []portainer.Registry           `json:"registries,omitempty"`
 	ResourceControl    []portainer.ResourceControl    `json:"resource_control,omitempty"`
 	Role               []portainer.Role               `json:"roles,omitempty"`
@@ -519,6 +533,14 @@ func (store *Store) Export(filename string) (err error) {
 		}
 	} else {
 		backup.HelmUserRepository = r
+	}
+
+	if r, err := store.OAuthIdentity().ReadAll(); err != nil {
+		if !store.IsErrObjectNotFound(err) {
+			log.Error().Err(err).Msg("exporting OAuth identities")
+		}
+	} else {
+		backup.OAuthIdentity = r
 	}
 
 	if r, err := store.Registry().ReadAll(); err != nil {
@@ -732,6 +754,12 @@ func (store *Store) Import(filename string) (err error) {
 	for _, v := range backup.HelmUserRepository {
 		if err := store.HelmUserRepository().Update(v.ID, &v); err != nil {
 			log.Warn().Err(err).Msg("failed to update the helm user repository in the database")
+		}
+	}
+
+	for _, v := range backup.OAuthIdentity {
+		if err := store.OAuthIdentity().Update(v.ID, &v); err != nil {
+			log.Warn().Err(err).Msg("failed to update the oauth identity in the database")
 		}
 	}
 

@@ -98,3 +98,72 @@ func TestTeamExists(t *testing.T) {
 	f("kubernetes", "\u212Aubernetes", false)
 	f("security", "\u017Fecurity", false)
 }
+
+func TestAuthenticate_InternalLoginPolicy(t *testing.T) {
+	t.Parallel()
+
+	const password = "a-long-enough-password"
+
+	f := func(method portainer.AuthenticationMethod, policy portainer.InternalAuthPolicy, username, pass string, expectedStatus int) {
+		t.Helper()
+
+		handler, dataStore := newOAuthTestHandler(t, stubOAuthService{})
+
+		hash, err := handler.CryptoService.Hash(password)
+		require.NoError(t, err)
+
+		// newOAuthTestHandler created the initial administrator, without password
+		changeUser(t, dataStore, 1, func(user *portainer.User) { user.Password = hash })
+
+		createUser(t, dataStore, &portainer.User{Username: "other-admin", Role: portainer.AdministratorRole, Password: hash})
+		createUser(t, dataStore, &portainer.User{Username: "user", Role: portainer.StandardUserRole, Password: hash})
+		createUser(t, dataStore, &portainer.User{Username: "oauth-only", Role: portainer.StandardUserRole})
+
+		changeSettings(t, dataStore, func(settings *portainer.Settings) {
+			settings.AuthenticationMethod = method
+			settings.InternalAuthPolicy = policy
+		})
+
+		jsonPayload, err := json.Marshal(authenticatePayload{Username: username, Password: pass})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPost, "/auth", bytes.NewBuffer(jsonPayload))
+		req.Header.Set("Content-Type", "application/json")
+
+		handlerErr := handler.authenticate(httptest.NewRecorder(), req)
+		if expectedStatus == http.StatusOK {
+			require.Nil(t, handlerErr)
+			return
+		}
+
+		require.NotNil(t, handlerErr)
+		assert.Equal(t, expectedStatus, handlerErr.StatusCode)
+	}
+
+	unprocessable := http.StatusUnprocessableEntity
+
+	// Nobody: what the server did before the setting existed, and what an unset policy means
+	for _, policy := range []portainer.InternalAuthPolicy{portainer.InternalAuthPolicyNobody, ""} {
+		f(portainer.AuthenticationOAuth, policy, "admin", password, http.StatusOK)
+		f(portainer.AuthenticationOAuth, policy, "other-admin", password, unprocessable)
+		f(portainer.AuthenticationOAuth, policy, "user", password, unprocessable)
+	}
+
+	// Administrators only
+	f(portainer.AuthenticationOAuth, portainer.InternalAuthPolicyAdmins, "admin", password, http.StatusOK)
+	f(portainer.AuthenticationOAuth, portainer.InternalAuthPolicyAdmins, "other-admin", password, http.StatusOK)
+	f(portainer.AuthenticationOAuth, portainer.InternalAuthPolicyAdmins, "other-admin", "wrong-password", unprocessable)
+	f(portainer.AuthenticationOAuth, portainer.InternalAuthPolicyAdmins, "user", password, unprocessable)
+
+	// Everyone with a password
+	f(portainer.AuthenticationOAuth, portainer.InternalAuthPolicyEveryone, "admin", password, http.StatusOK)
+	f(portainer.AuthenticationOAuth, portainer.InternalAuthPolicyEveryone, "other-admin", password, http.StatusOK)
+	f(portainer.AuthenticationOAuth, portainer.InternalAuthPolicyEveryone, "user", password, http.StatusOK)
+	f(portainer.AuthenticationOAuth, portainer.InternalAuthPolicyEveryone, "user", "wrong-password", unprocessable)
+	f(portainer.AuthenticationOAuth, portainer.InternalAuthPolicyEveryone, "unknown", password, unprocessable)
+
+	// A user created by an OAuth login has no password and cannot sign in with one, even an empty-looking one
+	f(portainer.AuthenticationOAuth, portainer.InternalAuthPolicyEveryone, "oauth-only", password, unprocessable)
+
+	// The policy does not apply to the internal method
+	f(portainer.AuthenticationInternal, portainer.InternalAuthPolicyNobody, "user", password, http.StatusOK)
+}

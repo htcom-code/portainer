@@ -575,6 +575,8 @@ import type {
   LogoutResponses,
   MotdData,
   MotdResponses,
+  OAuthLoginData,
+  OAuthLoginErrors,
   PatchKubernetesDeploymentData,
   PatchKubernetesDeploymentErrors,
   PatchKubernetesDeploymentResponses,
@@ -1294,6 +1296,7 @@ import {
   zLdapCheckResponse,
   zLogoutResponse,
   zMotdResponse,
+  zOAuthLoginPath,
   zPatchKubernetesDeploymentBody,
   zPatchKubernetesDeploymentPath,
   zPatchKubernetesDeploymentResponse,
@@ -1605,8 +1608,33 @@ export const logout = <ThrowOnError extends boolean = true>(
   );
 
 /**
+ * Start an OAuth login
+ *
+ * Registers a login for the provider (state, PKCE verifier and nonce are generated and kept by the server),
+ * binds it to the browser with a short lived HttpOnly cookie and redirects to the provider.
+ * **Access policy**: public
+ */
+export const oAuthLogin = <ThrowOnError extends boolean = true>(
+  options: Options<OAuthLoginData, ThrowOnError>
+): RequestResult<unknown, OAuthLoginErrors, ThrowOnError> =>
+  (options.client ?? client).get<unknown, OAuthLoginErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zOAuthLoginPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    url: '/auth/oauth/{id}/login',
+    ...options,
+  });
+
+/**
  * Authenticate with OAuth
  *
+ * Completes a login started with `GET /auth/oauth/{id}/login`. The state must be the one issued for that
+ * login, presented once, by the same browser (binding cookie).
  * **Access policy**: public
  */
 export const validateOAuth = <ThrowOnError extends boolean = true>(

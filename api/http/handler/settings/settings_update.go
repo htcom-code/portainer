@@ -12,6 +12,7 @@ import (
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/internal/edge"
 	"github.com/portainer/portainer/api/jwt"
+	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/pkg/libhelm"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -33,6 +34,11 @@ type settingsUpdatePayload struct {
 	InternalAuthSettings *portainer.InternalAuthSettings
 	LDAPSettings         *portainer.LDAPSettings
 	OAuthSettings        *portainer.OAuthSettings
+	// OAuth providers offered on the login screen. Replaces the whole list; an entry without ID is new,
+	// an entry without ClientSecret keeps its secret. When present, OAuthSettings is only read for KubeSecretKey
+	OAuthProviders []portainer.OAuthProvider
+	// Who may sign in with a username and password when OAuth is active: everyone, admins or nobody
+	InternalAuthPolicy *string `example:"nobody"`
 	// The interval in which environment(endpoint) snapshots are created
 	SnapshotInterval *string `example:"5m"`
 	// URL to the templates that will be displayed in the UI when navigating to App Templates
@@ -101,6 +107,10 @@ func (payload *settingsUpdatePayload) Validate(r *http.Request) error {
 		if _, err := edge.ParseHostForEdge(*payload.EdgePortainerURL); err != nil {
 			return err
 		}
+	}
+
+	if payload.InternalAuthPolicy != nil && !oauth.ValidInternalAuthPolicy(portainer.InternalAuthPolicy(*payload.InternalAuthPolicy)) {
+		return errors.New("Invalid internal authentication policy. Value must be one of: everyone, admins, nobody")
 	}
 
 	if payload.OAuthSettings != nil {
@@ -213,6 +223,40 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 		settings.OAuthSettings.ClientSecret = clientSecret
 		settings.OAuthSettings.KubeSecretKey = kubeSecret
 		settings.OAuthSettings.AuthStyle = payload.OAuthSettings.AuthStyle
+
+		// A client that only knows the single configuration is editing the first provider
+		if payload.OAuthProviders == nil {
+			oauth.ApplyLegacySettings(settings)
+		}
+	}
+
+	if payload.OAuthProviders != nil {
+		providers, err := oauth.NormalizeProviders(payload.OAuthProviders, settings.OAuthProviders)
+		if err != nil {
+			return nil, httperror.BadRequest("Invalid OAuth providers", err)
+		}
+
+		// The identity links of a removed provider are meaningless, and must not be inherited by a
+		// provider that would later reuse its identifier
+		for _, previous := range settings.OAuthProviders {
+			if oauth.FindProvider(providers, previous.ID) != nil {
+				continue
+			}
+
+			if err := tx.OAuthIdentity().DeleteByProviderID(previous.ID); err != nil {
+				return nil, httperror.InternalServerError("Unable to remove the identities of a removed OAuth provider", err)
+			}
+		}
+
+		settings.OAuthProviders = providers
+	}
+
+	if payload.OAuthProviders != nil || payload.OAuthSettings != nil {
+		oauth.SyncLegacySettings(settings)
+	}
+
+	if payload.InternalAuthPolicy != nil {
+		settings.InternalAuthPolicy = portainer.InternalAuthPolicy(*payload.InternalAuthPolicy)
 	}
 
 	settings.EnableEdgeComputeFeatures = *cmp.Or(payload.EnableEdgeComputeFeatures, &settings.EnableEdgeComputeFeatures)

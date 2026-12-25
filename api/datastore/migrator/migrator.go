@@ -284,6 +284,11 @@ func (m *Migrator) initMigrations() {
 		m.pruneOrphanedStackArtifacts_2_45_0,
 	)
 
+	// Fork migration. It is keyed on the APIVersion of the branch it lands on (2.45.6): databases written
+	// by an older version run it through the regular path, and databases already at 2.45.6 run it through
+	// the MigratorCount check, which only looks at the latest entry.
+	m.addMigrations("2.45.6", m.migrateOAuthSettingsToProviders_2_45_6)
+
 	// WARNING: do not change migrations that have already been released!
 
 	// Add new migrations above...

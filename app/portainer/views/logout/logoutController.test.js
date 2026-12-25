@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-import { clearLoginMethod, LoginMethod, setLoginMethod } from '@/react/auth/loginMethod';
+import { clearLoginMethod, LoginMethod, setLoginMethod, setLoginOAuthProvider } from '@/react/auth/loginMethod';
 
 import LogoutController from './logoutController';
 
@@ -10,7 +10,7 @@ vi.mock('angular', () => ({
 
 const OAUTH_LOGOUT_URI = 'https://idp.example.com/logout';
 
-function buildController({ userId, loginMethod, oauthLogoutUri = OAUTH_LOGOUT_URI, transitionParams = {} }) {
+function buildController({ userId, loginMethod, oauthLogoutUri = OAUTH_LOGOUT_URI, oauthProviders, transitionParams = {} }) {
   if (loginMethod) {
     setLoginMethod(loginMethod);
   }
@@ -35,7 +35,7 @@ function buildController({ userId, loginMethod, oauthLogoutUri = OAUTH_LOGOUT_UR
     { getState: () => ({ application: { logo: '' } }) },
     { error: vi.fn() },
     { storeLogoutReason: vi.fn() },
-    { publicSettings: async () => ({ OAuthLogoutURI: oauthLogoutUri }) }
+    { publicSettings: async () => ({ OAuthLogoutURI: oauthLogoutUri, OAuthProviders: oauthProviders }) }
   );
 
   return { controller, $state, $window };
@@ -106,6 +106,41 @@ describe('LogoutController', () => {
 
     expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
     expect($window.location.href).toBe('');
+  });
+
+  describe('with several OAuth providers', () => {
+    const oauthProviders = [
+      { ID: 'google', LogoutURI: '' },
+      { ID: 'github', LogoutURI: 'https://github.example.com/logout' },
+    ];
+
+    it('should send the user to the logout URL of the provider they signed in with', async () => {
+      setLoginOAuthProvider('github');
+      const { controller, $window } = buildController({ userId: 2, loginMethod: LoginMethod.OAuth, oauthProviders });
+
+      await controller.logoutAsync();
+
+      expect($window.location.href).toBe('https://github.example.com/logout');
+    });
+
+    it('should send the user to the login page when their provider has no logout URL', async () => {
+      setLoginOAuthProvider('google');
+      const { controller, $state, $window } = buildController({ userId: 2, loginMethod: LoginMethod.OAuth, oauthProviders });
+
+      await controller.logoutAsync();
+
+      expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
+      expect($window.location.href).toBe('');
+    });
+
+    it('should fall back to the first provider when the provider of the session is unknown', async () => {
+      setLoginOAuthProvider('removed');
+      const { controller, $window } = buildController({ userId: 2, loginMethod: LoginMethod.OAuth, oauthProviders });
+
+      await controller.logoutAsync();
+
+      expect($window.location.href).toBe(OAUTH_LOGOUT_URI);
+    });
   });
 
   describe('when no login method was stored', () => {

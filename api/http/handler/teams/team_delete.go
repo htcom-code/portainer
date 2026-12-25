@@ -193,11 +193,24 @@ func (handler *Handler) updateDefaultTeamIfDeleted(teamID portainer.TeamID) erro
 		return errors.Wrap(err, "failed to fetch settings")
 	}
 
-	if teamID != settings.OAuthSettings.DefaultTeamID {
+	changed := false
+
+	if teamID == settings.OAuthSettings.DefaultTeamID {
+		settings.OAuthSettings.DefaultTeamID = 0
+		changed = true
+	}
+
+	for i := range settings.OAuthProviders {
+		if teamID == settings.OAuthProviders[i].DefaultTeamID {
+			settings.OAuthProviders[i].DefaultTeamID = 0
+			changed = true
+		}
+	}
+
+	if !changed {
 		return nil
 	}
 
-	settings.OAuthSettings.DefaultTeamID = 0
 	err = handler.DataStore.Settings().UpdateSettings(settings)
 	return errors.Wrap(err, "failed to update settings")
 }

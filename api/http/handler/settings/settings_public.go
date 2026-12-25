@@ -1,10 +1,10 @@
 package settings
 
 import (
-	"fmt"
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/pkg/featureflags"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -27,6 +27,10 @@ type publicSettingsResponse struct {
 	OAuthLoginURI string `json:"OAuthLoginURI" example:"https://gitlab.com/oauth"`
 	// The URL used for oauth logout
 	OAuthLogoutURI string `json:"OAuthLogoutURI" example:"https://gitlab.com/oauth/logout"`
+	// The OAuth providers to offer on the login screen
+	OAuthProviders []publicOAuthProvider `json:"OAuthProviders"`
+	// Who may sign in with a username and password when OAuth is active: everyone, admins or nobody
+	InternalAuthPolicy portainer.InternalAuthPolicy `json:"InternalAuthPolicy" example:"nobody"`
 	// The expiry of a Kubeconfig
 	KubeconfigExpiry string `example:"24h" default:"0"`
 	// Whether team sync is enabled
@@ -46,6 +50,17 @@ type publicSettingsResponse struct {
 	IsDockerDesktopExtension bool `json:"IsDockerDesktopExtension" example:"false"`
 	// Whether the setup wizard must send the X-Setup-Token header for admin init / restore
 	RequiresSetupToken bool `json:"RequiresSetupToken" example:"false"`
+}
+
+// publicOAuthProvider is what the login screen needs to know about a provider, and nothing else
+type publicOAuthProvider struct {
+	ID   string                      `json:"ID" example:"google-3f9a1c"`
+	Name string                      `json:"Name" example:"Google"`
+	Kind portainer.OAuthProviderKind `json:"Kind" example:"google"`
+	// Path, relative to the application root, that starts the login (the server redirects to the provider)
+	LoginURL string `json:"LoginURL" example:"api/auth/oauth/google-3f9a1c/login"`
+	// Where to send the browser after a logout of a session opened with this provider
+	LogoutURI string `json:"LogoutURI"`
 }
 
 // @id SettingsPublic
@@ -87,18 +102,26 @@ func generatePublicSettings(appSettings *portainer.Settings) *publicSettingsResp
 
 	publicSettings.IsDockerDesktopExtension = appSettings.IsDockerDesktopExtension
 
+	publicSettings.OAuthProviders = []publicOAuthProvider{}
+	publicSettings.InternalAuthPolicy = oauth.EffectiveInternalAuthPolicy(appSettings.InternalAuthPolicy)
+
 	// If OAuth authentication is on, compose the related fields from application settings
 	if publicSettings.AuthenticationMethod == portainer.AuthenticationOAuth {
-		publicSettings.OAuthLogoutURI = appSettings.OAuthSettings.LogoutURI
-		publicSettings.OAuthLoginURI = fmt.Sprintf("%s?response_type=code&client_id=%s&redirect_uri=%s&scope=%s",
-			appSettings.OAuthSettings.AuthorizationURI,
-			appSettings.OAuthSettings.ClientID,
-			appSettings.OAuthSettings.RedirectURI,
-			appSettings.OAuthSettings.Scopes)
+		for _, provider := range appSettings.OAuthProviders {
+			publicSettings.OAuthProviders = append(publicSettings.OAuthProviders, publicOAuthProvider{
+				ID:        provider.ID,
+				Name:      provider.Name,
+				Kind:      provider.Kind,
+				LoginURL:  oauth.LoginPath(provider.ID),
+				LogoutURI: provider.LogoutURI,
+			})
+		}
 
-		// Control prompt=login param according to the SSO setting
-		if !appSettings.OAuthSettings.SSO {
-			publicSettings.OAuthLoginURI += "&prompt=login"
+		// Older clients: the login of the first provider. The authorization request itself is no longer
+		// composed here, it needs a state, a PKCE challenge and a nonce issued for one login
+		if len(publicSettings.OAuthProviders) > 0 {
+			publicSettings.OAuthLoginURI = publicSettings.OAuthProviders[0].LoginURL
+			publicSettings.OAuthLogoutURI = publicSettings.OAuthProviders[0].LogoutURI
 		}
 	}
 	// If LDAP authentication is on, compose the related fields from application settings

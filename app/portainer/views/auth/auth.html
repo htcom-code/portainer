@@ -24,24 +24,7 @@
           <form class="simple-box-form form-horizontal">
             <div class="form-group">
               <div class="col-sm-12" style="display: flex; justify-content: center" ng-if="ctrl.state.showOAuthLogin">
-                <a ng-href="{{ ctrl.OAuthLoginURI }}">
-                  <div class="btn btn-primary btn-lg btn-block" ng-if="ctrl.state.OAuthProvider === 'Microsoft'">
-                    <pr-icon icon="'svg-microsoft'"></pr-icon>
-                    Login with Microsoft
-                  </div>
-                  <div class="btn btn-primary btn-lg btn-block" ng-if="ctrl.state.OAuthProvider === 'Google'">
-                    <pr-icon icon="'svg-google'"></pr-icon>
-                    Login with Google
-                  </div>
-                  <div class="btn btn-primary btn-lg btn-block" ng-if="ctrl.state.OAuthProvider === 'Github'">
-                    <pr-icon icon="'svg-github'"></pr-icon>
-                    Login with GitHub
-                  </div>
-                  <div class="btn btn-primary btn-lg btn-block" ng-if="ctrl.state.OAuthProvider === 'OAuth'">
-                    <pr-icon icon="'log-in'"></pr-icon>
-                    Login with OAuth
-                  </div>
-                </a>
+                <oauth-login-buttons providers="ctrl.state.OAuthProviders" on-select="(ctrl.onSelectOAuthProvider)" class="w-full"></oauth-login-buttons>
               </div>
             </div>
 

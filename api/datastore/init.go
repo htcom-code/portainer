@@ -50,6 +50,8 @@ func (store *Store) checkOrCreateDefaultSettings() error {
 			OAuthSettings: portainer.OAuthSettings{
 				SSO: true,
 			},
+			OAuthProviders:           []portainer.OAuthProvider{},
+			InternalAuthPolicy:       portainer.InternalAuthPolicyNobody,
 			SnapshotInterval:         portainer.DefaultSnapshotInterval,
 			EdgeAgentCheckinInterval: portainer.DefaultEdgeAgentCheckinIntervalInSeconds,
 			TemplatesURL:             "",

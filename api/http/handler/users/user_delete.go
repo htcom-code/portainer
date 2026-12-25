@@ -112,7 +112,8 @@ func (handler *Handler) deleteUser(w http.ResponseWriter, user *portainer.User) 
 			return err
 		}
 
-		return nil
+		// A removed user must not come back through an identity link left behind
+		return tx.OAuthIdentity().DeleteByUserID(user.ID)
 	}); errors.Is(err, errLastAdmin) {
 		return httperror.Conflict("Cannot remove the last administrator account", err)
 	} else if err != nil {

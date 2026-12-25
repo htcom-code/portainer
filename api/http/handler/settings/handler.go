@@ -15,6 +15,10 @@ func hideFields(settings *portainer.Settings) {
 	settings.LDAPSettings.Password = ""
 	settings.OAuthSettings.ClientSecret = ""
 	settings.OAuthSettings.KubeSecretKey = nil
+
+	for i := range settings.OAuthProviders {
+		settings.OAuthProviders[i].ClientSecret = ""
+	}
 }
 
 // Handler is the HTTP handler used to handle settings operations.
