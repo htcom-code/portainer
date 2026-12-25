@@ -17136,6 +17136,11 @@ components:
         EnableHostManagementFeatures:
           description: Deprecated fields v26
           type: boolean
+        EnableMCPServer:
+          description: EnableMCPServer exposes the Model Context Protocol endpoint at
+            /api/mcp.
+          example: false
+          type: boolean
         EnforceEdgeID:
           description: EnforceEdgeID makes Portainer store the Edge ID instead of
             accepting anyone
@@ -18636,6 +18641,11 @@ components:
         EnableEdgeComputeFeatures:
           description: Whether edge compute features are enabled
           example: true
+          type: boolean
+        EnableMCPServer:
+          description: EnableMCPServer exposes the Model Context Protocol endpoint at
+            /api/mcp
+          example: false
           type: boolean
         EnforceEdgeID:
           description: EnforceEdgeID makes Portainer store the Edge ID instead of

@@ -1246,6 +1246,9 @@ type (
 		// ForceSecureCookies forces the Secure attribute on auth cookies regardless of detected scheme.
 		// Enable when Portainer runs behind a TLS-terminating proxy.
 		ForceSecureCookies bool `json:"ForceSecureCookies" example:"false"`
+
+		// EnableMCPServer exposes the Model Context Protocol endpoint at /api/mcp.
+		EnableMCPServer bool `json:"EnableMCPServer" example:"false"`
 	}
 
 	// SnapshotJob represents a scheduled job that can create environment(endpoint) snapshots

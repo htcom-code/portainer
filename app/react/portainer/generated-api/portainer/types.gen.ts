@@ -3378,6 +3378,10 @@ export type PortainerSettings = {
    */
   EnableHostManagementFeatures?: boolean;
   /**
+   * EnableMCPServer exposes the Model Context Protocol endpoint at /api/mcp.
+   */
+  EnableMCPServer?: boolean;
+  /**
    * EnforceEdgeID makes Portainer store the Edge ID instead of accepting anyone
    */
   EnforceEdgeID?: boolean;
@@ -4722,6 +4726,10 @@ export type SettingsSettingsUpdatePayload = {
    * Whether edge compute features are enabled
    */
   EnableEdgeComputeFeatures?: boolean;
+  /**
+   * EnableMCPServer exposes the Model Context Protocol endpoint at /api/mcp
+   */
+  EnableMCPServer?: boolean;
   /**
    * EnforceEdgeID makes Portainer store the Edge ID instead of accepting anyone
    */

@@ -32,10 +32,21 @@ func (o *OfflineGate) Lock() func() {
 	return o.lock.Unlock
 }
 
+// isInProcessCaller reports whether the request is served by an endpoint that
+// performs API operations through the same handler chain instead of changing
+// state itself. Each of those inner calls passes the gate on its own. Holding
+// the read lock for the outer request as well would nest two read locks, and
+// the lock prefers writers: once a backup or restore waits for the gate, the
+// inner call can no longer acquire it, while the writer waits for the outer
+// request that in turn waits for the inner call.
+func isInProcessCaller(path string) bool {
+	return path == "/api/mcp"
+}
+
 // WaitingMiddleware returns an http handler that waits for the gate to be unlocked before continuing
 func (o *OfflineGate) WaitingMiddleware(timeout time.Duration, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == "GET" || r.Method == "HEAD" || r.Method == "OPTIONS" || strings.HasPrefix(r.URL.Path, "/api/backup") || strings.HasPrefix(r.URL.Path, "/api/restore") {
+		if r.Method == "GET" || r.Method == "HEAD" || r.Method == "OPTIONS" || strings.HasPrefix(r.URL.Path, "/api/backup") || strings.HasPrefix(r.URL.Path, "/api/restore") || isInProcessCaller(r.URL.Path) {
 			next.ServeHTTP(w, r)
 			return
 		}
