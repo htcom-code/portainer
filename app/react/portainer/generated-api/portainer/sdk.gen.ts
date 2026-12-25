@@ -9091,7 +9091,7 @@ export const motd = <ThrowOnError extends boolean = true>(
  * Inspect an MCP authorization request
  *
  * Returns what the consent page shows about the authorization request of an MCP client: the client, where it returns to and what it asks for. From this call on the request belongs to the signed-in user.
- * **Access policy**: authenticated
+ * **Access policy**: authenticated, in a user session (not with an API key)
  */
 export const mcpoAuthConsentInspect = <ThrowOnError extends boolean = true>(
   options: Options<McpoAuthConsentInspectData, ThrowOnError>
@@ -9125,7 +9125,7 @@ export const mcpoAuthConsentInspect = <ThrowOnError extends boolean = true>(
  * Approve or refuse an MCP authorization request
  *
  * Records the decision of the signed-in user about the authorization request of an MCP client and returns the address the browser continues at. A request is decided once.
- * **Access policy**: authenticated
+ * **Access policy**: authenticated, in a user session (not with an API key)
  */
 export const mcpoAuthConsentDecide = <ThrowOnError extends boolean = true>(
   options: Options<McpoAuthConsentDecideData, ThrowOnError>

@@ -22716,6 +22716,10 @@ export type McpoAuthConsentInspectErrors = {
    */
   400: unknown;
   /**
+   * No user session
+   */
+  401: unknown;
+  /**
    * OAuth sign-in to the MCP endpoint is not enabled
    */
   404: unknown;
@@ -22750,6 +22754,10 @@ export type McpoAuthConsentDecideErrors = {
    * The request is not valid anymore
    */
   400: unknown;
+  /**
+   * No user session
+   */
+  401: unknown;
   /**
    * OAuth sign-in to the MCP endpoint is not enabled
    */
