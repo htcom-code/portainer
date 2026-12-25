@@ -1,8 +1,8 @@
 /**
  * The sequence a browser goes through when a page is opened without a session, played through the real
  * router: AngularJS and ui-router, the real route guard, the real 401 handling, the real return-URL
- * storage, the real login and logout controllers. Only the server, the services around it and the
- * reloading of the page are stand-ins.
+ * storage, the real Authentication service with the real emptying of the session storage, the real login
+ * and logout controllers. Only the server, the other services and the reloading of the page are stand-ins.
  *
  * The unit tests of each of these pieces passed while their sequence signed every user out the moment
  * they signed in: on the page that lost its session, the 401 moved the address to the logout route
@@ -26,8 +26,18 @@ vi.mock('@/portainer/services/http-request.helper', () => ({
   dispatchCacheRefreshEvent: vi.fn(),
 }));
 
-// The controllers register themselves in this module when their file is loaded
+// What the page asks the server through the modules mocked below
+const server = vi.hoisted(() => ({ getCurrentUser: null }));
+
+vi.mock('@/portainer/users/queries/useLoadCurrentUser', () => ({
+  getCurrentUser: () => server.getCurrentUser(),
+}));
+
+// The controllers and the Authentication service register themselves in this module when their file is
+// loaded; the service file uses the global angular, as the application does
+globalThis.angular = angular;
 angular.module('portainer.app', []);
+await import('@/portainer/services/authentication.js');
 const { default: AuthenticationController } = await import('./authController.js');
 const { default: LogoutController } = await import('../logout/logoutController.js');
 
@@ -48,6 +58,7 @@ function newWorld({ authenticationMethod = 1, providers = [] } = {}) {
     settings: { AuthenticationMethod: authenticationMethod, OAuthProviders: providers, InternalAuthPolicy: 'everyone' },
     // the browser
     logoutReason: '',
+    userId: null,
     reloads: 0,
     leftFor: [], // addresses outside the application the browser was sent to
   };
@@ -57,48 +68,40 @@ function newWorld({ authenticationMethod = 1, providers = [] } = {}) {
 function loadPage() {
   resetLeaving();
 
-  const current = { alive: true, user: null, auth: null, injector: null, element: null };
+  const current = { alive: true, auth: null, injector: null, element: null };
 
   function reload() {
     world.reloads += 1;
     unloadPage(current);
   }
 
-  const Authentication = {
-    // what the real service does: with no user in memory, ask the server; the answer 401 goes through
-    // the response interceptor, which is where the application decides to leave
-    init: async () => {
-      if (current.user) {
-        return true;
-      }
-      await Promise.resolve();
-      if (world.session) {
-        current.user = { ID: 2 };
-        return true;
-      }
+  // The server behind the real Authentication service
+  server.getCurrentUser = async () => {
+    await Promise.resolve();
+    if (!world.session) {
+      // answered 401: the response interceptor is where the application decides to leave
       leaveForLogin(reload);
-      return false;
-    },
-    isAuthenticated: () => !!current.user,
-    isAdmin: () => false,
-    getUserDetails: () => current.user || {},
-    login: async () => {
+      throw new Error('401');
+    }
+    return { Id: 2, Username: 'user', Role: 2 };
+  };
+
+  const resource = (action) => () => ({ $promise: Promise.resolve().then(action) });
+  const Auth = {
+    login: resource(() => {
       world.logins += 1;
       world.session = true;
-      current.user = { ID: 2 };
-    },
-    OAuthLogin: async () => {
+    }),
+    logout: resource(() => {
+      world.logouts += 1;
+      world.session = false;
+    }),
+  };
+  const OAuth = {
+    validate: resource(() => {
       world.logins += 1;
       world.session = true;
-      current.user = { ID: 2 };
-    },
-    logout: async () => {
-      if (current.user) {
-        world.logouts += 1;
-        world.session = false;
-      }
-      current.user = null;
-    },
+    }),
   };
 
   // window as the controllers see it: the real location, except that leaving the application is recorded
@@ -136,6 +139,13 @@ function loadPage() {
   };
 
   const LocalStorage = {
+    getUserId: () => world.userId,
+    storeUserId: (id) => {
+      world.userId = id;
+    },
+    cleanAuthData: () => {
+      world.userId = null;
+    },
     storeLogoutReason: (reason) => {
       world.logoutReason = reason || '';
     },
@@ -146,6 +156,8 @@ function loadPage() {
   };
 
   const StateManager = { initialize: async () => {}, getState: () => ({ application: { logo: 'logo' } }), clean: () => {} };
+  const EndpointProvider = { clean: () => {}, currentEndpoint: () => undefined, endpointID: () => undefined };
+  const ThemeManager = { autoTheme: () => {}, setTheme: () => {} };
   const SettingsService = { publicSettings: async () => world.settings };
   const UserService = { administratorExists: async () => true };
   const Notifications = { error: vi.fn(), success: vi.fn() };
@@ -153,8 +165,14 @@ function loadPage() {
 
   moduleCount += 1;
   const module = angular
-    .module(`login-sequence-${moduleCount}`, [uiRouter])
-    .factory('Authentication', () => Authentication)
+    .module(`login-sequence-${moduleCount}`, [uiRouter, 'portainer.app'])
+    .factory('$async', () => $async)
+    .factory('Auth', () => Auth)
+    .factory('OAuth', () => OAuth)
+    .factory('LocalStorage', () => LocalStorage)
+    .factory('StateManager', () => StateManager)
+    .factory('EndpointProvider', () => EndpointProvider)
+    .factory('ThemeManager', () => ThemeManager)
     .config([
       '$stateProvider',
       '$locationProvider',
@@ -171,7 +189,8 @@ function loadPage() {
           template: '<div ui-view></div>',
           onEnter: [
             '$state',
-            ($state) =>
+            'Authentication',
+            ($state, Authentication) =>
               (async () => {
                 const loggedIn = await Authentication.init();
                 const next = $state.transition && $state.transition.to();
@@ -195,7 +214,8 @@ function loadPage() {
             '$state',
             '$stateParams',
             '$urlService',
-            function controller($scope, $state, $stateParams, $urlService) {
+            'Authentication',
+            function controller($scope, $state, $stateParams, $urlService, Authentication) {
               current.auth = new AuthenticationController(
                 $async,
                 $scope,
@@ -225,7 +245,8 @@ function loadPage() {
           controller: [
             '$state',
             '$transition$',
-            function controller($state, $transition$) {
+            'Authentication',
+            function controller($state, $transition$, Authentication) {
               const logout = new LogoutController($async, $state, $transition$, $window, Authentication, StateManager, Notifications, LocalStorage, SettingsService);
               current.logoutDone = logout.onInit();
             },
@@ -243,6 +264,7 @@ function loadPage() {
   document.body.appendChild(current.element);
   current.injector = angular.bootstrap(current.element, [module.name]);
 
+  current.reload = reload;
   page = current;
   return current;
 }
@@ -299,6 +321,13 @@ function currentState() {
 async function loginWithPassword() {
   page.auth.formValues = { Username: 'user', Password: 'password' };
   await page.auth.authenticateUserAsync();
+  await follow();
+}
+
+/** A request of the displayed page is answered 401: the session is gone */
+async function loseSession() {
+  world.session = false;
+  leaveForLogin(page.reload);
   await follow();
 }
 
@@ -428,11 +457,7 @@ describe('a session that is lost while a page is displayed', () => {
 
     // the session expires on the server; the next request of the page is answered 401
     world.session = false;
-    leaveForLogin(() => {
-      world.reloads += 1;
-      unloadPage();
-    });
-    await follow();
+    await loseSession();
 
     expect(currentState()).toBe('portainer.auth');
     expect(world.leftFor).toEqual([]);
@@ -463,5 +488,47 @@ describe('a logout the user asked for', () => {
 
     expect(world.logouts).toBe(1);
     expect(currentState()).toBe('portainer.home');
+  });
+});
+
+describe('a request that is answered 401 every time', () => {
+  // The session opens, a request of the page is refused, the application leaves through the logout route,
+  // the login screen signs in automatically... In a browser this made 8 trips to the provider in 30
+  // seconds and ended in the hour-long ban of the login rate limiter, which behind a gateway hits
+  // everyone. What stops it is remembered in the session storage, which the logout route empties.
+  it('does not send the browser round through the provider: one retry at most, then the login screen says why', async () => {
+    world = newWorld({ authenticationMethod: 3, providers: [{ ...PROVIDER, AutoLogin: true }] });
+
+    await open('/#!/users');
+    expect(world.leftFor).toHaveLength(1);
+
+    let trips = 0;
+    while (world.leftFor.length > trips && trips < 10) {
+      trips = world.leftFor.length;
+      await returnFromProvider();
+      expect(world.session).toBe(true);
+      await loseSession();
+    }
+
+    // the first automatic sign-in, and one more at most
+    expect(world.leftFor.length).toBeLessThanOrEqual(2);
+    expect(world.logins).toBeLessThanOrEqual(2);
+
+    expect(currentState()).toBe('portainer.auth');
+    expect(page.auth.state.loginInProgress).toBe(false);
+    expect(page.auth.state.AuthenticationError).toMatch(/automatic sign-in has stopped/);
+    // the provider's logout was never called, and the buttons are there to sign in by hand
+    expect(world.leftFor.every((address) => address === PROVIDER.LoginURL)).toBe(true);
+    expect(page.auth.state.OAuthProviders).toHaveLength(1);
+  });
+
+  it('empties the rest of the session storage when the session is lost', async () => {
+    world.session = true;
+    await open('/#!/users');
+    window.sessionStorage.setItem('something.of.the.session', 'x');
+
+    await loseSession();
+
+    expect(window.sessionStorage.getItem('something.of.the.session')).toBeNull();
   });
 });

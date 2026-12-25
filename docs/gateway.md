@@ -349,6 +349,12 @@ the same identity provider:
 The login screen then goes to the provider at once; the provider recognises the session opened through
 the gateway and returns without asking anything, and the user lands in Portainer.
 
+Set `--trusted-proxies` to the address of the gateway when you turn automatic sign-in on. Every sign-in
+counts against the login rate limit of Portainer (about one per second per address after a short burst,
+then that address is refused for an hour). Without the flag Portainer sees one address, the gateway's, for
+everybody, so a few people signing in at once, or one browser that keeps signing in, can get all users
+refused for an hour. With the flag the limit applies to each user's own address.
+
 The login screen is still shown, with the provider buttons and the internal form according to the
 internal login policy:
 
@@ -358,8 +364,9 @@ internal login policy:
   this place: a parameter after the `#` is lost when the gateway shows its own login first;
 - after a logout the user asked for, in the same browser tab;
 - after one automatic attempt that did not open a session (the provider returned an error, the account was
-  refused), and when a session that was just opened automatically is gone at once, so that a failure never
-  loops.
+  refused), when a session that was just opened automatically is gone at once, and after three automatic
+  sign-ins in the same tab within five minutes, so that a failure never loops. The screen then says that
+  automatic sign-in has stopped in that tab.
 
 A session that expires is renewed without a question while the session at the provider is alive: the
 login screen signs in again and returns to the page that was displayed. This is what automatic sign-in

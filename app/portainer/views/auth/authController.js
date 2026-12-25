@@ -4,7 +4,7 @@ import { dispatchCacheRefreshEvent } from '@/portainer/services/http-request.hel
 import { isSameDocumentUrl, isValidReturnUrl } from '@/portainer/helpers/url-utils';
 import { storeReturnUrl, getReturnUrl, cleanReturnUrl } from '@/react/portainer/helpers/returnUrl';
 import { setLoginOAuthProvider } from '@/react/auth/loginMethod';
-import { autoLoginProvider, markAutoLoginAttempted, sessionDidNotHold } from '@/react/auth/autoLogin';
+import { autoLoginGaveUp, autoLoginProvider, markAutoLoginAttempted } from '@/react/auth/autoLogin';
 
 const NO_RETURN_STATES = ['portainer.logout', 'portainer.auth', 'portainer.init'];
 
@@ -308,10 +308,11 @@ class AuthenticationController {
         return;
       }
 
-      // Signed in automatically moments ago, and here again without a session: say why nothing happens
-      if (!error && !this.Authentication.isAuthenticated() && this.state.showOAuthLogin && sessionDidNotHold()) {
+      // Automatic sign-in is held back because the sessions it opens do not last: say why nothing happens
+      const hasAutoLogin = this.state.OAuthProviders.some((p) => p.AutoLogin);
+      if (!error && !this.Authentication.isAuthenticated() && this.state.showOAuthLogin && hasAutoLogin && autoLoginGaveUp()) {
         this.state.AuthenticationError =
-          'You were signed in, but this browser did not keep the session. The public URL of Portainer may be wrong: an administrator can check it from the address of Portainer itself.';
+          'You were signed in automatically, but the session did not last, so automatic sign-in has stopped in this tab. If it happens to everyone, the public URL of Portainer may be wrong: an administrator can check it from the address of Portainer itself. You can still sign in below.';
       }
 
       this.state.loginInProgress = false;

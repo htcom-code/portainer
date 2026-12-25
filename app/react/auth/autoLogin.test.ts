@@ -6,7 +6,12 @@ import {
 } from '@/react/portainer/settings/types';
 
 import {
+  AUTO_LOGIN_WINDOW_MS,
+  autoLoginGaveUp,
   autoLoginProvider,
+  keepAutoLoginMarkers,
+  MAX_AUTO_LOGINS,
+  tooManyAutoLogins,
   isAutoLoginSkipped,
   markAutoLoginAttempted,
   markLoggedOut,
@@ -148,6 +153,95 @@ describe('autoLoginProvider', () => {
 
     // ...and the login screen again a moment later, without a session
     expect(sessionDidNotHold()).toBe(true);
+    expect(autoLoginProvider({ oauthActive: true, providers })).toBeUndefined();
+  });
+});
+
+describe('counting automatic sign-ins', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+  });
+
+  it('stops after a few automatic sign-ins in a few minutes, however long each session lasted', () => {
+    const start = Date.now();
+    const minute = 60 * 1000;
+
+    // three rounds: sign in automatically, work for more than a minute, lose the session
+    for (let round = 0; round < MAX_AUTO_LOGINS; round += 1) {
+      const now = start + round * 1.5 * minute;
+
+      expect(
+        autoLoginProvider({ oauthActive: true, providers, now }),
+        `round ${round + 1}`
+      ).toBe(gateway);
+      markAutoLoginAttempted(now);
+      resetAutoLogin();
+    }
+
+    const fourth = start + MAX_AUTO_LOGINS * 1.5 * minute;
+    expect(sessionDidNotHold(fourth)).toBe(false);
+    expect(tooManyAutoLogins(fourth)).toBe(true);
+    expect(autoLoginGaveUp(fourth)).toBe(true);
+    expect(
+      autoLoginProvider({ oauthActive: true, providers, now: fourth })
+    ).toBeUndefined();
+
+    // and resumes once those sign-ins are old enough
+    const later = start + AUTO_LOGIN_WINDOW_MS + 4 * minute;
+    expect(tooManyAutoLogins(later)).toBe(false);
+    expect(
+      autoLoginProvider({ oauthActive: true, providers, now: later })
+    ).toBe(gateway);
+  });
+
+  it('ignores a history it cannot read', () => {
+    window.sessionStorage.setItem(
+      'portainer.OAUTH_AUTO_LOGIN_HISTORY',
+      'not json'
+    );
+    expect(tooManyAutoLogins()).toBe(false);
+
+    window.sessionStorage.setItem(
+      'portainer.OAUTH_AUTO_LOGIN_HISTORY',
+      JSON.stringify({ a: 1 })
+    );
+    expect(tooManyAutoLogins()).toBe(false);
+  });
+});
+
+describe('keepAutoLoginMarkers', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+  });
+
+  it('keeps the markers, and only them, when the session storage is emptied', () => {
+    markAutoLoginAttempted();
+    resetAutoLogin();
+    markLoggedOut();
+    window.sessionStorage.setItem('some.session.data', 'secret');
+
+    keepAutoLoginMarkers(() => window.sessionStorage.clear());
+
+    expect(window.sessionStorage.getItem('some.session.data')).toBeNull();
+    expect(sessionDidNotHold()).toBe(true);
+    expect(autoLoginProvider({ oauthActive: true, providers })).toBeUndefined();
+    expect(
+      Object.keys(window.sessionStorage).every((key) =>
+        key.startsWith('portainer.OAUTH_AUTO_LOGIN_')
+      )
+    ).toBe(true);
+  });
+
+  it('puts them back even when emptying fails', () => {
+    markLoggedOut();
+
+    expect(() =>
+      keepAutoLoginMarkers(() => {
+        window.sessionStorage.clear();
+        throw new Error('boom');
+      })
+    ).toThrow('boom');
+
     expect(autoLoginProvider({ oauthActive: true, providers })).toBeUndefined();
   });
 });

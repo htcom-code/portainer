@@ -370,7 +370,7 @@ describe('onInit', () => {
 
       expect($window.location.href).toBe(AUTH_URL);
       expect(controller.state.loginInProgress).toBe(false);
-      expect(controller.state.AuthenticationError).toMatch(/did not keep the session/);
+      expect(controller.state.AuthenticationError).toMatch(/the session did not last/);
     });
 
     it('does nothing for a user who is already signed in', async () => {
