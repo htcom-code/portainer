@@ -634,6 +634,13 @@
       "URL": ""
     },
     "LogoURL": "",
+    "MCPSettings": {
+      "AllowWrites": false,
+      "DisableGuidance": false,
+      "EnableProxy": false,
+      "ExposeSecretValues": false,
+      "Profiles": null
+    },
     "OAuthProviders": [],
     "OAuthSettings": {
       "AccessTokenURI": "",

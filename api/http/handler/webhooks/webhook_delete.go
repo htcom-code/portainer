@@ -11,6 +11,7 @@ import (
 	"github.com/portainer/portainer/pkg/libhttp/response"
 )
 
+// @id WebhookDelete
 // @summary Delete a webhook
 // @description **Access policy**: authenticated
 // @security ApiKeyAuth

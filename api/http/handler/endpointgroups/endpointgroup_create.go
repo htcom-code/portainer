@@ -34,6 +34,7 @@ func (payload *endpointGroupCreatePayload) Validate(r *http.Request) error {
 	return nil
 }
 
+// @id EndpointGroupCreate
 // @summary Create an Environment(Endpoint) Group
 // @description Create a new environment(endpoint) group.
 // @description **Access policy**: administrator

@@ -1,0 +1,293 @@
+package mcp
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/portainer/portainer/api/http/inprocess"
+
+	"github.com/segmentio/encoding/json"
+)
+
+const (
+	dockerProxyToolName     = "docker_proxy"
+	kubernetesProxyToolName = "kubernetes_proxy"
+
+	// maxErrorBody bounds the body of a failed response in a tool error, in
+	// characters: the response cap does not apply to errors.
+	maxErrorBody = 2000
+)
+
+// blockedHeaders may not be set by a caller. The first three carry
+// credentials and Host is a routing override; none has a use against the
+// Docker or Kubernetes API through Portainer.
+var blockedHeaders = map[string]bool{"x-api-key": true, "authorization": true, "cookie": true, "host": true}
+
+var errReadOnlyProxy = errors.New("only GET requests are allowed in read-only mode")
+
+const proxyBodyDescription = "Request body for POST/PUT/PATCH: pass the JSON object directly, or a raw " +
+	"string forwarded as-is. Content-Type defaults to application/json when a " +
+	"body is sent without one; set `headers` to override (e.g. merge-patch)."
+
+var proxyInputSchema = mustJSON(map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"environment_id": map[string]any{"type": "integer", "description": "Portainer environment ID"},
+		"path":           map[string]any{"type": "string", "description": "API path with leading slash, e.g. /containers/json or /api/v1/pods"},
+		"method":         map[string]any{"type": "string", "description": "HTTP method", "default": http.MethodGet},
+		"query_params":   map[string]any{"type": "object", "description": "Query parameters", "additionalProperties": true},
+		"headers":        map[string]any{"type": "object", "description": "Extra request headers", "additionalProperties": true},
+		"body":           map[string]any{"description": proxyBodyDescription},
+		selectArgument:   map[string]any{"type": "string", "description": selectDescription},
+	},
+	"required": []string{"environment_id", "path"},
+})
+
+func proxyTools(readOnly bool) []Tool {
+	return []Tool{
+		{
+			Name:  dockerProxyToolName,
+			Title: "Docker API proxy",
+			Description: "Proxy a Docker Engine API request through Portainer for a given environment. " +
+				"The `path` is forwarded as-is to the Docker daemon (e.g. /containers/json, " +
+				"/images/json, /containers/{id}/json). Pass a JMESPath `select` to project just " +
+				"the fields you need — raw Docker payloads are large. " +
+				"Example for /containers/json: `[].{id:Id,name:Names[0],state:State,image:Image}`.",
+			InputSchema: proxyInputSchema,
+			// Honest only because read-only mode rejects everything but GET.
+			ReadOnly: readOnly,
+			proxy:    &proxyTarget{kind: "docker", readOnly: readOnly},
+		},
+		{
+			Name:  kubernetesProxyToolName,
+			Title: "Kubernetes API proxy",
+			Description: "Proxy a Kubernetes API request through Portainer for a given environment. " +
+				"The `path` is forwarded as-is to the K8s API server (e.g. /api/v1/pods, " +
+				"/apis/apps/v1/namespaces/default/deployments). K8s payloads are noisy — " +
+				"`metadata.managedFields` alone is often 30-70% of an object — so pass a " +
+				"JMESPath `select` to project just what you need. Example for /api/v1/pods: " +
+				"`items[].{name:metadata.name,ns:metadata.namespace,phase:status.phase,node:spec.nodeName}`.",
+			InputSchema: proxyInputSchema,
+			ReadOnly:    readOnly,
+			proxy:       &proxyTarget{kind: "kubernetes", readOnly: readOnly},
+		},
+	}
+}
+
+// proxyTarget is the Docker or Kubernetes API of an environment, reached
+// through Portainer's own environment proxy routes.
+type proxyTarget struct {
+	kind     string
+	readOnly bool
+}
+
+type proxyCall struct {
+	method string
+	path   string
+	req    *inprocess.Request
+	// secrets is set when the request addresses Kubernetes Secrets: its
+	// response is only returned in a form that can be redacted.
+	secrets bool
+}
+
+func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage) (*proxyCall, error) {
+	var environmentID int
+	if err := json.Unmarshal(arguments["environment_id"], &environmentID); err != nil || isAbsent(arguments["environment_id"]) {
+		return nil, errors.New("environment_id must be an integer")
+	}
+
+	path := scalarText(arguments["path"])
+	if err := validateProxyPath(path); err != nil {
+		return nil, err
+	}
+
+	method := http.MethodGet
+	if !isAbsent(arguments["method"]) {
+		method = strings.ToUpper(scalarText(arguments["method"]))
+	}
+
+	if p.readOnly && method != http.MethodGet {
+		return nil, errReadOnlyProxy
+	}
+
+	query, err := coerceParamMap(arguments["query_params"])
+	if err != nil {
+		return nil, fmt.Errorf("query_params: %w", err)
+	}
+
+	headers, err := coerceParamMap(arguments["headers"])
+	if err != nil {
+		return nil, fmt.Errorf("headers: %w", err)
+	}
+
+	body, err := coerceProxyBody(arguments["body"])
+	if err != nil {
+		return nil, err
+	}
+
+	req := &inprocess.Request{
+		Method: method,
+		Path:   "/endpoints/" + strconv.Itoa(environmentID) + "/" + p.kind + path,
+		Query:  url.Values{},
+		Header: http.Header{},
+		Body:   body,
+	}
+
+	for key, value := range query {
+		req.Query.Set(key, value)
+	}
+
+	for key, value := range headers {
+		if blockedHeaders[strings.ToLower(key)] {
+			return nil, fmt.Errorf("header %q is not allowed", key)
+		}
+
+		req.Header.Set(key, value)
+	}
+
+	// Docker refuses a body without a media type rather than assuming JSON.
+	if len(body) > 0 && req.Header.Get("Content-Type") == "" {
+		req.Header.Set("Content-Type", jsonMediaType)
+	}
+
+	call := &proxyCall{method: method, path: path, req: req}
+
+	if p.kind == "kubernetes" {
+		if err := restrictKubernetesRequest(call); err != nil {
+			return nil, err
+		}
+	}
+
+	return call, nil
+}
+
+var (
+	errKubernetesAccept = errors.New("header \"Accept\" is not allowed: the Kubernetes API is always asked for JSON")
+	errKubernetesWatch  = errors.New("watch requests are not supported; list the resources instead")
+)
+
+// restrictKubernetesRequest keeps the response of the Kubernetes API in the
+// one form that redaction understands: a single JSON document. The API would
+// otherwise return a Secret as YAML or protobuf on request, or as a stream of
+// watch events, and none of those can be redacted here. Endpoints that only
+// produce text, such as pod logs, ignore the Accept header and keep working.
+func restrictKubernetesRequest(call *proxyCall) error {
+	if call.req.Header.Get("Accept") != "" {
+		return errKubernetesAccept
+	}
+
+	call.req.Header.Set("Accept", jsonMediaType)
+
+	// The path starts with a slash: /api/v1/... or /apis/<group>/<version>/...
+	segments := strings.Split(strings.ToLower(call.path), "/")
+
+	// The deprecated watch paths: /api/v1/watch/... and /apis/<g>/<v>/watch/...
+	legacyWatch := (len(segments) > 3 && segments[1] == "api" && segments[3] == "watch") ||
+		(len(segments) > 4 && segments[1] == "apis" && segments[4] == "watch")
+
+	if watch := strings.ToLower(call.req.Query.Get("watch")); (watch != "" && watch != "false" && watch != "0") || legacyWatch {
+		return errKubernetesWatch
+	}
+
+	call.secrets = slices.Contains(segments, "secrets")
+
+	return nil
+}
+
+func validateProxyPath(path string) error {
+	if !strings.HasPrefix(path, "/") {
+		return errors.New("path must start with a leading slash")
+	}
+
+	if strings.ContainsAny(path, "?#") {
+		return errors.New("path must not contain '?' or '#'; use `query_params` for query strings")
+	}
+
+	if slices.Contains(strings.Split(path, "/"), "..") {
+		return errors.New("path must not contain '..' segments")
+	}
+
+	return nil
+}
+
+// coerceParamMap accepts query parameters or headers as a JSON object, or as
+// a string that holds one, which is how some clients send object arguments.
+// Values become their wire form: strings as they are, anything else as JSON
+// text, so that a nested object turns into the JSON string that the Docker
+// `filters` parameter expects. Null values are dropped.
+func coerceParamMap(value json.RawMessage) (map[string]string, error) {
+	if isAbsent(value) {
+		return nil, nil
+	}
+
+	var encoded string
+	if err := json.Unmarshal(value, &encoded); err == nil {
+		value = json.RawMessage(encoded)
+	}
+
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(value, &object); err != nil {
+		return nil, fmt.Errorf("expected a JSON object: %w", err)
+	}
+
+	out := make(map[string]string, len(object))
+
+	for key, item := range object {
+		if !isAbsent(item) {
+			out[key] = scalarText(item)
+		}
+	}
+
+	return out, nil
+}
+
+// coerceProxyBody returns the request body as it goes on the wire. An object
+// or array is forwarded as JSON and a string verbatim, except for the one
+// shape that is never meant: a string holding a JSON string that itself holds
+// an object or array, that is a payload encoded twice, which Docker rejects
+// with an opaque unmarshalling error.
+func coerceProxyBody(value json.RawMessage) ([]byte, error) {
+	if isAbsent(value) {
+		return nil, nil
+	}
+
+	value = bytes.TrimSpace(value)
+
+	switch value[0] {
+	case '{', '[':
+		return value, nil
+	case '"':
+	default:
+		return nil, errors.New("body must be a string or a JSON object or array")
+	}
+
+	var text string
+	if err := json.Unmarshal(value, &text); err != nil {
+		return nil, fmt.Errorf("body: %w", err)
+	}
+
+	var inner string
+	if err := json.Unmarshal([]byte(text), &inner); err == nil {
+		trimmed := strings.TrimSpace(inner)
+		if json.Valid([]byte(trimmed)) && trimmed != "" && (trimmed[0] == '{' || trimmed[0] == '[') {
+			return nil, errors.New("body is a JSON-encoded string containing JSON (encoded twice); send the object itself, or a string encoded once")
+		}
+	}
+
+	return []byte(text), nil
+}
+
+func mustJSON(value any) json.RawMessage {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		panic(err)
+	}
+
+	return encoded
+}

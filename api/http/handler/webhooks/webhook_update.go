@@ -20,6 +20,7 @@ func (payload *webhookUpdatePayload) Validate(r *http.Request) error {
 	return nil
 }
 
+// @id WebhookUpdate
 // @summary Update a webhook
 // @description **Access policy**: authenticated
 // @security ApiKeyAuth

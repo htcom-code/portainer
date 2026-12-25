@@ -1597,6 +1597,7 @@ paths:
       description: |-
         Create a new environment(endpoint) group.
         **Access policy**: administrator
+      operationId: EndpointGroupCreate
       requestBody:
         content:
           application/json:
@@ -1653,6 +1654,7 @@ paths:
       description: |-
         Retrieve details abont an environment(endpoint) group.
         **Access policy**: administrator
+      operationId: EndpointGroupInspect
       parameters:
         - description: Environment(Endpoint) group identifier
           in: path
@@ -11799,6 +11801,7 @@ paths:
   /webhooks:
     get:
       description: "**Access policy**: authenticated"
+      operationId: WebhookList
       parameters:
         - description: Filters (json-string)
           example: '{"EndpointID":1,"ResourceID":"abc12345-abcd-2345-ab12-58005b4a0260"}'
@@ -11827,6 +11830,7 @@ paths:
         - webhooks
     post:
       description: "**Access policy**: authenticated"
+      operationId: WebhookCreate
       requestBody:
         content:
           application/json:
@@ -11856,6 +11860,7 @@ paths:
   "/webhooks/{id}":
     delete:
       description: "**Access policy**: authenticated"
+      operationId: WebhookDelete
       parameters:
         - description: Webhook id
           in: path
@@ -11880,6 +11885,7 @@ paths:
       description: |-
         Acts on a passed in token UUID to restart the docker service
         **Access policy**: public
+      operationId: WebhookExecute
       parameters:
         - description: Webhook token
           in: path
@@ -11899,6 +11905,7 @@ paths:
         - webhooks
     put:
       description: "**Access policy**: authenticated"
+      operationId: WebhookUpdate
       parameters:
         - description: Webhook id
           in: path
@@ -16804,6 +16811,52 @@ components:
           example: myldap.domain.tld:389
           type: string
       type: object
+    portainer.MCPSettings:
+      properties:
+        AllowWrites:
+          description: |-
+            AllowWrites serves the tools that change state. When false the
+            endpoint is read-only: only GET and HEAD operations are served and
+            the proxy tools accept GET only. With writes allowed a caller can
+            deploy arbitrary workloads, so the other restrictions no longer
+            bound what it can reach.
+          example: false
+          type: boolean
+        DisableGuidance:
+          description: |-
+            DisableGuidance stops the operating guide from being delivered in
+            place of the first tool call of a caller.
+          example: false
+          type: boolean
+        EnableProxy:
+          description: |-
+            EnableProxy serves the docker_proxy and kubernetes_proxy tools,
+            which forward arbitrary requests to the Docker and Kubernetes API
+            of an environment.
+          example: false
+          type: boolean
+        ExposeSecretValues:
+          description: |-
+            ExposeSecretValues returns secret values instead of replacing them
+            with [REDACTED]. Redaction covers the values of environment
+            variables, the data of Kubernetes Secrets, edge keys and webhook
+            tokens in JSON responses. It does not cover ConfigMaps, stack and
+            compose files, Helm values, logs or any response that is not JSON:
+            those are returned as the API returns them, whatever this setting.
+          example: false
+          type: boolean
+        Profiles:
+          description: |-
+            Profiles selects the groups of tools that are served: BASE, DOCKER,
+            KUBERNETES, GITOPS, EDGE, ADMIN, or ALL. When empty the default
+            applies: BASE, DOCKER, KUBERNETES, GITOPS.
+          example:
+            - BASE
+            - DOCKER
+          items:
+            type: string
+          type: array
+      type: object
     portainer.MembershipRole:
       enum:
         - 0
@@ -17327,6 +17380,10 @@ components:
             empty string
           example: https://mycompany.mydomain.tld/logo.png
           type: string
+        MCPSettings:
+          allOf:
+            - $ref: "#/components/schemas/portainer.MCPSettings"
+          description: MCPSettings configures what the MCP endpoint offers.
         OAuthProviders:
           description: OAuth providers offered on the login screen. OAuthSettings mirrors
             the first entry for older clients
@@ -18685,6 +18742,40 @@ components:
       type: object
     roar.Roar-portainer_EndpointID:
       type: object
+    settings.mcpSettingsUpdatePayload:
+      properties:
+        AllowWrites:
+          description: AllowWrites serves the tools that change state; when false the
+            endpoint is read-only
+          example: false
+          type: boolean
+        DisableGuidance:
+          description: DisableGuidance stops the operating guide from being delivered in
+            place of the first tool call of a caller
+          example: false
+          type: boolean
+        EnableProxy:
+          description: EnableProxy serves the docker_proxy and kubernetes_proxy tools
+          example: false
+          type: boolean
+        ExposeSecretValues:
+          description: ExposeSecretValues returns environment variable values, Kubernetes
+            Secret data, edge keys and webhook tokens instead of [REDACTED];
+            ConfigMaps, stack files, Helm values, logs and non-JSON responses
+            are never redacted
+          example: false
+          type: boolean
+        Profiles:
+          description: "Profiles selects the groups of tools that are served: BASE,
+            DOCKER, KUBERNETES, GITOPS, EDGE, ADMIN or ALL; an empty list
+            restores the default"
+          example:
+            - BASE
+            - DOCKER
+          items:
+            type: string
+          type: array
+      type: object
     settings.publicOAuthProvider:
       properties:
         ID:
@@ -18869,6 +18960,11 @@ components:
             empty string
           example: https://mycompany.mydomain.tld/logo.png
           type: string
+        MCPSettings:
+          allOf:
+            - $ref: "#/components/schemas/settings.mcpSettingsUpdatePayload"
+          description: MCPSettings configures what the MCP endpoint offers; only the
+            fields that are present are changed
         OAuthProviders:
           description: >-
             OAuth providers offered on the login screen. Replaces the whole

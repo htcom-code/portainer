@@ -120,9 +120,6 @@ import type {
   DeleteServiceAccountsData,
   DeleteServiceAccountsErrors,
   DeleteServiceAccountsResponses,
-  DeleteWebhooksByIdData,
-  DeleteWebhooksByIdErrors,
-  DeleteWebhooksByIdResponses,
   DescribeResourceData,
   DescribeResourceErrors,
   DescribeResourceResponses,
@@ -243,12 +240,18 @@ import type {
   EndpointGroupAddEndpointData,
   EndpointGroupAddEndpointErrors,
   EndpointGroupAddEndpointResponses,
+  EndpointGroupCreateData,
+  EndpointGroupCreateErrors,
+  EndpointGroupCreateResponses,
   EndpointGroupDeleteData,
   EndpointGroupDeleteEndpointData,
   EndpointGroupDeleteEndpointErrors,
   EndpointGroupDeleteEndpointResponses,
   EndpointGroupDeleteErrors,
   EndpointGroupDeleteResponses,
+  EndpointGroupInspectData,
+  EndpointGroupInspectErrors,
+  EndpointGroupInspectResponses,
   EndpointGroupListData,
   EndpointGroupListErrors,
   EndpointGroupListResponses,
@@ -345,9 +348,6 @@ import type {
   GetApplicationsResourcesData,
   GetApplicationsResourcesErrors,
   GetApplicationsResourcesResponses,
-  GetEndpointGroupsByIdData,
-  GetEndpointGroupsByIdErrors,
-  GetEndpointGroupsByIdResponses,
   GetKubernetesConfigData,
   GetKubernetesConfigErrors,
   GetKubernetesConfigMapData,
@@ -474,9 +474,6 @@ import type {
   GetKubernetesVolumesInNamespaceData,
   GetKubernetesVolumesInNamespaceErrors,
   GetKubernetesVolumesInNamespaceResponses,
-  GetWebhooksData,
-  GetWebhooksErrors,
-  GetWebhooksResponses,
   GetWebsocketAttachData,
   GetWebsocketAttachErrors,
   GetWebsocketAttachResponses,
@@ -580,21 +577,9 @@ import type {
   PatchKubernetesDeploymentData,
   PatchKubernetesDeploymentErrors,
   PatchKubernetesDeploymentResponses,
-  PostEndpointGroupsData,
-  PostEndpointGroupsErrors,
-  PostEndpointGroupsResponses,
   PostEndpointsByIdDockerV2BrowsePutData,
   PostEndpointsByIdDockerV2BrowsePutErrors,
   PostEndpointsByIdDockerV2BrowsePutResponses,
-  PostWebhooksByIdData,
-  PostWebhooksByIdErrors,
-  PostWebhooksByIdResponses,
-  PostWebhooksData,
-  PostWebhooksErrors,
-  PostWebhooksResponses,
-  PutWebhooksByIdData,
-  PutWebhooksByIdErrors,
-  PutWebhooksByIdResponses,
   RegistryConfigureData,
   RegistryConfigureErrors,
   RegistryConfigureResponses,
@@ -859,9 +844,24 @@ import type {
   ValidateOAuthData,
   ValidateOAuthErrors,
   ValidateOAuthResponses,
+  WebhookCreateData,
+  WebhookCreateErrors,
+  WebhookCreateResponses,
+  WebhookDeleteData,
+  WebhookDeleteErrors,
+  WebhookDeleteResponses,
+  WebhookExecuteData,
+  WebhookExecuteErrors,
+  WebhookExecuteResponses,
   WebhookInvokeData,
   WebhookInvokeErrors,
   WebhookInvokeResponses,
+  WebhookListData,
+  WebhookListErrors,
+  WebhookListResponses,
+  WebhookUpdateData,
+  WebhookUpdateErrors,
+  WebhookUpdateResponses,
 } from './types.gen';
 import {
   zAuthenticateUserBody,
@@ -955,7 +955,6 @@ import {
   zDeleteServiceAccountsBody,
   zDeleteServiceAccountsPath,
   zDeleteServiceAccountsResponse,
-  zDeleteWebhooksByIdPath,
   zDescribeResourcePath,
   zDescribeResourceQuery,
   zDescribeResourceResponse,
@@ -1045,10 +1044,15 @@ import {
   zEndpointForceUpdateServiceResponse,
   zEndpointGroupAddEndpointPath,
   zEndpointGroupAddEndpointResponse,
+  zEndpointGroupCreateBody,
+  zEndpointGroupCreateResponse,
   zEndpointGroupDeleteEndpointPath,
   zEndpointGroupDeleteEndpointResponse,
   zEndpointGroupDeletePath,
   zEndpointGroupDeleteResponse,
+  zEndpointGroupInspectPath,
+  zEndpointGroupInspectQuery,
+  zEndpointGroupInspectResponse,
   zEndpointGroupListQuery,
   zEndpointGroupListResponse,
   zEndpointGroupUpdateBody,
@@ -1126,9 +1130,6 @@ import {
   zGetApplicationsResourcesPath,
   zGetApplicationsResourcesQuery,
   zGetApplicationsResourcesResponse,
-  zGetEndpointGroupsByIdPath,
-  zGetEndpointGroupsByIdQuery,
-  zGetEndpointGroupsByIdResponse,
   zGetKubernetesConfigMapPath,
   zGetKubernetesConfigMapResponse,
   zGetKubernetesConfigQuery,
@@ -1223,8 +1224,6 @@ import {
   zGetKubernetesVolumesInNamespacePath,
   zGetKubernetesVolumesInNamespaceQuery,
   zGetKubernetesVolumesInNamespaceResponse,
-  zGetWebhooksQuery,
-  zGetWebhooksResponse,
   zGetWebsocketAttachQuery,
   zGetWebsocketExecQuery,
   zGetWebsocketKubernetesShellQuery,
@@ -1300,18 +1299,10 @@ import {
   zPatchKubernetesDeploymentBody,
   zPatchKubernetesDeploymentPath,
   zPatchKubernetesDeploymentResponse,
-  zPostEndpointGroupsBody,
-  zPostEndpointGroupsResponse,
   zPostEndpointsByIdDockerV2BrowsePutBody,
   zPostEndpointsByIdDockerV2BrowsePutPath,
   zPostEndpointsByIdDockerV2BrowsePutQuery,
   zPostEndpointsByIdDockerV2BrowsePutResponse,
-  zPostWebhooksBody,
-  zPostWebhooksByIdPath,
-  zPostWebhooksResponse,
-  zPutWebhooksByIdBody,
-  zPutWebhooksByIdPath,
-  zPutWebhooksByIdResponse,
   zRegistryConfigureBody,
   zRegistryConfigurePath,
   zRegistryConfigureResponse,
@@ -1521,7 +1512,16 @@ import {
   zUserUpdateResponse,
   zValidateOAuthBody,
   zValidateOAuthResponse,
+  zWebhookCreateBody,
+  zWebhookCreateResponse,
+  zWebhookDeletePath,
+  zWebhookExecutePath,
   zWebhookInvokePath,
+  zWebhookListQuery,
+  zWebhookListResponse,
+  zWebhookUpdateBody,
+  zWebhookUpdatePath,
+  zWebhookUpdateResponse,
 } from './zod.gen';
 
 export type Options<
@@ -3134,29 +3134,29 @@ export const endpointGroupList = <ThrowOnError extends boolean = true>(
  * Create a new environment(endpoint) group.
  * **Access policy**: administrator
  */
-export const postEndpointGroups = <ThrowOnError extends boolean = true>(
-  options: Options<PostEndpointGroupsData, ThrowOnError>
+export const endpointGroupCreate = <ThrowOnError extends boolean = true>(
+  options: Options<EndpointGroupCreateData, ThrowOnError>
 ): RequestResult<
-  PostEndpointGroupsResponses,
-  PostEndpointGroupsErrors,
+  EndpointGroupCreateResponses,
+  EndpointGroupCreateErrors,
   ThrowOnError
 > =>
   (options.client ?? client).post<
-    PostEndpointGroupsResponses,
-    PostEndpointGroupsErrors,
+    EndpointGroupCreateResponses,
+    EndpointGroupCreateErrors,
     ThrowOnError
   >({
     requestValidator: async (data) =>
       await z
         .object({
-          body: zPostEndpointGroupsBody,
+          body: zEndpointGroupCreateBody,
           path: z.never().optional(),
           query: z.never().optional(),
         })
         .parseAsync(data),
     responseType: 'json',
     responseValidator: async (data) =>
-      await zPostEndpointGroupsResponse.parseAsync(data),
+      await zEndpointGroupCreateResponse.parseAsync(data),
     security: [
       { name: 'X-API-KEY', type: 'apiKey' },
       { name: 'Authorization', type: 'apiKey' },
@@ -3211,29 +3211,29 @@ export const endpointGroupDelete = <ThrowOnError extends boolean = true>(
  * Retrieve details abont an environment(endpoint) group.
  * **Access policy**: administrator
  */
-export const getEndpointGroupsById = <ThrowOnError extends boolean = true>(
-  options: Options<GetEndpointGroupsByIdData, ThrowOnError>
+export const endpointGroupInspect = <ThrowOnError extends boolean = true>(
+  options: Options<EndpointGroupInspectData, ThrowOnError>
 ): RequestResult<
-  GetEndpointGroupsByIdResponses,
-  GetEndpointGroupsByIdErrors,
+  EndpointGroupInspectResponses,
+  EndpointGroupInspectErrors,
   ThrowOnError
 > =>
   (options.client ?? client).get<
-    GetEndpointGroupsByIdResponses,
-    GetEndpointGroupsByIdErrors,
+    EndpointGroupInspectResponses,
+    EndpointGroupInspectErrors,
     ThrowOnError
   >({
     requestValidator: async (data) =>
       await z
         .object({
           body: z.never().optional(),
-          path: zGetEndpointGroupsByIdPath,
-          query: zGetEndpointGroupsByIdQuery.optional(),
+          path: zEndpointGroupInspectPath,
+          query: zEndpointGroupInspectQuery.optional(),
         })
         .parseAsync(data),
     responseType: 'json',
     responseValidator: async (data) =>
-      await zGetEndpointGroupsByIdResponse.parseAsync(data),
+      await zEndpointGroupInspectResponse.parseAsync(data),
     security: [
       { name: 'X-API-KEY', type: 'apiKey' },
       { name: 'Authorization', type: 'apiKey' },
@@ -11914,12 +11914,12 @@ export const currentUserInspect = <ThrowOnError extends boolean = true>(
  *
  * **Access policy**: authenticated
  */
-export const getWebhooks = <ThrowOnError extends boolean = true>(
-  options?: Options<GetWebhooksData, ThrowOnError>
-): RequestResult<GetWebhooksResponses, GetWebhooksErrors, ThrowOnError> =>
+export const webhookList = <ThrowOnError extends boolean = true>(
+  options?: Options<WebhookListData, ThrowOnError>
+): RequestResult<WebhookListResponses, WebhookListErrors, ThrowOnError> =>
   (options?.client ?? client).get<
-    GetWebhooksResponses,
-    GetWebhooksErrors,
+    WebhookListResponses,
+    WebhookListErrors,
     ThrowOnError
   >({
     requestValidator: async (data) =>
@@ -11927,12 +11927,12 @@ export const getWebhooks = <ThrowOnError extends boolean = true>(
         .object({
           body: z.never().optional(),
           path: z.never().optional(),
-          query: zGetWebhooksQuery.optional(),
+          query: zWebhookListQuery.optional(),
         })
         .parseAsync(data),
     responseType: 'json',
     responseValidator: async (data) =>
-      await zGetWebhooksResponse.parseAsync(data),
+      await zWebhookListResponse.parseAsync(data),
     security: [
       { name: 'X-API-KEY', type: 'apiKey' },
       { name: 'Authorization', type: 'apiKey' },
@@ -11946,25 +11946,25 @@ export const getWebhooks = <ThrowOnError extends boolean = true>(
  *
  * **Access policy**: authenticated
  */
-export const postWebhooks = <ThrowOnError extends boolean = true>(
-  options: Options<PostWebhooksData, ThrowOnError>
-): RequestResult<PostWebhooksResponses, PostWebhooksErrors, ThrowOnError> =>
+export const webhookCreate = <ThrowOnError extends boolean = true>(
+  options: Options<WebhookCreateData, ThrowOnError>
+): RequestResult<WebhookCreateResponses, WebhookCreateErrors, ThrowOnError> =>
   (options.client ?? client).post<
-    PostWebhooksResponses,
-    PostWebhooksErrors,
+    WebhookCreateResponses,
+    WebhookCreateErrors,
     ThrowOnError
   >({
     requestValidator: async (data) =>
       await z
         .object({
-          body: zPostWebhooksBody,
+          body: zWebhookCreateBody,
           path: z.never().optional(),
           query: z.never().optional(),
         })
         .parseAsync(data),
     responseType: 'json',
     responseValidator: async (data) =>
-      await zPostWebhooksResponse.parseAsync(data),
+      await zWebhookCreateResponse.parseAsync(data),
     security: [
       { name: 'X-API-KEY', type: 'apiKey' },
       { name: 'Authorization', type: 'apiKey' },
@@ -11982,23 +11982,19 @@ export const postWebhooks = <ThrowOnError extends boolean = true>(
  *
  * **Access policy**: authenticated
  */
-export const deleteWebhooksById = <ThrowOnError extends boolean = true>(
-  options: Options<DeleteWebhooksByIdData, ThrowOnError>
-): RequestResult<
-  DeleteWebhooksByIdResponses,
-  DeleteWebhooksByIdErrors,
-  ThrowOnError
-> =>
+export const webhookDelete = <ThrowOnError extends boolean = true>(
+  options: Options<WebhookDeleteData, ThrowOnError>
+): RequestResult<WebhookDeleteResponses, WebhookDeleteErrors, ThrowOnError> =>
   (options.client ?? client).delete<
-    DeleteWebhooksByIdResponses,
-    DeleteWebhooksByIdErrors,
+    WebhookDeleteResponses,
+    WebhookDeleteErrors,
     ThrowOnError
   >({
     requestValidator: async (data) =>
       await z
         .object({
           body: z.never().optional(),
-          path: zDeleteWebhooksByIdPath,
+          path: zWebhookDeletePath,
           query: z.never().optional(),
         })
         .parseAsync(data),
@@ -12016,23 +12012,19 @@ export const deleteWebhooksById = <ThrowOnError extends boolean = true>(
  * Acts on a passed in token UUID to restart the docker service
  * **Access policy**: public
  */
-export const postWebhooksById = <ThrowOnError extends boolean = true>(
-  options: Options<PostWebhooksByIdData, ThrowOnError>
-): RequestResult<
-  PostWebhooksByIdResponses,
-  PostWebhooksByIdErrors,
-  ThrowOnError
-> =>
+export const webhookExecute = <ThrowOnError extends boolean = true>(
+  options: Options<WebhookExecuteData, ThrowOnError>
+): RequestResult<WebhookExecuteResponses, WebhookExecuteErrors, ThrowOnError> =>
   (options.client ?? client).post<
-    PostWebhooksByIdResponses,
-    PostWebhooksByIdErrors,
+    WebhookExecuteResponses,
+    WebhookExecuteErrors,
     ThrowOnError
   >({
     requestValidator: async (data) =>
       await z
         .object({
           body: z.never().optional(),
-          path: zPostWebhooksByIdPath,
+          path: zWebhookExecutePath,
           query: z.never().optional(),
         })
         .parseAsync(data),
@@ -12045,29 +12037,25 @@ export const postWebhooksById = <ThrowOnError extends boolean = true>(
  *
  * **Access policy**: authenticated
  */
-export const putWebhooksById = <ThrowOnError extends boolean = true>(
-  options: Options<PutWebhooksByIdData, ThrowOnError>
-): RequestResult<
-  PutWebhooksByIdResponses,
-  PutWebhooksByIdErrors,
-  ThrowOnError
-> =>
+export const webhookUpdate = <ThrowOnError extends boolean = true>(
+  options: Options<WebhookUpdateData, ThrowOnError>
+): RequestResult<WebhookUpdateResponses, WebhookUpdateErrors, ThrowOnError> =>
   (options.client ?? client).put<
-    PutWebhooksByIdResponses,
-    PutWebhooksByIdErrors,
+    WebhookUpdateResponses,
+    WebhookUpdateErrors,
     ThrowOnError
   >({
     requestValidator: async (data) =>
       await z
         .object({
-          body: zPutWebhooksByIdBody,
-          path: zPutWebhooksByIdPath,
+          body: zWebhookUpdateBody,
+          path: zWebhookUpdatePath,
           query: z.never().optional(),
         })
         .parseAsync(data),
     responseType: 'json',
     responseValidator: async (data) =>
-      await zPutWebhooksByIdResponse.parseAsync(data),
+      await zWebhookUpdateResponse.parseAsync(data),
     security: [
       { name: 'X-API-KEY', type: 'apiKey' },
       { name: 'Authorization', type: 'apiKey' },

@@ -4,8 +4,14 @@
 package mcp
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -32,38 +38,48 @@ type Handler struct {
 	dataStore      dataservices.DataStore
 	dispatcher     *inprocess.Dispatcher
 	trustedOrigins csrf.TrustedOrigins
+	gate           *guidanceGate
+	tools          []Tool
+
+	// One MCP server per combination of settings that changes the tool set.
+	// The settings can change at any time, the tools of a server cannot.
+	mu      sync.Mutex
+	servers map[string]*mcpsdk.Server
 }
 
-// NewHandler creates a handler that serves the given tools at /mcp. The
-// dispatcher executes the tools' API operations; it may still be unbound here
-// and must be bound before the first tool call.
-func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStore, dispatcher *inprocess.Dispatcher, trustedOrigins []string, tools ...Tool) *Handler {
+// Option configures a Handler.
+type Option func(*Handler)
+
+// WithTools serves additional tools next to the generated ones.
+func WithTools(tools ...Tool) Option {
+	return func(h *Handler) {
+		h.tools = append(h.tools, tools...)
+	}
+}
+
+// NewHandler creates a handler that serves the MCP endpoint at /mcp, with one
+// tool per operation of the API specification, generated on first use. The dispatcher executes the
+// tools' API operations; it may still be unbound here and must be bound before
+// the first tool call.
+func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStore, dispatcher *inprocess.Dispatcher, trustedOrigins []string, opts ...Option) *Handler {
 	h := &Handler{
 		Router:         mux.NewRouter(),
 		dataStore:      dataStore,
 		dispatcher:     dispatcher,
 		trustedOrigins: csrf.NewTrustedOrigins(trustedOrigins),
+		gate:           newGuidanceGate(guidanceTTL, time.Now),
+		servers:        map[string]*mcpsdk.Server{},
 	}
 
-	server := mcpsdk.NewServer(
-		&mcpsdk.Implementation{Name: serverName, Version: portainer.APIVersion},
-		&mcpsdk.ServerOptions{
-			// The tool set is fixed for the lifetime of the process and the
-			// endpoint is stateless: advertise tools only, without change
-			// notifications or the deprecated logging capability.
-			Capabilities: &mcpsdk.ServerCapabilities{Tools: &mcpsdk.ToolCapabilities{}},
-		},
-	)
-
-	for _, tool := range tools {
-		h.addTool(server, tool)
+	for _, opt := range opts {
+		opt(h)
 	}
 
 	// Stateless JSON responses: each POST is answered in full, no session is
 	// kept and no stream stays open. The SDK serves both the initialize-based
 	// revisions and the per-request revision (2026-07-28) from this handler.
 	streamable := mcpsdk.NewStreamableHTTPHandler(
-		func(*http.Request) *mcpsdk.Server { return server },
+		func(r *http.Request) *mcpsdk.Server { return h.serverFor(settingsFromContext(r.Context())) },
 		&mcpsdk.StreamableHTTPOptions{
 			Stateless:                    true,
 			JSONResponse:                 true,
@@ -85,6 +101,65 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 	h.Handle("/mcp", endpoint)
 
 	return h
+}
+
+// serverFor returns the MCP server whose tools match the settings.
+func (h *Handler) serverFor(settings portainer.MCPSettings) *mcpsdk.Server {
+	tags, all := profileTags(settings.Profiles)
+	key := fmt.Sprintf("writes=%t proxy=%t all=%t tags=%s", settings.AllowWrites, settings.EnableProxy, all, strings.Join(tags, ","))
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if server, ok := h.servers[key]; ok {
+		return server
+	}
+
+	server := mcpsdk.NewServer(
+		&mcpsdk.Implementation{Name: serverName, Version: portainer.APIVersion},
+		&mcpsdk.ServerOptions{
+			Instructions: serverInstructions,
+			// The tool set of a server never changes and the endpoint is
+			// stateless: advertise tools only, without change notifications
+			// or the deprecated logging capability.
+			Capabilities: &mcpsdk.ServerCapabilities{Tools: &mcpsdk.ToolCapabilities{}},
+		},
+	)
+
+	// The tools are generated on first use, so that an instance on which the
+	// endpoint stays disabled never pays for it, and a specification that
+	// cannot be read costs the MCP tools and not the server.
+	generated, err := generatedTools()
+	if err != nil {
+		log.Error().Err(err).Msg("unable to generate the MCP tools from the API specification; only the built-in tools are served")
+	}
+
+	count := 0
+
+	for _, tool := range slices.Concat(generated, h.tools, proxyToolsIf(settings.EnableProxy, !settings.AllowWrites), []Tool{guidanceTool()}) {
+		// Read-only mode serves the GET and HEAD operations only; reads that
+		// are shaped as POST are hidden with the writes.
+		if (!settings.AllowWrites && !tool.ReadOnly) || !tool.inProfiles(tags, all) {
+			continue
+		}
+
+		h.addTool(server, tool)
+		count++
+	}
+
+	log.Debug().Str("settings", key).Int("tools", count).Msg("MCP tool set built")
+
+	h.servers[key] = server
+
+	return server
+}
+
+func proxyToolsIf(enabled, readOnly bool) []Tool {
+	if !enabled {
+		return nil
+	}
+
+	return proxyTools(readOnly)
 }
 
 // requireEnabled hides the endpoint unless it is enabled in the settings.
@@ -110,7 +185,9 @@ func (h *Handler) requireEnabled(next http.Handler) http.Handler {
 			return
 		}
 
-		next.ServeHTTP(w, r)
+		ctx := context.WithValue(r.Context(), settingsContextKey{}, settings.MCPSettings)
+
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

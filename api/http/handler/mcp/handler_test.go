@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/csrf"
 	"github.com/portainer/portainer/api/http/handler"
+	"github.com/portainer/portainer/api/http/handler/endpoints"
 	"github.com/portainer/portainer/api/http/handler/mcp"
 	"github.com/portainer/portainer/api/http/handler/settings"
 	"github.com/portainer/portainer/api/http/handler/system"
@@ -55,6 +57,10 @@ type testServer struct {
 type serverOptions struct {
 	dispatcher *inprocess.Dispatcher
 	tools      []mcp.Tool
+	// settings replaces the MCP settings the tests run with by default:
+	// writes allowed and no guidance gate, so that a test sees its own tool
+	// call and not the guide.
+	settings *portainer.MCPSettings
 }
 
 func newTestServer(t *testing.T, enabled bool, opts serverOptions) *testServer {
@@ -75,7 +81,14 @@ func newTestServer(t *testing.T, enabled bool, opts serverOptions) *testServer {
 		}
 
 		require.False(t, cfg.EnableMCPServer, "the endpoint must be disabled by default")
+		require.Equal(t, portainer.MCPSettings{}, cfg.MCPSettings, "every MCP setting must default to its zero value")
+
 		cfg.EnableMCPServer = enabled
+		cfg.MCPSettings = portainer.MCPSettings{AllowWrites: true, DisableGuidance: true}
+
+		if opts.settings != nil {
+			cfg.MCPSettings = *opts.settings
+		}
 
 		return tx.Settings().UpdateSettings(cfg)
 	}))
@@ -108,8 +121,14 @@ func newTestServer(t *testing.T, enabled bool, opts serverOptions) *testServer {
 
 	status := &portainer.Status{Version: portainer.APIVersion, InstanceID: instanceID}
 
+	mcpHandler := mcp.NewHandler(bouncer, store, dispatcher, []string{trustedOrigin}, mcp.WithTools(opts.tools...))
+
+	endpointHandler := endpoints.NewHandler(bouncer)
+	endpointHandler.DataStore = store
+
 	api := &handler.Handler{
-		MCPHandler:      mcp.NewHandler(bouncer, store, dispatcher, []string{trustedOrigin}, append(mcp.BuiltinTools(), opts.tools...)...),
+		EndpointHandler: endpointHandler,
+		MCPHandler:      mcpHandler,
 		SettingsHandler: settingsHandler,
 		SystemHandler:   system.NewHandler(bouncer, status, store, nil, nil),
 	}
@@ -144,14 +163,25 @@ type rpcResponse struct {
 	} `json:"error"`
 }
 
+type listedTool struct {
+	Name        string          `json:"name"`
+	InputSchema json.RawMessage `json:"inputSchema"`
+	Annotations struct {
+		ReadOnlyHint bool `json:"readOnlyHint"`
+	} `json:"annotations"`
+}
+
 type toolsListResult struct {
-	Tools []struct {
-		Name        string          `json:"name"`
-		InputSchema json.RawMessage `json:"inputSchema"`
-		Annotations struct {
-			ReadOnlyHint bool `json:"readOnlyHint"`
-		} `json:"annotations"`
-	} `json:"tools"`
+	Tools []listedTool `json:"tools"`
+}
+
+func (l toolsListResult) names() []string {
+	names := make([]string, 0, len(l.Tools))
+	for _, tool := range l.Tools {
+		names = append(names, tool.Name)
+	}
+
+	return names
 }
 
 type toolCallResult struct {
@@ -261,7 +291,7 @@ func (s *testServer) callTool(t *testing.T, apiKey, version, name string, argume
 
 	var result toolCallResult
 	require.NoError(t, json.Unmarshal(s.rpc(t, apiKey, version, "tools/call", params), &result))
-	require.Len(t, result.Content, 1)
+	require.NotEmpty(t, result.Content)
 	require.Equal(t, "text", result.Content[0].Type)
 
 	return result
@@ -504,10 +534,11 @@ func TestMCP_systemStatusTool(t *testing.T) {
 
 			var list toolsListResult
 			require.NoError(t, json.Unmarshal(s.rpc(t, s.adminKey, version, "tools/list", nil), &list))
-			require.Len(t, list.Tools, 1)
-			assert.Equal(t, "systemStatus", list.Tools[0].Name)
-			assert.True(t, list.Tools[0].Annotations.ReadOnlyHint)
-			assert.JSONEq(t, `{"type":"object","additionalProperties":false}`, string(list.Tools[0].InputSchema))
+			require.Greater(t, len(list.Tools), 100)
+
+			index := slices.IndexFunc(list.Tools, func(tool listedTool) bool { return tool.Name == "systemStatus" })
+			require.GreaterOrEqual(t, index, 0)
+			assert.True(t, list.Tools[index].Annotations.ReadOnlyHint)
 
 			for _, key := range []string{s.adminKey, s.standardKey} {
 				result := s.callTool(t, key, version, "systemStatus", nil)
@@ -548,7 +579,7 @@ func TestMCP_toolRunsWithCallerPermissions(t *testing.T) {
 	settingsTool := mcp.Tool{
 		Name:     "settingsInspect",
 		ReadOnly: true,
-		Request: func(json.RawMessage) (*inprocess.Request, error) {
+		Request: func(map[string]json.RawMessage) (*inprocess.Request, error) {
 			return &inprocess.Request{Method: http.MethodGet, Path: "/settings"}, nil
 		},
 	}
@@ -566,7 +597,7 @@ func TestMCP_toolRunsWithCallerPermissions(t *testing.T) {
 
 			result = s.callTool(t, s.standardKey, version, "settingsInspect", nil)
 			require.True(t, result.IsError)
-			assert.Contains(t, result.Content[0].Text, "HTTP 403")
+			assert.Contains(t, result.Content[0].Text, "HTTP error 403")
 		})
 	}
 }
@@ -588,17 +619,13 @@ func TestMCP_toolCallForwardsTheCaller(t *testing.T) {
 	tool := mcp.Tool{
 		Name:        "echo",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}`),
-		Request: func(arguments json.RawMessage) (*inprocess.Request, error) {
-			var args struct {
-				ID *int `json:"id"`
-			}
-
-			if err := json.Unmarshal(arguments, &args); err != nil || args.ID == nil {
+		Request: func(arguments map[string]json.RawMessage) (*inprocess.Request, error) {
+			if _, ok := arguments["id"]; !ok {
 				return nil, errors.New("id is required")
 			}
 
 			observed = &inprocess.Request{Method: http.MethodGet, Path: "/system/status"}
-			calls <- seen{Arguments: string(arguments), Request: observed}
+			calls <- seen{Arguments: string(arguments["id"]), Request: observed}
 
 			return observed, nil
 		},
@@ -612,7 +639,7 @@ func TestMCP_toolCallForwardsTheCaller(t *testing.T) {
 			require.False(t, result.IsError, result.Content[0].Text)
 
 			call := <-calls
-			assert.JSONEq(t, `{"id":7}`, call.Arguments)
+			assert.Equal(t, "7", call.Arguments)
 			assert.Equal(t, inprocess.APIKeyCredential(s.standardKey), call.Request.Credential)
 			assert.Equal(t, "192.0.2.10:4242", call.Request.RemoteAddr)
 			assert.Equal(t, "portainer.example", call.Request.Host)
@@ -652,7 +679,7 @@ func TestMCP_toolCallFailures(t *testing.T) {
 
 			tool := mcp.Tool{
 				Name: "probe",
-				Request: func(json.RawMessage) (*inprocess.Request, error) {
+				Request: func(map[string]json.RawMessage) (*inprocess.Request, error) {
 					return &inprocess.Request{Method: http.MethodGet, Path: tt.path}, nil
 				},
 			}
@@ -676,7 +703,7 @@ func TestMCP_offlineGate(t *testing.T) {
 
 	updateTool := mcp.Tool{
 		Name: "settingsUpdate",
-		Request: func(json.RawMessage) (*inprocess.Request, error) {
+		Request: func(map[string]json.RawMessage) (*inprocess.Request, error) {
 			return &inprocess.Request{Method: http.MethodPut, Path: "/settings", Body: []byte(`{"EnforceEdgeID":false}`)}, nil
 		},
 	}
@@ -688,14 +715,14 @@ func TestMCP_offlineGate(t *testing.T) {
 	// Listing tools does not change anything and is served during a backup.
 	var list toolsListResult
 	require.NoError(t, json.Unmarshal(s.rpc(t, s.adminKey, modernVersion, "tools/list", nil), &list))
-	require.Len(t, list.Tools, 2)
+	require.Contains(t, list.names(), "settingsUpdate")
 
 	result := s.callTool(t, s.adminKey, modernVersion, "systemStatus", nil)
 	require.False(t, result.IsError)
 
 	result = s.callTool(t, s.adminKey, modernVersion, "settingsUpdate", nil)
 	require.True(t, result.IsError)
-	assert.Contains(t, result.Content[0].Text, "HTTP 408")
+	assert.Contains(t, result.Content[0].Text, "HTTP error 408")
 
 	require.True(t, s.settings(t).EnforceEdgeID, "nothing may be written while the gate is locked")
 

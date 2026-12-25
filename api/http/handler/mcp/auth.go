@@ -9,14 +9,19 @@ import (
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 )
 
-// caller is what a tool call needs to know about the MCP request it serves.
-type caller struct {
+// callInfo is what a tool call needs to know about the MCP request it serves.
+type callInfo struct {
 	credential inprocess.Credential
 	remoteAddr string
 	host       string
+	// settings are the MCP settings in effect for the request.
+	settings portainer.MCPSettings
 }
 
-type callerContextKey struct{}
+type (
+	callContextKey     struct{}
+	settingsContextKey struct{}
+)
 
 // credentialFromRequest returns the credential that the endpoint accepts and
 // that tool calls forward to the API. Only API keys are accepted for now.
@@ -50,18 +55,25 @@ func withCaller(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		credential, _ := credentialFromRequest(r)
 
-		ctx := context.WithValue(r.Context(), callerContextKey{}, caller{
+		ctx := context.WithValue(r.Context(), callContextKey{}, callInfo{
 			credential: credential,
 			remoteAddr: r.RemoteAddr,
 			host:       r.Host,
+			settings:   settingsFromContext(r.Context()),
 		})
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
-func callerFromContext(ctx context.Context) (caller, bool) {
-	c, ok := ctx.Value(callerContextKey{}).(caller)
+func callFromContext(ctx context.Context) (callInfo, bool) {
+	c, ok := ctx.Value(callContextKey{}).(callInfo)
 
 	return c, ok
+}
+
+func settingsFromContext(ctx context.Context) portainer.MCPSettings {
+	settings, _ := ctx.Value(settingsContextKey{}).(portainer.MCPSettings)
+
+	return settings
 }

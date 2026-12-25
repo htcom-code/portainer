@@ -10,6 +10,7 @@ import (
 	"github.com/portainer/portainer/pkg/libhttp/response"
 )
 
+// @id EndpointGroupInspect
 // @summary Inspect an Environment(Endpoint) group
 // @description Retrieve details abont an environment(endpoint) group.
 // @description **Access policy**: administrator

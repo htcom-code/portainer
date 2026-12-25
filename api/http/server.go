@@ -311,7 +311,7 @@ func (server *Server) Start(ctx context.Context) error {
 	// MCP tools call the API through the complete handler chain, which only
 	// exists once every handler does: the dispatcher is bound to it below.
 	apiDispatcher := inprocess.NewDispatcher()
-	mcpHandler := mcp.NewHandler(requestBouncer, server.DataStore, apiDispatcher, server.TrustedOrigins, mcp.BuiltinTools()...)
+	mcpHandler := mcp.NewHandler(requestBouncer, server.DataStore, apiDispatcher, server.TrustedOrigins)
 
 	server.Handler = &handler.Handler{
 		RoleHandler:            roleHandler,

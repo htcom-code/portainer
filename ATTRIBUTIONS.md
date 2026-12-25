@@ -30,3 +30,5 @@ Portainer also contains the following code, which is licensed under the [MIT lic
 UI For Docker: Copyright (c) 2013-2016 Michael Crosby (crosbymichael.com), Kevan Ahlquist (kevanahlquist.com), Anthony Lapenna (portainer.io)
 
 rdash-angular: Copyright (c) [2014][elliot hesp]
+
+portainer-mcp (MCP tool rules, response shaping and the operating guide served by the MCP endpoint, see api/http/handler/mcp/LICENSE.portainer-mcp): Copyright (c) 2026 Portainer.io

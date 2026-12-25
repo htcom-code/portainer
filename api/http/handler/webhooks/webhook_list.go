@@ -15,6 +15,7 @@ type webhookListOperationFilters struct {
 	EndpointID int    `json:"EndpointID"`
 }
 
+// @id WebhookList
 // @summary List webhooks
 // @description **Access policy**: authenticated
 // @security ApiKeyAuth

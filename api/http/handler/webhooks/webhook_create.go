@@ -35,6 +35,7 @@ func (payload *webhookCreatePayload) Validate(r *http.Request) error {
 	return nil
 }
 
+// @id WebhookCreate
 // @summary Create a webhook
 // @description **Access policy**: authenticated
 // @security ApiKeyAuth
