@@ -33,11 +33,15 @@ function github(values: Partial<OAuthProvider> = {}): OAuthProvider {
 // Holds the list like the settings view does, so that the form reacts to its own changes
 function Harness({
   initial,
+  saved,
+  publicUrl,
   onChange = () => {},
   onChangePolicy = () => {},
   onSaveSettings = () => {},
 }: {
   initial: OAuthProvider[];
+  saved?: OAuthProvider[];
+  publicUrl?: string;
   onChange?(providers: OAuthProvider[]): void;
   onChangePolicy?(policy: InternalAuthPolicy): void;
   onSaveSettings?(): void;
@@ -50,6 +54,8 @@ function Harness({
   return (
     <OAuthProvidersSettings
       providers={providers}
+      savedProviders={saved}
+      publicUrl={publicUrl}
       policy={policy}
       teams={[{ Id: 3, Name: 'devs' }]}
       isLoading={false}
@@ -213,29 +219,100 @@ describe('OAuthProvidersSettings', () => {
     ).toBeEnabled();
   });
 
-  it('warns that editing what identifies accounts unlinks the users of a saved provider', async () => {
+  it('warns that the users of a saved provider are unlinked only when an edit changes what identifies them', async () => {
     const user = userEvent.setup();
+    const saved = [google(), github()];
 
-    render(<Harness initial={[google(), { ...github(), ID: '' }]} />);
+    render(<Harness initial={saved} saved={saved} />);
 
     await user.click(
       within(screen.getByTestId('oauth-provider-0')).getByRole('button', {
         name: /edit/i,
       })
     );
-    expect(
-      screen.getByText(/the links of this provider are then removed/i)
-    ).toBeVisible();
 
-    // a provider that was never saved has no link to lose
+    const warning = /saving it removes the links/i;
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+
+    // a name is not what identifies an account
+    await user.type(screen.getByTestId('oauth-provider-name-0'), ' Workspace');
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+
+    // the issuer is
+    await user.type(screen.getByTestId('oauth-provider-issuer-0'), '/other');
+    expect(screen.getByText(warning)).toBeVisible();
+
+    // and the warning goes when the edit is undone
+    await user.clear(screen.getByTestId('oauth-provider-issuer-0'));
+    await user.type(
+      screen.getByTestId('oauth-provider-issuer-0'),
+      'https://accounts.google.com'
+    );
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+  });
+
+  it('does not warn about links for a provider that was never saved', async () => {
+    const user = userEvent.setup();
+
+    render(<Harness initial={[]} saved={[]} />);
+
+    await user.click(screen.getByRole('button', { name: /add custom/i }));
+    await user.type(
+      screen.getByTestId('oauth-provider-issuer-0'),
+      'https://sso.example.com'
+    );
+
+    expect(
+      screen.queryByText(/saving it removes the links/i)
+    ).not.toBeInTheDocument();
+  });
+
+  it('lets one provider only be used for automatic sign-in', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+
+    render(
+      <Harness
+        initial={[google({ AutoLogin: true }), github()]}
+        onChange={onChange}
+      />
+    );
+
+    expect(screen.getByTestId('oauth-provider-0')).toHaveTextContent(
+      'automatic sign-in'
+    );
+
     await user.click(
       within(screen.getByTestId('oauth-provider-1')).getByRole('button', {
         name: /edit/i,
       })
     );
+    await user.click(
+      screen.getByRole('checkbox', { name: /automatic sign-in/i })
+    );
+
     expect(
-      screen.queryByText(/the links of this provider are then removed/i)
-    ).not.toBeInTheDocument();
+      onChange.mock.lastCall?.[0].map((p: OAuthProvider) => p.AutoLogin)
+    ).toEqual([false, true]);
+  });
+
+  it('proposes the public URL as redirect URL of a new provider', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+
+    render(
+      <Harness
+        initial={[]}
+        onChange={onChange}
+        publicUrl="https://gateway.example.com/portainer"
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /add github/i }));
+
+    expect(onChange.mock.lastCall?.[0][0].RedirectURI).toBe(
+      'https://gateway.example.com/portainer/'
+    );
   });
 
   it('warns when existing users are matched by user identifier', async () => {

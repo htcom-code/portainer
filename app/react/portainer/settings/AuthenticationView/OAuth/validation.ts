@@ -184,3 +184,70 @@ export function isValid(providers: OAuthProvider[]) {
     (errors) => Object.keys(errors).length === 0
   );
 }
+
+function host(value: string) {
+  try {
+    return new URL(value).host.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * What the subjects of a provider are relative to; mirrors IdentityNamespace in api/oauth/providers.go.
+ * When it changes for a saved provider, the server removes the identity links of that provider.
+ */
+export function identityNamespace(
+  provider: Pick<
+    OAuthProvider,
+    'Kind' | 'Issuer' | 'ClientID' | 'ResourceURI' | 'UserIdentifier'
+  >
+) {
+  if (isOIDC(provider)) {
+    const issuer = provider.Issuer.replace(/\/$/, '');
+
+    return provider.Kind === OAuthProviderKind.Microsoft
+      ? `oidc|${issuer}|${provider.ClientID}`
+      : `oidc|${issuer}`;
+  }
+
+  if (provider.Kind === OAuthProviderKind.GitHub) {
+    return `github|${host(provider.ResourceURI)}`;
+  }
+
+  return `oauth2|${host(provider.ResourceURI)}|${provider.UserIdentifier}`;
+}
+
+/** Whether saving this edit of a saved provider removes its identity links */
+export function dropsIdentityLinks(
+  provider: OAuthProvider,
+  saved: OAuthProvider | undefined
+) {
+  return !!saved && identityNamespace(provider) !== identityNamespace(saved);
+}
+
+/** Mirrors publicurl.Normalize: scheme, host and optional plain path, nothing else. Empty is valid */
+export function validatePublicURL(value: string) {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+
+  const valid = isValidUrl(
+    trimmed,
+    (url) =>
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      !!url.hostname &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      !trimmed.includes('?') &&
+      !trimmed.includes('#') &&
+      !/\/\/|\/\.\.?(\/|$)|[;,%\\ ]/.test(trimmed.replace(/^https?:\/\//, ''))
+  );
+
+  return valid
+    ? undefined
+    : 'Enter the address users reach Portainer at: https://host or https://host/path, without query or fragment.';
+}

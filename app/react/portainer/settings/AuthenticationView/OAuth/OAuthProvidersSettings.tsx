@@ -21,6 +21,10 @@ import { validateProviders } from './validation';
 
 export interface Props {
   providers?: OAuthProvider[];
+  /** The providers as they are stored, to tell what an edit changes */
+  savedProviders?: OAuthProvider[];
+  /** The public URL of Portainer, when configured: the redirect URL of a new provider */
+  publicUrl?: string;
   policy?: InternalAuthPolicy;
   teams?: Team[];
   onChange(providers: OAuthProvider[]): void;
@@ -43,6 +47,8 @@ const policyOptions = [
 
 export function OAuthProvidersSettings({
   providers = [],
+  savedProviders = [],
+  publicUrl = '',
   policy = InternalAuthPolicy.Nobody,
   teams = [],
   onChange,
@@ -108,6 +114,11 @@ export function OAuthProvidersSettings({
                 <span className="text-muted small ml-2">
                   {kindLabel(provider.Kind)}
                 </span>
+                {provider.AutoLogin && (
+                  <span className="text-muted small ml-2">
+                    automatic sign-in
+                  </span>
+                )}
                 {Object.keys(errors[index]).length > 0 && (
                   <span className="text-danger small ml-2">incomplete</span>
                 )}
@@ -158,11 +169,14 @@ export function OAuthProvidersSettings({
               <OAuthProviderForm
                 index={index}
                 provider={provider}
+                saved={
+                  provider.ID
+                    ? savedProviders.find((saved) => saved.ID === provider.ID)
+                    : undefined
+                }
                 errors={errors[index]}
                 teams={teams}
-                onChange={(value) =>
-                  onChange(providers.map((p, i) => (i === index ? value : p)))
-                }
+                onChange={(value) => change(index, value)}
               />
             </div>
           )}
@@ -204,8 +218,23 @@ export function OAuthProvidersSettings({
     </>
   );
 
+  function change(index: number, value: OAuthProvider) {
+    onChange(
+      providers.map((provider, i) => {
+        if (i === index) {
+          return value;
+        }
+
+        // the login screen can only go to one provider by itself
+        return value.AutoLogin && provider.AutoLogin
+          ? { ...provider, AutoLogin: false }
+          : provider;
+      })
+    );
+  }
+
   function add(kind: OAuthProviderKind) {
-    onChange([...providers, newProvider(kind)]);
+    onChange([...providers, newProvider(kind, publicUrl)]);
     setEditing(providers.length);
   }
 

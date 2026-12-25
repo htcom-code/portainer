@@ -4356,6 +4356,10 @@ definitions:
         $ref: '#/definitions/oauth2.AuthStyle'
       AuthorizationURI:
         type: string
+      AutoLogin:
+        description: The login screen goes to this provider at once, without a click.
+          At most one provider
+        type: boolean
       ClientID:
         type: string
       ClientSecret:
@@ -4864,6 +4868,12 @@ definitions:
         type: array
       OAuthSettings:
         $ref: '#/definitions/portainer.OAuthSettings'
+      PublicURL:
+        description: |-
+          The address users reach Portainer at, behind a gateway included: scheme, host and optional path.
+          Empty when not configured. Read it through the publicurl package
+        example: https://gateway.example.com/portainer
+        type: string
       SnapshotInterval:
         description: The interval in which environment(endpoint) snapshots are created
         example: 5m
@@ -6220,6 +6230,10 @@ definitions:
     type: object
   settings.publicOAuthProvider:
     properties:
+      AutoLogin:
+        description: The login screen goes to this provider at once, unless it was
+          told not to
+        type: boolean
       ID:
         example: google-3f9a1c
         type: string
@@ -6416,6 +6430,11 @@ definitions:
         type: array
       OAuthSettings:
         $ref: '#/definitions/portainer.OAuthSettings'
+      PublicURL:
+        description: 'The address users reach Portainer at: scheme, host and optional
+          path. An empty value removes it'
+        example: https://gateway.example.com/portainer
+        type: string
       SnapshotInterval:
         description: The interval in which environment(endpoint) snapshots are created
         example: 5m

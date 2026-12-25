@@ -7,6 +7,7 @@ import { withReactQuery } from '@/react-tools/withReactQuery';
 import { LDAPUsersTable } from '@/react/portainer/settings/AuthenticationView/LDAPAuth/LDAPUsersTable';
 import { LDAPGroupsTable } from '@/react/portainer/settings/AuthenticationView/LDAPAuth/LDAPGroupsTable';
 import { OAuthProvidersSettings } from '@/react/portainer/settings/AuthenticationView/OAuth';
+import { PublicUrlField } from '@/react/portainer/settings/AuthenticationView/PublicUrl';
 import { AutoUserProvisionToggle } from '@/react/portainer/settings/AuthenticationView/AutoUserProvisionToggle/AutoUserProvisionToggle';
 import { LdapSettingsTestLogin } from '@/react/portainer/settings/AuthenticationView/LDAPAuth/LdapSettingsTestLogin/LdapSettingsTestLogin';
 import { SessionLifetimeSelect } from '@/react/portainer/settings/AuthenticationView/SessionLifetimeSelect';
@@ -47,10 +48,13 @@ export const settingsModule = angular
       'limitedFeatureId',
     ])
   )
+  .component('publicUrlField', r2a(PublicUrlField, ['value', 'onChange']))
   .component(
     'oauthProvidersSettings',
     r2a(OAuthProvidersSettings, [
       'providers',
+      'savedProviders',
+      'publicUrl',
       'policy',
       'teams',
       'onChange',

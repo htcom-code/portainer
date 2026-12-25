@@ -4,6 +4,7 @@ import { dispatchCacheRefreshEvent } from '@/portainer/services/http-request.hel
 import { isSameDocumentUrl, isValidReturnUrl } from '@/portainer/helpers/url-utils';
 import { storeReturnUrl, getReturnUrl, cleanReturnUrl } from '@/react/portainer/helpers/returnUrl';
 import { setLoginOAuthProvider } from '@/react/auth/loginMethod';
+import { autoLoginProvider, markAutoLoginAttempted } from '@/react/auth/autoLogin';
 
 class AuthenticationController {
   /* @ngInject */
@@ -282,6 +283,23 @@ class AuthenticationController {
       if (this.Authentication.isAuthenticated()) {
         await this.postLoginSteps();
       }
+      // Automatic sign-in: go to the provider marked for it, unless something says to show this screen
+      // (see autoLogin.ts: the address asks for it, a logout, an earlier attempt, a message to show)
+      const provider = autoLoginProvider({
+        oauthActive: this.state.showOAuthLogin,
+        providers: this.state.OAuthProviders,
+        reason: error,
+        search: this.$window.location.search,
+        hash: this.$window.location.hash,
+      });
+      if (provider && !this.Authentication.isAuthenticated() && (await this.UserService.administratorExists())) {
+        markAutoLoginAttempted();
+        this.onSelectOAuthProvider(provider);
+        // relative, like the buttons: it follows the base of the page under a sub-path
+        this.$window.location.href = provider.LoginURL;
+        return;
+      }
+
       this.state.loginInProgress = false;
 
       await this.authEnabledFlowAsync();

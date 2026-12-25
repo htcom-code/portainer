@@ -106,6 +106,8 @@ export interface OAuthProvider {
   Issuer: string;
   ExistingUserMatch: OAuthUserMatch;
   AllowedEmailDomains: string[];
+  /** The login screen goes to this provider at once; at most one provider */
+  AutoLogin: boolean;
 }
 
 /** What the login screen knows about a provider */
@@ -116,6 +118,8 @@ export interface PublicOAuthProvider {
   /** Path, relative to the application root, that starts the login */
   LoginURL: string;
   LogoutURI: string;
+  /** The login screen goes to this provider at once, unless it was told not to */
+  AutoLogin?: boolean;
 }
 
 export enum AuthenticationMethod {
@@ -165,6 +169,8 @@ export interface Settings {
   OAuthSettings: OAuthSettings;
   OAuthProviders: OAuthProvider[];
   InternalAuthPolicy: InternalAuthPolicy;
+  /** The address users reach Portainer at (scheme, host, optional path); empty when not configured */
+  PublicURL: string;
   FeatureFlagSettings: { [key: Feature]: boolean };
   SnapshotInterval: string;
   TemplatesURL: string;

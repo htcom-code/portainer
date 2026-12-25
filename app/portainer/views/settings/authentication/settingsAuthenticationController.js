@@ -63,6 +63,12 @@ function SettingsAuthenticationController($q, $scope, $state, Notifications, Set
     });
   };
 
+  $scope.onChangePublicURL = function onChangePublicURL(value) {
+    $scope.$evalAsync(() => {
+      $scope.settings.PublicURL = value;
+    });
+  };
+
   $scope.onChangeInternalAuthPolicy = function onChangeInternalAuthPolicy(policy) {
     $scope.$evalAsync(() => {
       $scope.settings.InternalAuthPolicy = policy;
@@ -138,6 +144,11 @@ function SettingsAuthenticationController($q, $scope, $state, Notifications, Set
         // new providers got their identifier from the server
         if (updated && updated.OAuthProviders) {
           $scope.settings.OAuthProviders = updated.OAuthProviders;
+          $scope.savedOAuthProviders = angular.copy(updated.OAuthProviders);
+        }
+        if (updated && typeof updated.PublicURL === 'string') {
+          // as the server normalized it
+          $scope.settings.PublicURL = updated.PublicURL;
         }
         Notifications.success('Success', 'Authentication settings updated');
       })
@@ -218,6 +229,8 @@ function SettingsAuthenticationController($q, $scope, $state, Notifications, Set
         var settings = data.settings;
         $scope.teams = data.teams;
         $scope.settings = settings;
+        // what is stored, to tell the administrator what an edit of a provider changes
+        $scope.savedOAuthProviders = angular.copy(settings.OAuthProviders);
 
         $scope.authMethod = settings.AuthenticationMethod;
         if (settings.AuthenticationMethod === AuthenticationMethod.LDAP && settings.LDAPSettings.ServerType === SERVER_TYPES.AD) {

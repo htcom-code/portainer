@@ -7,8 +7,11 @@ import {
 
 import { MICROSOFT_TENANT_PLACEHOLDER, newProvider } from './presets';
 import {
+  dropsIdentityLinks,
+  identityNamespace,
   isValid,
   parseDomains,
+  validatePublicURL,
   validateProvider,
   validateProviders,
 } from './validation';
@@ -302,5 +305,88 @@ describe('newProvider', () => {
     expect(newProvider(OAuthProviderKind.GitHub).Scopes).toBe(
       'read:user user:email'
     );
+  });
+});
+
+describe('dropsIdentityLinks', () => {
+  const custom = provider(OAuthProviderKind.Custom, {
+    ID: 'default',
+    Name: 'SSO',
+    AuthorizationURI: 'https://sso.example.com/authorize',
+    AccessTokenURI: 'https://sso.example.com/token',
+    ResourceURI: 'https://sso.example.com/userinfo',
+    UserIdentifier: 'email',
+  });
+
+  it('is false for a provider that was never saved', () => {
+    expect(dropsIdentityLinks(custom, undefined)).toBe(false);
+  });
+
+  it.each([
+    ['name', { Name: 'Other' }, false],
+    ['scopes', { Scopes: 'a b' }, false],
+    ['client of a provider without issuer', { ClientID: 'other' }, false],
+    [
+      'path of the resource URL',
+      { ResourceURI: 'https://sso.example.com/v2/me' },
+      false,
+    ],
+    ['user identifier', { UserIdentifier: 'preferred_username' }, true],
+    [
+      'host of the resource URL',
+      { ResourceURI: 'https://other.example.com/userinfo' },
+      true,
+    ],
+    ['issuer added', { Issuer: 'https://sso.example.com' }, true],
+    ['kind', { Kind: OAuthProviderKind.GitHub }, true],
+  ] as const)('%s', (_, edit, expected) => {
+    expect(dropsIdentityLinks({ ...custom, ...edit }, custom)).toBe(expected);
+  });
+
+  it('follows the rules of the server for OpenID Connect providers', () => {
+    const google = provider(OAuthProviderKind.Google);
+    expect(identityNamespace(google)).toBe('oidc|https://accounts.google.com');
+    expect(dropsIdentityLinks({ ...google, ClientID: 'rotated' }, google)).toBe(
+      false
+    );
+    expect(
+      dropsIdentityLinks({ ...google, Issuer: `${google.Issuer}/` }, google)
+    ).toBe(false);
+
+    // Microsoft subjects are pairwise: another application, other subjects
+    const microsoft = provider(OAuthProviderKind.Microsoft, {
+      Issuer: 'https://login.microsoftonline.com/my-tenant/v2.0',
+    });
+    expect(
+      dropsIdentityLinks({ ...microsoft, ClientID: 'other' }, microsoft)
+    ).toBe(true);
+  });
+});
+
+describe('validatePublicURL', () => {
+  it.each([
+    '',
+    '  ',
+    'https://gateway.example.com',
+    'https://gateway.example.com/',
+    'https://gateway.example.com/tools/portainer/',
+    'http://192.168.1.10:9000',
+  ])('accepts %j', (value) => {
+    expect(validatePublicURL(value)).toBeUndefined();
+  });
+
+  it.each([
+    'gateway.example.com/portainer',
+    '/portainer',
+    'ftp://gateway.example.com',
+    'javascript:alert(1)',
+    'https://user:password@gateway.example.com',
+    'https://gateway.example.com/portainer?x=1',
+    'https://gateway.example.com/portainer#!/auth',
+    'https://gateway.example.com/a/../b',
+    'https://gateway.example.com//portainer',
+    'https://gateway.example.com/port ainer',
+  ])('refuses %j', (value) => {
+    expect(validatePublicURL(value)).toBeDefined();
   });
 });

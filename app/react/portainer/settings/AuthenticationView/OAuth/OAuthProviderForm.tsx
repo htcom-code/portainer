@@ -19,6 +19,7 @@ import {
   presets,
 } from './presets';
 import {
+  dropsIdentityLinks,
   isOIDC,
   isPublicProvider,
   parseDomains,
@@ -29,6 +30,8 @@ interface Props {
   /** Makes the ids of the inputs unique when several forms are on the page */
   index: number;
   provider: OAuthProvider;
+  /** The provider as it is stored, when it is; undefined for a provider that was never saved */
+  saved?: OAuthProvider;
   errors: ProviderErrors;
   teams: Team[];
   onChange(provider: OAuthProvider): void;
@@ -52,6 +55,7 @@ const matchOptions = [
 export function OAuthProviderForm({
   index,
   provider,
+  saved,
   errors,
   teams,
   onChange,
@@ -61,16 +65,16 @@ export function OAuthProviderForm({
 
   return (
     <div data-cy={`oauth-provider-form-${index}`}>
-      {provider.ID && (
+      {dropsIdentityLinks(provider, saved) && (
         <div className="form-group">
           <div className="col-sm-12">
             <TextTip color="orange">
-              Users are linked to their account at this provider. Changing the
-              provider type, the issuer, or for a provider without issuer the
-              user identifier or the host of the resource URL, changes what
-              identifies an account: the links of this provider are then
-              removed, and each user is linked again at their next login
-              according to &quot;Attach to an existing user&quot;.
+              This edit changes what identifies an account at this provider
+              (provider type, issuer, or for a provider without issuer the user
+              identifier or the host of the resource URL). Saving it removes the
+              links between its accounts and Portainer users: each user is
+              linked again at their next login, according to &quot;Attach to an
+              existing user&quot;.
             </TextTip>
           </div>
         </div>
@@ -295,6 +299,19 @@ export function OAuthProviderForm({
             data-cy={`oauth-provider-sso-${index}`}
             checked={provider.SSO}
             onChange={(SSO) => update({ SSO })}
+          />
+        </div>
+      </div>
+
+      <div className="form-group">
+        <div className="col-sm-12">
+          <SwitchField
+            label="Automatic sign-in"
+            tooltip="The login screen goes to this provider at once, without a click: a user who already has a session at the provider, for instance from the gateway in front of Portainer, enters directly. Only one provider can be used this way. The login screen stays reachable by adding ?auto_login=false to its address, and is shown after a logout or a failed login."
+            name={id('auto_login')}
+            data-cy={`oauth-provider-auto-login-${index}`}
+            checked={!!provider.AutoLogin}
+            onChange={(AutoLogin) => update({ AutoLogin })}
           />
         </div>
       </div>

@@ -88,25 +88,37 @@ export function microsoftTenant(provider: Pick<OAuthProvider, 'Issuer'>) {
   return match && match[1] !== MICROSOFT_TENANT_PLACEHOLDER ? match[1] : '';
 }
 
-/** The redirect URL to register at the provider: the application root, sub-path included */
-export function defaultRedirectURI() {
+/**
+ * The redirect URL to register at the provider: the application root, sub-path included.
+ * The public URL says it when it is configured; otherwise it is the address the administrator is
+ * looking at, which is right unless they came another way than the users do.
+ */
+export function defaultRedirectURI(publicURL = '') {
+  if (publicURL) {
+    return `${publicURL.replace(/\/+$/, '')}/`;
+  }
+
   return window.location.origin + baseHref();
 }
 
-export function newProvider(kind: OAuthProviderKind): OAuthProvider {
+export function newProvider(
+  kind: OAuthProviderKind,
+  publicURL = ''
+): OAuthProvider {
   return {
     // the server generates the identifier
     ID: '',
     Kind: kind,
     ClientID: '',
     ClientSecret: '',
-    RedirectURI: defaultRedirectURI(),
+    RedirectURI: defaultRedirectURI(publicURL),
     OAuthAutoCreateUsers: false,
     DefaultTeamID: 0,
     SSO: true,
     // a first login is not attached to an existing user unless the administrator decides so
     ExistingUserMatch: OAuthUserMatch.None,
     AllowedEmailDomains: [],
+    AutoLogin: false,
     ...presets[kind],
   };
 }
