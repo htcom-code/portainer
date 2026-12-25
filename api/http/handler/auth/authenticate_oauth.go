@@ -12,6 +12,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/oauth"
+	"github.com/portainer/portainer/api/publicurl"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -24,51 +25,98 @@ import (
 // on its own it grants nothing.
 //
 // There is one cookie per login, named after its state, so that several tabs do not overwrite each other.
-// Its scope is the narrowest the server can express without knowing its public URL (issue #10):
-//   - over HTTPS it carries the __Host- prefix, which makes browsers refuse a copy planted by another
-//     host of the same site (cookie tossing, the way to a login CSRF). The prefix imposes Path=/;
-//     another application on the same host receives the cookie but can do nothing with it: it is sealed.
-//   - over plain HTTP no prefix is possible, and the cookie is set without Path: the browser then scopes
-//     it to the directory of the login endpoint as it sees it, sub-path of a reverse proxy included
-//     (<prefix>/api/auth/oauth), which also covers the validate endpoint and nothing else.
+// It is only needed by the two endpoints under api/auth/oauth, and is scoped to them as far as possible:
 //
-// oauthCookieAttributes is the one place to change when the public URL becomes a setting.
+//   - A public URL with a path is configured (Portainer shares a host with other applications): the
+//     cookie gets that exact Path, <path>/api/auth/oauth, so that the other applications never receive it,
+//     and over HTTPS the __Secure- prefix. __Host- is not used there: it imposes Path=/, which would hand
+//     the cookie to every application of the host, and what it adds, that another host of the site
+//     cannot plant a copy (cookie tossing, the way to a login CSRF), is worth little where the
+//     applications sharing the host can plant one anyway.
+//   - Otherwise, over HTTPS, Portainer is taken to own the host: __Host- prefix and Path=/.
+//   - Otherwise (plain HTTP, no public URL) no prefix is possible and the cookie is set without Path: the
+//     browser scopes it to the directory of the login endpoint as it sees it, the sub-path of a reverse
+//     proxy included.
 const (
 	oauthLoginCookiePrefix = "portainer_oauth_login_"
 	hostCookiePrefix       = "__Host-"
+	secureCookiePrefix     = "__Secure-"
 
 	// A browser keeps at most this many logins in flight; starting one more forgets the oldest
 	maxLoginsPerBrowser = 4
 )
 
-func oauthCookieName(state string, secure bool) string {
-	name := oauthLoginCookiePrefix + oauth.StateHandle(state)
-	if secure {
-		return hostCookiePrefix + name
-	}
-
-	return name
+// oauthCookieScope is how the cookies of the logins in flight are named and scoped for a request
+type oauthCookieScope struct {
+	secure bool
+	// path is the Path attribute: "/" (with __Host-), an exact path under the public URL, or "" to let the browser decide
+	path string
 }
 
-func oauthCookieAttributes(cookie *http.Cookie, secure bool) *http.Cookie {
+func (handler *Handler) oauthCookieScope(r *http.Request, settings *portainer.Settings) oauthCookieScope {
+	scope := oauthCookieScope{secure: handler.isSecureCookie(r, settings)}
+
+	switch {
+	case publicurl.Path(settings.PublicURL) != "":
+		scope.path = publicurl.CookiePath(settings.PublicURL, "api/auth/oauth")
+	case scope.secure:
+		scope.path = "/"
+	}
+
+	return scope
+}
+
+func (scope oauthCookieScope) prefix() string {
+	switch {
+	case scope.secure && scope.path == "/":
+		return hostCookiePrefix
+	case scope.secure:
+		return secureCookiePrefix
+	}
+
+	return ""
+}
+
+func (scope oauthCookieScope) name(state string) string {
+	return scope.prefix() + oauthLoginCookiePrefix + oauth.StateHandle(state)
+}
+
+func (scope oauthCookieScope) apply(cookie *http.Cookie) *http.Cookie {
 	cookie.HttpOnly = true
-	cookie.Secure = secure
+	cookie.Secure = scope.secure
+	cookie.Path = scope.path
 	// Lax, not Strict: the browser comes back from the provider through a cross-site navigation
 	cookie.SameSite = http.SameSiteLaxMode
-
-	if secure {
-		cookie.Path = "/"
-	}
 
 	return cookie
 }
 
-func expireOAuthCookie(w http.ResponseWriter, name string) {
-	http.SetCookie(w, oauthCookieAttributes(&http.Cookie{Name: name, MaxAge: -1}, strings.HasPrefix(name, hostCookiePrefix)))
+// expire removes a login cookie, whatever scope it was set with: a cookie is only removed by a Set-Cookie
+// of the same name and path, and the scope may have changed since (public URL configured in between).
+func (scope oauthCookieScope) expire(w http.ResponseWriter, name string) {
+	paths := []string{scope.path}
+	if strings.HasPrefix(name, hostCookiePrefix) {
+		paths = []string{"/"}
+	} else if scope.path != "" {
+		paths = append(paths, "")
+	}
+
+	for _, path := range paths {
+		http.SetCookie(w, &http.Cookie{
+			Name:     name,
+			Path:     path,
+			MaxAge:   -1,
+			HttpOnly: true,
+			Secure:   scope.secure || strings.HasPrefix(name, "__"),
+			SameSite: http.SameSiteLaxMode,
+		})
+	}
 }
 
 func isOAuthLoginCookie(name string) bool {
-	return strings.HasPrefix(strings.TrimPrefix(name, hostCookiePrefix), oauthLoginCookiePrefix)
+	name = strings.TrimPrefix(strings.TrimPrefix(name, hostCookiePrefix), secureCookiePrefix)
+
+	return strings.HasPrefix(name, oauthLoginCookiePrefix)
 }
 
 type oauthPayload struct {
@@ -142,15 +190,15 @@ func (handler *Handler) oauthLogin(w http.ResponseWriter, r *http.Request) *http
 		return httperror.InternalServerError("Unable to start the OAuth login", err)
 	}
 
-	secure := handler.isSecureCookie(r, settings.ForceSecureCookies)
+	scope := handler.oauthCookieScope(r, settings)
 
-	handler.forgetOldLogins(w, r)
+	handler.forgetOldLogins(w, r, scope)
 
-	http.SetCookie(w, oauthCookieAttributes(&http.Cookie{
-		Name:   oauthCookieName(state, secure),
+	http.SetCookie(w, scope.apply(&http.Cookie{
+		Name:   scope.name(state),
 		Value:  sealed,
 		MaxAge: int(oauth.StateTTL.Seconds()),
-	}, secure))
+	}))
 
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -163,7 +211,7 @@ func (handler *Handler) oauthLogin(w http.ResponseWriter, r *http.Request) *http
 // forgetOldLogins expires the login cookies that are no longer of use (expired, or not sealed by this
 // process) and the oldest ones beyond maxLoginsPerBrowser, so that a browser that starts many logins does
 // not carry an ever growing Cookie header.
-func (handler *Handler) forgetOldLogins(w http.ResponseWriter, r *http.Request) {
+func (handler *Handler) forgetOldLogins(w http.ResponseWriter, r *http.Request, scope oauthCookieScope) {
 	type pending struct {
 		name      string
 		expiresAt time.Time
@@ -178,7 +226,7 @@ func (handler *Handler) forgetOldLogins(w http.ResponseWriter, r *http.Request) 
 
 		login, err := handler.OAuthStates.Peek(cookie.Value)
 		if err != nil || !login.ExpiresAt.After(time.Now()) {
-			expireOAuthCookie(w, cookie.Name)
+			scope.expire(w, cookie.Name)
 			continue
 		}
 
@@ -189,7 +237,7 @@ func (handler *Handler) forgetOldLogins(w http.ResponseWriter, r *http.Request) 
 
 	// one place is for the login being started
 	for i := maxLoginsPerBrowser - 1; i >= 0 && i < len(logins); i++ {
-		expireOAuthCookie(w, logins[i].name)
+		scope.expire(w, logins[i].name)
 	}
 }
 
@@ -220,14 +268,16 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 		return handlerErr
 	}
 
-	// The cookie of this login, whichever way it was scoped when the login started. It is of no use after
+	// The cookie of this login, whichever way it was named when the login started. It is of no use after
 	// this request, whatever the outcome.
+	scope := handler.oauthCookieScope(r, settings)
+	handle := oauthLoginCookiePrefix + oauth.StateHandle(payload.State)
+
 	sealed := ""
-	for _, secure := range []bool{true, false} {
-		name := oauthCookieName(payload.State, secure)
+	for _, name := range []string{scope.name(payload.State), hostCookiePrefix + handle, secureCookiePrefix + handle, handle} {
 		if cookie, err := r.Cookie(name); err == nil {
 			sealed = cookie.Value
-			expireOAuthCookie(w, name)
+			scope.expire(w, name)
 
 			break
 		}
@@ -275,7 +325,7 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 		return response.TxErrorResponse(err)
 	}
 
-	return handler.writeToken(w, r, user, false, settings.ForceSecureCookies)
+	return handler.writeToken(w, r, user, false, settings)
 }
 
 // resolveOAuthUser returns the Portainer user of an identity asserted by a provider.

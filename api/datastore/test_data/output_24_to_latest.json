@@ -657,6 +657,7 @@
       "Scopes": "",
       "UserIdentifier": ""
     },
+    "PublicURL": "",
     "SnapshotInterval": "5m",
     "TemplatesURL": "",
     "TrustOnFirstConnect": false,

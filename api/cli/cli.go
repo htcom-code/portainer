@@ -60,6 +60,7 @@ func CLIFlags(secretsDir string) *portainer.CLIFlags {
 		PullLimitCheckDisabled:    kingpin.Flag("pull-limit-check-disabled", "Pull limit check").Envar(portainer.PullLimitCheckDisabledEnvVar).Default(defaultPullLimitCheckDisabled).Bool(),
 		HTTP2Disabled:             kingpin.Flag("http2-disabled", "Disable HTTP/2 on the HTTPS listener and serve HTTP/1.1 only").Envar(portainer.HTTP2DisabledEnvVar).Default(defaultHTTP2Disabled).Bool(),
 		TrustedOrigins:            kingpin.Flag("trusted-origins", "List of trusted origins for CSRF protection. Separate multiple origins with a comma.").Envar(portainer.TrustedOriginsEnvVar).String(),
+		TrustedProxies:            kingpin.Flag("trusted-proxies", "Addresses or CIDR ranges of the reverse proxies in front of Portainer. When set, X-Forwarded-Proto and X-Forwarded-For are only believed from them; when empty, X-Forwarded-Proto is believed from any peer and X-Forwarded-For from none. Separate multiple entries with a comma.").Envar(portainer.TrustedProxiesEnvVar).String(),
 		CSP:                       kingpin.Flag("csp", "Content Security Policy (CSP) header").Envar(portainer.CSPEnvVar).Default("true").Bool(),
 		CompactDB:                 kingpin.Flag("compact-db", "Enable database compaction on startup").Envar(portainer.CompactDBEnvVar).Default("false").Bool(),
 		NoSetupToken:              kingpin.Flag("no-setup-token", "Disable the setup token requirement for admin initialization and restore on an uninitialized instance").Envar(portainer.NoSetupTokenEnvVar).Bool(),

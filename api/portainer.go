@@ -118,6 +118,7 @@ type (
 		PullLimitCheckDisabled    *bool
 		HTTP2Disabled             *bool
 		TrustedOrigins            *string
+		TrustedProxies            *string
 		NoSetupToken              *bool
 		SetupToken                *string
 		EdgePortainerURL          *string
@@ -1034,6 +1035,8 @@ type (
 		ExistingUserMatch OAuthUserMatch `json:"ExistingUserMatch" example:"none"`
 		// When not empty, only identities with a verified e-mail in one of these domains may sign in
 		AllowedEmailDomains []string `json:"AllowedEmailDomains"`
+		// The login screen goes to this provider at once, without a click. At most one provider
+		AutoLogin bool `json:"AutoLogin"`
 	}
 
 	// OAuthUserInfo is the identity asserted by an OAuth provider after a successful code exchange
@@ -1266,6 +1269,9 @@ type (
 		OAuthProviders []OAuthProvider `json:"OAuthProviders"`
 		// Who may sign in with a username and password when OAuth is active: everyone, admins or nobody
 		InternalAuthPolicy InternalAuthPolicy `json:"InternalAuthPolicy" example:"nobody"`
+		// The address users reach Portainer at, behind a gateway included: scheme, host and optional path.
+		// Empty when not configured. Read it through the publicurl package
+		PublicURL string `json:"PublicURL" example:"https://gateway.example.com/portainer"`
 
 		// The interval in which environment(endpoint) snapshots are created
 		SnapshotInterval string `json:"SnapshotInterval" example:"5m"`
@@ -2342,6 +2348,8 @@ const (
 	LicenseServerBaseURL = "https://api.portainer.io"
 	// URL to validate licenses along with system metadata.
 	LicenseCheckInURL = LicenseServerBaseURL + "/licenses/checkin"
+	// TrustedProxiesEnvVar is the environment variable used to list the proxies whose forwarded headers are believed
+	TrustedProxiesEnvVar = "TRUSTED_PROXIES"
 	// TrustedOriginsEnvVar is the environment variable used to set the trusted origins for CSRF protection
 	TrustedOriginsEnvVar = "TRUSTED_ORIGINS"
 	// CSPEnvVar is the environment variable used to enable/disable the Content Security Policy

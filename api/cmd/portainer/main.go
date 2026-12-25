@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"net"
 	"os"
 	"path"
 	"strings"
@@ -54,6 +55,7 @@ import (
 	"github.com/portainer/portainer/pkg/fips"
 	"github.com/portainer/portainer/pkg/libhelm"
 	libhelmcache "github.com/portainer/portainer/pkg/libhelm/cache"
+	"github.com/portainer/portainer/pkg/libhttp"
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 	"github.com/portainer/portainer/pkg/libstack/compose"
 	libswarm "github.com/portainer/portainer/pkg/libstack/swarm"
@@ -386,6 +388,14 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		}
 	}
 
+	var trustedProxies []*net.IPNet
+	if *flags.TrustedProxies != "" {
+		var err error
+		if trustedProxies, err = libhttp.ParseTrustedProxies(strings.Split(*flags.TrustedProxies, ",")); err != nil {
+			log.Fatal().Err(err).Msg("invalid trusted proxy: must be an IP address or a CIDR range (e.g. 10.0.0.0/8)")
+		}
+	}
+
 	// -ce can not ever be run in FIPS mode
 	fips.InitFIPS(false)
 
@@ -678,6 +688,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		PullLimitCheckDisabled:      *flags.PullLimitCheckDisabled,
 		HTTP2Disabled:               *flags.HTTP2Disabled,
 		TrustedOrigins:              trustedOrigins,
+		TrustedProxies:              trustedProxies,
 		SetupToken:                  setupToken,
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/portainer/portainer/api/internal/edge"
 	"github.com/portainer/portainer/api/jwt"
 	"github.com/portainer/portainer/api/oauth"
+	"github.com/portainer/portainer/api/publicurl"
 	"github.com/portainer/portainer/pkg/libhelm"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -42,6 +43,8 @@ type settingsUpdatePayload struct {
 	OAuthProviders []portainer.OAuthProvider
 	// Who may sign in with a username and password when OAuth is active: everyone, admins or nobody
 	InternalAuthPolicy *string `example:"nobody"`
+	// The address users reach Portainer at: scheme, host and optional path. An empty value removes it
+	PublicURL *string `example:"https://gateway.example.com/portainer"`
 	// The interval in which environment(endpoint) snapshots are created
 	SnapshotInterval *string `example:"5m"`
 	// URL to the templates that will be displayed in the UI when navigating to App Templates
@@ -151,6 +154,12 @@ func (payload *settingsUpdatePayload) Validate(r *http.Request) error {
 
 	if payload.InternalAuthPolicy != nil && !oauth.ValidInternalAuthPolicy(portainer.InternalAuthPolicy(*payload.InternalAuthPolicy)) {
 		return errors.New("Invalid internal authentication policy. Value must be one of: everyone, admins, nobody")
+	}
+
+	if payload.PublicURL != nil {
+		if _, err := publicurl.Normalize(*payload.PublicURL); err != nil {
+			return err
+		}
 	}
 
 	if payload.OAuthSettings != nil {
@@ -303,6 +312,11 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 
 		settings.OAuthProviders = providers
 		oauth.SyncLegacySettings(settings)
+	}
+
+	if payload.PublicURL != nil {
+		// validated with the payload
+		settings.PublicURL, _ = publicurl.Normalize(*payload.PublicURL)
 	}
 
 	if payload.InternalAuthPolicy != nil {

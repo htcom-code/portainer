@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/publicurl"
 
 	"github.com/pkg/errors"
 	"golang.org/x/oauth2"
@@ -48,6 +49,36 @@ func RequiresIssuer(kind portainer.OAuthProviderKind) bool {
 // It is relative so that it keeps working when Portainer is served under a sub-path.
 func LoginPath(providerID string) string {
 	return fmt.Sprintf(loginPathTemplate, url.QueryEscape(providerID))
+}
+
+// LogoutURL returns where the browser is sent after the logout of a session opened with the provider.
+// For an OpenID Connect provider, when Portainer knows its public URL, the logout URL of the provider is
+// completed as an RP-initiated logout request (OpenID Connect RP-Initiated Logout 1.0): the provider is
+// asked to send the browser back to Portainer afterwards. Parameters the administrator already wrote
+// are left alone, and so is every other kind of provider.
+func LogoutURL(provider *portainer.OAuthProvider, publicURL string) string {
+	if provider.LogoutURI == "" || !IsOIDC(provider) || !publicurl.IsSet(publicURL) {
+		return provider.LogoutURI
+	}
+
+	u, err := url.Parse(provider.LogoutURI)
+	if err != nil {
+		return provider.LogoutURI
+	}
+
+	query := u.Query()
+	if query.Has("post_logout_redirect_uri") {
+		return provider.LogoutURI
+	}
+
+	query.Set("post_logout_redirect_uri", publicurl.Resolve(publicURL, ""))
+	if !query.Has("client_id") && !query.Has("id_token_hint") {
+		query.Set("client_id", provider.ClientID)
+	}
+
+	u.RawQuery = query.Encode()
+
+	return u.String()
 }
 
 // FindProvider returns the provider with the given identifier, or nil
@@ -266,6 +297,7 @@ func NormalizeProviders(providers []portainer.OAuthProvider, existing []portaine
 		return nil, fmt.Errorf("at most %d OAuth providers are supported", maxProviders)
 	}
 
+	autoLogins := 0
 	result := make([]portainer.OAuthProvider, 0, len(providers))
 	ids := make(map[string]struct{}, len(providers))
 	names := make(map[string]struct{}, len(providers))
@@ -319,6 +351,13 @@ func NormalizeProviders(providers []portainer.OAuthProvider, existing []portaine
 			return nil, fmt.Errorf("duplicate OAuth provider identifier %q", provider.ID)
 		}
 		ids[provider.ID] = struct{}{}
+
+		// The login screen can only go to one provider by itself
+		if provider.AutoLogin {
+			if autoLogins++; autoLogins > 1 {
+				return nil, errors.New("only one OAuth provider can be used for automatic sign-in")
+			}
+		}
 
 		foldedName := strings.ToLower(provider.Name)
 		if _, ok := names[foldedName]; ok {

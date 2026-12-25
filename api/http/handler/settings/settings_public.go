@@ -61,6 +61,8 @@ type publicOAuthProvider struct {
 	LoginURL string `json:"LoginURL" example:"api/auth/oauth/google-3f9a1c/login"`
 	// Where to send the browser after a logout of a session opened with this provider
 	LogoutURI string `json:"LogoutURI"`
+	// The login screen goes to this provider at once, unless it was told not to
+	AutoLogin bool `json:"AutoLogin"`
 }
 
 // @id SettingsPublic
@@ -113,7 +115,8 @@ func generatePublicSettings(appSettings *portainer.Settings) *publicSettingsResp
 				Name:      provider.Name,
 				Kind:      provider.Kind,
 				LoginURL:  oauth.LoginPath(provider.ID),
-				LogoutURI: provider.LogoutURI,
+				LogoutURI: oauth.LogoutURL(&provider, appSettings.PublicURL),
+				AutoLogin: provider.AutoLogin,
 			})
 		}
 

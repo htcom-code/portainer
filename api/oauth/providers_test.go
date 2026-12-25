@@ -408,3 +408,65 @@ func TestIdentityNamespace(t *testing.T) {
 	same("user identifier of GitHub", func(p *portainer.OAuthProvider) { p.UserIdentifier = "name" }, github, true)
 	same("GitHub Enterprise Server", func(p *portainer.OAuthProvider) { p.ResourceURI = "https://github.example.com/api/v3/user" }, github, false)
 }
+
+func TestNormalizeProviders_OneAutoLogin(t *testing.T) {
+	t.Parallel()
+
+	first := validProvider()
+	first.AutoLogin = true
+
+	second := validProvider()
+	second.Name = "Other"
+
+	providers, err := NormalizeProviders([]portainer.OAuthProvider{first, second}, nil)
+	require.NoError(t, err)
+	assert.True(t, providers[0].AutoLogin)
+	assert.False(t, providers[1].AutoLogin)
+
+	// The login screen cannot go to two providers at once
+	second.AutoLogin = true
+	_, err = NormalizeProviders([]portainer.OAuthProvider{first, second}, nil)
+	require.ErrorContains(t, err, "only one OAuth provider")
+}
+
+func TestLogoutURL(t *testing.T) {
+	t.Parallel()
+
+	const publicURL = "https://gateway.example.com/portainer"
+
+	oidc := validProvider()
+	oidc.Issuer = "https://sso.example.com"
+	oidc.LogoutURI = "https://sso.example.com/logout"
+
+	// An OpenID Connect provider is asked to send the browser back to Portainer
+	assert.Equal(t,
+		"https://sso.example.com/logout?client_id=client&post_logout_redirect_uri=https%3A%2F%2Fgateway.example.com%2Fportainer%2F",
+		LogoutURL(&oidc, publicURL))
+
+	// Without public URL there is nowhere to come back to: the URL is used as written
+	assert.Equal(t, "https://sso.example.com/logout", LogoutURL(&oidc, ""))
+
+	// What the administrator wrote is kept
+	oidc.LogoutURI = "https://sso.example.com/logout?post_logout_redirect_uri=https%3A%2F%2Felsewhere.example.com%2F"
+	assert.Equal(t, oidc.LogoutURI, LogoutURL(&oidc, publicURL))
+
+	oidc.LogoutURI = "https://sso.example.com/logout?id_token_hint=abc&ui_locales=fr"
+	assert.Equal(t,
+		"https://sso.example.com/logout?id_token_hint=abc&post_logout_redirect_uri=https%3A%2F%2Fgateway.example.com%2Fportainer%2F&ui_locales=fr",
+		LogoutURL(&oidc, publicURL))
+
+	// No logout URL, no logout at the provider
+	oidc.LogoutURI = ""
+	assert.Empty(t, LogoutURL(&oidc, publicURL))
+
+	// Providers that are not OpenID Connect do not know these parameters
+	plain := validProvider()
+	plain.LogoutURI = "https://sso.example.com/logout"
+	assert.Equal(t, plain.LogoutURI, LogoutURL(&plain, publicURL))
+
+	github := validProvider()
+	github.Kind = portainer.OAuthProviderKindGitHub
+	github.Issuer = "https://github.com"
+	github.LogoutURI = "https://github.com/logout"
+	assert.Equal(t, github.LogoutURI, LogoutURL(&github, publicURL))
+}

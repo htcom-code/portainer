@@ -551,25 +551,59 @@ func extractBearerToken(r *http.Request) (string, bool) {
 	return token, true
 }
 
+// AuthCookieScope is where the session cookie is valid
+type AuthCookieScope struct {
+	// Secure is set when users reach Portainer over HTTPS
+	Secure bool
+	// Path is the path users reach Portainer under ("/portainer"); empty means the whole host, as before
+	// the public URL was a setting
+	Path string
+}
+
+func (scope AuthCookieScope) path() string {
+	if scope.Path == "" {
+		return "/"
+	}
+
+	return scope.Path
+}
+
 // AddAuthCookie adds the jwt token to the response cookie.
-func AddAuthCookie(w http.ResponseWriter, token string, expirationTime time.Time, secure bool) {
+func AddAuthCookie(w http.ResponseWriter, token string, expirationTime time.Time, scope AuthCookieScope) {
+	expireHostWideAuthCookie(w, scope)
+
 	http.SetCookie(w, &http.Cookie{
 		Name:     portainer.AuthCookieKey,
 		Value:    token,
-		Path:     "/",
+		Path:     scope.path(),
 		Expires:  expirationTime,
 		HttpOnly: true,
-		Secure:   secure,
+		Secure:   scope.Secure,
 		SameSite: http.SameSiteStrictMode,
 	})
 }
 
 // RemoveAuthCookie removes the jwt token from the response cookie.
-func RemoveAuthCookie(w http.ResponseWriter, secure bool) {
+func RemoveAuthCookie(w http.ResponseWriter, scope AuthCookieScope) {
+	expireHostWideAuthCookie(w, scope)
+	expireAuthCookie(w, scope.path(), scope.Secure)
+}
+
+// expireHostWideAuthCookie removes the session cookie that was set with Path=/ before Portainer was
+// given a public URL with a path. A browser keeps cookies of the same name and different paths side by
+// side: without this, a session opened before the upgrade would stay next to the new one, keep being
+// sent to the other applications of the host, and survive a logout.
+func expireHostWideAuthCookie(w http.ResponseWriter, scope AuthCookieScope) {
+	if scope.path() != "/" {
+		expireAuthCookie(w, "/", scope.Secure)
+	}
+}
+
+func expireAuthCookie(w http.ResponseWriter, path string, secure bool) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     portainer.AuthCookieKey,
 		Value:    "",
-		Path:     "/",
+		Path:     path,
 		Expires:  time.Unix(0, 0),
 		HttpOnly: true,
 		MaxAge:   -1,
