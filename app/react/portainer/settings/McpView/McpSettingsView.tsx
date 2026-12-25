@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import { Server } from 'lucide-react';
 
 import { notifySuccess } from '@/portainer/services/notifications';
@@ -36,16 +36,13 @@ export function McpSettingsView() {
     settingsQuery.data?.EnableMCPServer,
     settingsQuery.data?.MCPSettings
   );
-  const storedKey = JSON.stringify(stored);
 
-  const [values, setValues] = useState<McpFormValues>(stored);
+  // Until something is edited the form shows what is stored. After a save
+  // the stored values equal the edited ones, so the form is clean again.
+  const [edited, setEdited] = useState<McpFormValues | null>(null);
+  const values = edited || stored;
 
-  // The form follows what is stored, once it is loaded and after each save.
-  useEffect(() => {
-    setValues(JSON.parse(storedKey));
-  }, [storedKey]);
-
-  const isDirty = JSON.stringify(values) !== storedKey;
+  const isDirty = JSON.stringify(values) !== JSON.stringify(stored);
   const noProfile = values.profiles.length === 0;
 
   return (
@@ -234,16 +231,13 @@ export function McpSettingsView() {
   );
 
   function update(change: Partial<McpFormValues>) {
-    setValues((current) => ({ ...current, ...change }));
+    setEdited({ ...values, ...change });
   }
 
   function toggleProfile(profile: string, selected: boolean) {
-    setValues((current) => ({
-      ...current,
-      profiles: selected
-        ? [...current.profiles.filter((p) => p !== profile), profile]
-        : current.profiles.filter((p) => p !== profile),
-    }));
+    const others = values.profiles.filter((p) => p !== profile);
+
+    update({ profiles: selected ? [...others, profile] : others });
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {

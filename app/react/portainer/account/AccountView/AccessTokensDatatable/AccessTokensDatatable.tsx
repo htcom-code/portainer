@@ -3,7 +3,6 @@ import { Key } from 'lucide-react';
 import { Datatable } from '@@/datatables';
 import { createPersistedStore } from '@@/datatables/types';
 import { useTableState } from '@@/datatables/useTableState';
-
 import { Widget } from '@@/Widget';
 
 import { useAccessTokens } from '../../access-tokens/queries/useAccessTokens';
