@@ -107,6 +107,11 @@ var ProtectedSettingsFields = []string{
 	"UserSessionTimeout",
 	"KubeconfigExpiry",
 	"ForceSecureCookies",
+	// The address users reach Portainer at: it scopes the session and login
+	// cookies and is where an identity provider is asked to send users back
+	// after a logout. A wrong value signs out everyone who comes through it,
+	// and a chosen one sends them elsewhere.
+	"PublicURL",
 	// The image an administrator's kubectl shell runs: whoever chooses it
 	// runs code with that administrator's access to the cluster.
 	"KubectlShellImage",
