@@ -304,3 +304,43 @@ func TestSearch_readingALongStringIsCharged(t *testing.T) {
 		require.ErrorAs(t, err, &limit, call)
 	}
 }
+
+// The same for everything else that reads strings: a comparison, a sort, a
+// sort by a string key, max and min. Each is charged by the bytes it reads, so
+// that repeating it over long strings reaches the step limit instead of
+// keeping a core busy.
+func TestSearch_everyReadOfALongStringIsCharged(t *testing.T) {
+	long := strings.Repeat("x", 1<<20)
+	document := map[string]any{"s": long, "list": []any{long + "a", long + "b", long + "c"}, "items": []any{
+		map[string]any{"k": long + "1"}, map[string]any{"k": long + "2"},
+	}}
+
+	for expression, readsAtLeast := range map[string]int{
+		"s == s":                    len(long),
+		"list[?@ == s]":             0, // different lengths: decided without reading
+		"list[0] == list[0]":        len(long),
+		"sort(list)":                3 * len(long),
+		"max(list)":                 3 * len(long),
+		"min(list)":                 3 * len(long),
+		"sort_by(items, &k)[0].k":   2 * len(long),
+		"max_by(items, &length(k))": 2 * len(long),
+		"join('', list)":            3 * len(long),
+		"contains(s, 'y')":          len(long),
+		"starts_with(s, 'x')":       len(long),
+		"length(s)":                 len(long),
+	} {
+		steps, _, err := evaluate(expression, document, DefaultLimits)
+		require.NoError(t, err, expression)
+		assert.GreaterOrEqual(t, steps, int64(readsAtLeast/bytesPerStep), expression)
+	}
+
+	// Repeated as often as the length limit allows, they reach the limit.
+	for _, read := range []string{"s == s", "sort(list)", "max(list)", "sort_by(items, &k)"} {
+		repeated := "[" + strings.TrimSuffix(strings.Repeat(read+",", 1900/(len(read)+1)), ",") + "]"
+
+		_, err := Search(context.Background(), repeated, document, DefaultLimits)
+
+		var limit *LimitError
+		require.ErrorAs(t, err, &limit, read)
+	}
+}

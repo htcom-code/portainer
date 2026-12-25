@@ -350,3 +350,37 @@ func TestEncodeBounded(t *testing.T) {
 	assert.True(t, partial)
 	assert.Less(t, len(text), 40)
 }
+
+// Whatever the charges miss, an evaluation ends: it can hold the turn that
+// all large responses share. Its own time limit has its own error, and is
+// told apart from a caller that went away.
+func TestProject_timeLimit(t *testing.T) {
+	t.Parallel()
+
+	items := "[" + strings.TrimSuffix(strings.Repeat(`{"Id": 1, "Name": "n"},`, 50_000), ",") + "]"
+	data := decode(t, items)
+
+	const expression = "[?Id == `2` || Name == 'x'].Name"
+
+	// In time.
+	result, err := projectWithin(t.Context(), data, expression, len(items), time.Minute)
+	require.NoError(t, err)
+	assert.Empty(t, result)
+
+	// Out of time: the evaluation notices within a few thousand steps.
+	start := time.Now()
+
+	_, err = projectWithin(t.Context(), data, expression, len(items), time.Nanosecond)
+	require.EqualError(t, err, "`select` took longer than 1ns to evaluate. Select fewer fields at once, or filter less")
+	assert.Less(t, time.Since(start), time.Second)
+
+	// The caller's own deadline or cancellation is passed on as it is.
+	expired, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+
+	_, err = projectWithin(expired, data, expression, len(items), time.Minute)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.NotContains(t, err.Error(), "took longer")
+
+	assert.Equal(t, 10*time.Second, maxSelectDuration)
+}

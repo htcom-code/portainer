@@ -208,6 +208,22 @@ func (b *budget) equal(left, right any) bool {
 		}
 
 		return true
+	case string:
+		// Comparing two strings reads them, up to the shorter one.
+		r, ok := right.(string)
+		if !ok {
+			return false
+		}
+
+		if len(l) != len(r) {
+			return false
+		}
+
+		if b.step(len(l)/bytesPerStep) != nil {
+			return false
+		}
+
+		return l == r
 	default:
 		return objsEqual(left, right)
 	}

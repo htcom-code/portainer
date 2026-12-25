@@ -76,6 +76,11 @@ func (a *byExprString) Less(i, j int) bool {
 		a.hasError = true
 		return true
 	}
+	// Comparing two keys reads them.
+	if a.intr.budget.step((len(ith)+len(jth))/bytesPerStep) != nil {
+		a.hasError = true
+		return true
+	}
 	return ith < jth
 }
 
@@ -411,12 +416,15 @@ func (f *functionCaller) CallFunction(name string, arguments []interface{}, intr
 		case []interface{}:
 			switch work {
 			case worksScan:
-				err = intr.budget.step(len(typed))
+				// max, min and join read the strings they are given.
+				err = intr.budget.step(len(typed) + stringBytes(typed)/bytesPerStep)
 			case worksCopy:
 				err = intr.budget.alloc(len(typed))
 			case worksSort:
+				// A sort compares each element several times, and comparing
+				// strings reads them.
 				if err = intr.budget.alloc(len(typed)); err == nil {
-					err = intr.budget.step(sortFactor * len(typed))
+					err = intr.budget.step(sortFactor * (len(typed) + stringBytes(typed)/bytesPerStep))
 				}
 			}
 		case map[string]interface{}:
@@ -501,6 +509,17 @@ func sameList(list []interface{}, arguments []interface{}) bool {
 		}
 	}
 	return false
+}
+
+// stringBytes is the total length of the strings in a list.
+func stringBytes(items []interface{}) int {
+	total := 0
+	for _, item := range items {
+		if text, ok := item.(string); ok {
+			total += len(text)
+		}
+	}
+	return total
 }
 
 // bytesPerStep is how many bytes of a string a function reads in about the

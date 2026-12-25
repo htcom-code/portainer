@@ -76,7 +76,9 @@ linear operation hundreds of times over a large document still reaches it.
 
 What a function does with its arguments is charged before it runs, by the
 kind of work it does (`functionWork`): nothing for the functions that look at
-one value (`length` of a list of a million elements costs nothing), a step per
+one value (`length` of a list of a million elements costs nothing; a string
+argument costs a step per 16 bytes, since the function may read it to its
+end, and so does comparing two strings with `==` or as sort keys), a step per
 element for the ones that scan, the elements for the ones that copy, and more
 steps for a sort. A slice is charged by what it copies.
 

@@ -69,6 +69,11 @@ var (
 // construction; the evaluator refuses everything else before it evaluates
 // anything, and keeps a budget of steps and memory as a second line.
 func project(ctx context.Context, data any, expression string, bodySize int) (any, error) {
+	return projectWithin(ctx, data, expression, bodySize, maxSelectDuration)
+}
+
+// projectWithin is project with the time allowed for the evaluation.
+func projectWithin(ctx context.Context, data any, expression string, bodySize int, allowed time.Duration) (any, error) {
 	if utf8.RuneCountInString(expression) > maxSelectLength {
 		return nil, errSelectTooLong
 	}
@@ -82,7 +87,7 @@ func project(ctx context.Context, data any, expression string, bodySize int) (an
 
 	// Whatever the limits miss, an evaluation ends: it can hold the turn that
 	// all large responses share.
-	evaluation, cancel := context.WithTimeout(ctx, maxSelectDuration)
+	evaluation, cancel := context.WithTimeout(ctx, allowed)
 	defer cancel()
 
 	result, err := jmespath.Search(evaluation, expression, data, limits)
@@ -98,7 +103,7 @@ func project(ctx context.Context, data any, expression string, bodySize int) (an
 	case errors.As(err, &limit):
 		return nil, fmt.Errorf("`select` is too expensive to evaluate: %w. Select fewer fields at once, or filter less", err)
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
-		return nil, fmt.Errorf("`select` took longer than %s to evaluate. Select fewer fields at once, or filter less", maxSelectDuration)
+		return nil, fmt.Errorf("`select` took longer than %s to evaluate. Select fewer fields at once, or filter less", allowed)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return nil, err
 	case err != nil:
