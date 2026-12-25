@@ -6,8 +6,10 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/inprocess"
@@ -745,12 +747,37 @@ func TestAccountEvents(t *testing.T) {
 
 		s := newServer(t, "")
 		issued := s.signIn(s.aliceJWT, false)
+		original := s.public
+
+		setPublicURL := func(address string) {
+			r := s.sendJSON(http.MethodPut, s.url+"/api/settings", map[string]any{"PublicURL": address}, bearer(s.adminJWT))
+			require.Equal(t, http.StatusOK, r.status, string(r.body))
+		}
+
+		// Saving the same address again changes nothing.
+		setPublicURL(original)
+		require.True(t, s.accepted(issued.AccessToken))
 
 		// Same listener, another name for it: the token was issued for the
 		// MCP endpoint at the old address.
-		s.settings(func(cfg *portainer.Settings) { cfg.PublicURL = strings.Replace(s.public, "127.0.0.1", "localhost", 1) })
+		s.public = strings.Replace(original, "127.0.0.1", "localhost", 1)
+		setPublicURL(s.public)
 
 		assert.False(t, s.accepted(issued.AccessToken))
+
+		// Going back to the old address does not bring the grants back.
+		s.public = original
+		setPublicURL(original)
+
+		assert.False(t, s.accepted(issued.AccessToken))
+		assert.Equal(t, "invalid_grant", s.refresh(issued.RefreshToken).field(t, "error"))
+
+		r := s.get(s.issuer()+"/grants?all=true", bearer(s.adminJWT))
+		require.Equal(t, http.StatusOK, r.status)
+		assert.JSONEq(t, "[]", string(r.body))
+
+		// A new sign-in at the restored address works.
+		assert.True(t, s.accepted(s.signIn(s.aliceJWT, false).AccessToken))
 	})
 }
 
@@ -958,21 +985,75 @@ func TestSettings(t *testing.T) {
 	assert.Equal(t, http.StatusOK, save(map[string]any{"Enabled": true}))
 }
 
-// The endpoints that need no session are limited per client address.
+// The endpoints that need no session are limited per client address, and
+// nobody is banned: behind a gateway that is not declared as trusted proxy
+// every client has the gateway's address, and one of them must not be able to
+// lock the others out of signing in and of refreshing.
 func TestPublicEndpointsAreRateLimited(t *testing.T) {
 	t.Parallel()
 
-	// Covered by the limiter's own tests; here only that the handler is
-	// wrapped: the fixture's limiter is generous, so this builds a strict one.
 	s := newStrictServer(t)
+	issued := s.signIn(s.aliceJWT, false)
+
+	authorize := s.issuer() + "/authorize?" + s.authorizeParams().Encode()
+
+	// More requests at once than the budget for discovery and authorization
+	var limited reply
 
 	refused := 0
 
-	for range 30 {
-		if s.get(s.issuer()+"/authorize?"+s.authorizeParams().Encode()).status == http.StatusForbidden {
+	for range 80 {
+		if r := s.get(authorize); r.status == http.StatusTooManyRequests {
 			refused++
+			limited = r
+		} else {
+			require.Equal(t, http.StatusFound, r.status)
+		}
+	}
+
+	require.Positive(t, refused)
+	require.Less(t, refused, 80)
+
+	retryAfter, err := strconv.Atoi(limited.header.Get("Retry-After"))
+	require.NoError(t, err, "a refused request is told when to come back")
+	assert.GreaterOrEqual(t, retryAfter, 1)
+	assert.LessOrEqual(t, retryAfter, 5)
+
+	assert.Equal(t, http.StatusTooManyRequests, s.get(s.issuer()+"/.well-known/openid-configuration").status, "discovery shares that budget")
+
+	// The token endpoint has a budget of its own: the flood above does not
+	// stop a client from refreshing.
+	r := s.refresh(issued.RefreshToken)
+	require.Equal(t, http.StatusOK, r.status, string(r.body))
+
+	var refreshed tokens
+	r.json(t, &refreshed)
+
+	// Its own budget is bounded too, and refusals there are answered in the
+	// form of the endpoint.
+	refused = 0
+
+	for range 60 {
+		r := s.postForm(s.issuer()+"/token", url.Values{"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {"garbage"}})
+		if r.status == http.StatusTooManyRequests {
+			refused++
+
+			assert.NotEmpty(t, r.header.Get("Retry-After"))
+			assert.Equal(t, "application/json", r.header.Get("Content-Type"))
+			assert.NotEmpty(t, r.field(t, "error"))
 		}
 	}
 
 	assert.Positive(t, refused)
+
+	// Nobody is banned: once the rate is back under the limit, requests are
+	// served again.
+	time.Sleep(time.Duration(retryAfter)*time.Second + 200*time.Millisecond)
+
+	assert.Equal(t, http.StatusFound, s.get(authorize).status)
+	assert.Equal(t, http.StatusOK, s.get(s.issuer()+"/.well-known/openid-configuration").status)
+	assert.True(t, s.accepted(refreshed.AccessToken))
+
+	time.Sleep(2 * time.Second)
+	assert.Equal(t, http.StatusOK, s.refresh(refreshed.RefreshToken).status)
 }

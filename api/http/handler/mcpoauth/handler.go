@@ -42,17 +42,29 @@ type Handler struct {
 	bouncer security.BouncerService
 }
 
-// NewHandler creates the handler. The limiter bounds what one address can
-// ask of the endpoints that need no session.
-func NewHandler(bouncer security.BouncerService, service *mcpoauth.Service, limiter *security.RateLimiter) *Handler {
+// NewHandler creates the handler. The limits bound what one address can ask
+// of the endpoints that need no session.
+func NewHandler(bouncer security.BouncerService, service *mcpoauth.Service, limits Limits) *Handler {
 	h := &Handler{
 		Router:  mux.NewRouter(),
 		service: service,
 		bouncer: bouncer,
 	}
 
+	limits = limits.withDefaults()
+	general := newRateLimiter(limits.PerSecond, limits.Burst, limits.TrustedProxies)
+	tokens := newRateLimiter(limits.TokenPerSecond, limits.TokenBurst, limits.TrustedProxies)
+
+	// Discovery and authorization share a budget per client address.
 	public := func(handler http.HandlerFunc) http.Handler {
-		return limiter.LimitAccess(bouncer.PublicAccess(handler))
+		return general.limit(bouncer.PublicAccess(handler))
+	}
+
+	// The token and revocation endpoints have a budget of their own: what a
+	// client needs to keep working, its refresh, must not be stopped by
+	// someone who floods the other endpoints from the same address.
+	token := func(handler http.HandlerFunc) http.Handler {
+		return tokens.limit(bouncer.PublicAccess(handler))
 	}
 
 	// The consent page and the lists belong to the signed-in user in the
@@ -73,8 +85,8 @@ func NewHandler(bouncer security.BouncerService, service *mcpoauth.Service, limi
 	}
 
 	h.Handle(issuerPath+"/authorize", public(h.authorize)).Methods(http.MethodGet)
-	h.Handle(issuerPath+"/token", public(h.token)).Methods(http.MethodPost)
-	h.Handle(issuerPath+"/revoke", public(h.revoke)).Methods(http.MethodPost)
+	h.Handle(issuerPath+"/token", token(h.token)).Methods(http.MethodPost)
+	h.Handle(issuerPath+"/revoke", token(h.revoke)).Methods(http.MethodPost)
 
 	h.Handle(issuerPath+"/consent", session(h.consentInspect)).Methods(http.MethodGet)
 	h.Handle(issuerPath+"/consent", session(h.consentDecide)).Methods(http.MethodPost)

@@ -323,13 +323,11 @@ func (server *Server) Start(ctx context.Context) error {
 
 	// The authorization server that signs users in to the MCP endpoint. Its
 	// tokens are accepted by the bouncer at that endpoint only. The endpoints
-	// that need no session have a limiter of their own, counted per client
-	// address by the trusted proxy rule; the ban is short because clients
-	// behind one address share it.
+	// that need no session are limited per client address, by the trusted
+	// proxy rule, without a ban.
 	mcpOAuthService := mcpoauth.NewService(server.DataStore)
 	requestBouncer.SetMCPTokenVerifier(mcpoauthhandler.TokenVerifier{Service: mcpOAuthService})
-	mcpOAuthHandler := mcpoauthhandler.NewHandler(requestBouncer, mcpOAuthService,
-		security.NewRateLimiter(20, 1*time.Second, 1*time.Minute, server.TrustedProxies))
+	mcpOAuthHandler := mcpoauthhandler.NewHandler(requestBouncer, mcpOAuthService, mcpoauthhandler.Limits{TrustedProxies: server.TrustedProxies})
 
 	go schedule.RunOnInterval(ctx, time.Hour, mcpOAuthService.Cleanup, nil)
 

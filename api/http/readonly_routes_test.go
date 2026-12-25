@@ -147,9 +147,9 @@ func newRouteWalkHandler(t *testing.T) *handler.Handler {
 		FileHandler:            file.NewHandler(t.TempDir(), false, func() bool { return false }),
 		LDAPHandler:            ldap.NewHandler(bouncer),
 		MCPHandler:             mcp.NewHandler(bouncer, store, inprocess.NewDispatcher(), nil),
-		// A limiter of its own that never bans: its routes are in front of
-		// the bouncer, and the walk sends more requests than a client may.
-		MCPOAuthHandler:        mcpoauthhandler.NewHandler(bouncer, mcpoauth.NewService(store), security.NewRateLimiter(1000000, time.Second, time.Second, nil)),
+		// Without limits: its routes are in front of the bouncer, and the
+		// walk sends more requests than a client may.
+		MCPOAuthHandler:        mcpoauthhandler.NewHandler(bouncer, mcpoauth.NewService(store), mcpoauthhandler.Limits{PerSecond: 1e6, Burst: 1e6, TokenPerSecond: 1e6, TokenBurst: 1e6}),
 		MOTDHandler:            motd.NewHandler(bouncer, nil),
 		RegistryHandler:        registries.NewHandler(bouncer),
 		ResourceControlHandler: resourcecontrols.NewHandler(bouncer),

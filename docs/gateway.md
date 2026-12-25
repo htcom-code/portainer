@@ -483,8 +483,13 @@ Notes:
   the user logs in there first; the gateway has to send the browser back to the address that was asked
   for, **with its query string**. Portainer then shows its own page, "Connect an application", to the
   signed-in user. With automatic sign-in (below) that is one click.
-- These endpoints are limited per client address. Declare the gateway with `--trusted-proxies`, or every
-  client counts as the gateway and they share one limit.
+- These endpoints are limited per client address: a request over the rate is answered `429` with
+  `Retry-After`, and nobody is banned. The token endpoint has a budget of its own, so that a flood of
+  other requests cannot stop a client from refreshing. Without `--trusted-proxies` every client that
+  comes through the gateway has the gateway's address for Portainer and **they all share one budget**:
+  one client that asks too fast slows the others down until it stops. With the gateway declared
+  (`--trusted-proxies <address of the gateway>`), Portainer takes the client's address from
+  `X-Forwarded-For`, which the rules above set, and each client has its own budget.
 - What a connected application may do is never more than its user may do, and only reading unless the user
   ticks "allow changes" and the setting "Allow writes" is on. Its token is accepted by the MCP endpoint
   only, not by the rest of the API.
@@ -499,7 +504,18 @@ Notes:
   not from the user's machine, so the MCP endpoint, the token endpoint and the discovery addresses must be
   reachable from the internet for them, and their redirect address is `https://claude.ai/api/mcp/auth_callback`.
 - Changing the public URL disconnects every application: its access was given for the old address of the
-  MCP endpoint.
+  MCP endpoint. Going back to the old address does not bring it back; users connect again.
+- Removing a registered client, or a host from the list of client documents, ends the use of the
+  applications that were connected through it, at their next request.
+- Disconnecting an application stops its next request. A tool call that is already running is not
+  interrupted and may finish (a call runs for at most 120 seconds).
+- If a refresh token is copied, the copy is noticed when both holders have used it: the application is
+  then disconnected for both. There is one gap, kept so that a client that sends two refreshes at once,
+  or repeats one after a lost answer, is not disconnected: the token that was replaced last is only
+  refused, not treated as a copy, for 10 seconds after its replacement. A thief who refreshes just
+  before the rightful client is therefore not noticed if that client tries only once within those
+  10 seconds and then gives up. The user sees the application under "Connected applications" either
+  way and can disconnect it there.
 
 ## Signing in once
 

@@ -69,20 +69,24 @@ type passwordChecker struct{}
 
 func (passwordChecker) Check(string) bool { return true }
 
+// generous never limits: most tests send more requests in a second than one
+// client address may.
+var generous = mcpoauthhandler.Limits{PerSecond: 1e6, Burst: 1e6, TokenPerSecond: 1e6, TokenBurst: 1e6}
+
 func newServer(t *testing.T, subPath string) *server {
 	t.Helper()
 
-	return newServerWithLimiter(t, subPath, security.NewRateLimiter(100000, time.Second, time.Second, nil))
+	return newServerWithLimits(t, subPath, generous)
 }
 
 // newStrictServer limits the endpoints without session as a real server does.
 func newStrictServer(t *testing.T) *server {
 	t.Helper()
 
-	return newServerWithLimiter(t, "", security.NewRateLimiter(20, time.Second, time.Minute, nil))
+	return newServerWithLimits(t, "", mcpoauthhandler.Limits{})
 }
 
-func newServerWithLimiter(t *testing.T, subPath string, limiter *security.RateLimiter) *server {
+func newServerWithLimits(t *testing.T, subPath string, limits mcpoauthhandler.Limits) *server {
 	t.Helper()
 
 	_, store := datastore.MustNewTestStore(t, true, true)
@@ -127,21 +131,19 @@ func newServerWithLimiter(t *testing.T, subPath string, limiter *security.RateLi
 	oauthService := mcpoauth.NewService(store)
 	bouncer.SetMCPTokenVerifier(mcpoauthhandler.TokenVerifier{Service: oauthService})
 
-	generous := security.NewRateLimiter(100000, time.Second, time.Second, nil)
-
 	settingsHandler := settings.NewHandler(bouncer)
 	settingsHandler.DataStore = store
 	settingsHandler.FileService, err = filesystem.NewService(t.TempDir(), "")
 	require.NoError(t, err)
 
-	userHandler := users.NewHandler(bouncer, generous, apiKeyService, passwordChecker{})
+	userHandler := users.NewHandler(bouncer, security.NewRateLimiter(100000, time.Second, time.Second, nil), apiKeyService, passwordChecker{})
 	userHandler.DataStore = store
 	userHandler.CryptoService = cryptoService
 	userHandler.AuthorizationService = authorization.NewService(store)
 
 	api := &handler.Handler{
 		MCPHandler:      mcp.NewHandler(bouncer, store, s.dispatcher, nil),
-		MCPOAuthHandler: mcpoauthhandler.NewHandler(bouncer, oauthService, limiter),
+		MCPOAuthHandler: mcpoauthhandler.NewHandler(bouncer, oauthService, limits),
 		SettingsHandler: settingsHandler,
 		SystemHandler:   system.NewHandler(bouncer, &portainer.Status{Version: portainer.APIVersion, InstanceID: "test-instance"}, store, nil, nil),
 		UserHandler:     userHandler,
