@@ -1,6 +1,7 @@
 import {
   OAuthProvider,
   OAuthProviderKind,
+  OAuthUserMatch,
 } from '@/react/portainer/settings/types';
 
 import { isValidUrl } from '@@/form-components/validate-url';
@@ -24,10 +25,42 @@ export function parseDomains(value: string) {
     .filter((domain) => domain !== '');
 }
 
+/** Portainer's own address: http or https */
 function isHttpUrl(value: string) {
   return isValidUrl(
     value,
     (url) => url.protocol === 'https:' || url.protocol === 'http:'
+  );
+}
+
+/** An address of the provider: https, or http for a loopback address only */
+function isProviderUrl(value: string) {
+  return isValidUrl(
+    value,
+    (url) =>
+      url.protocol === 'https:' ||
+      (url.protocol === 'http:' &&
+        ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))
+  );
+}
+
+const HTTPS_ONLY = 'It must use https (http is only accepted for localhost).';
+
+/** Google and GitHub let any account in the world through their login */
+export function isPublicProvider(provider: Pick<OAuthProvider, 'Kind'>) {
+  return (
+    provider.Kind === OAuthProviderKind.Google ||
+    provider.Kind === OAuthProviderKind.GitHub
+  );
+}
+
+/** The issuer of a Microsoft provider must name one tenant, which is what restricts who signs in */
+export function isMicrosoftTenantIssuer(issuer: string) {
+  const match = issuer.match(/^https:\/\/[^/]+\/([^/]+)\/v2\.0\/?$/);
+
+  return (
+    !!match &&
+    !['common', 'organizations', 'consumers'].includes(match[1].toLowerCase())
   );
 }
 
@@ -62,12 +95,12 @@ export function validateProvider(
     errors.UserIdentifier = 'A user identifier is required.';
   }
 
-  if (!isHttpUrl(provider.AuthorizationURI)) {
-    errors.AuthorizationURI = 'A valid authorization URL is required.';
+  if (!isProviderUrl(provider.AuthorizationURI)) {
+    errors.AuthorizationURI = `A valid authorization URL is required. ${HTTPS_ONLY}`;
   }
 
-  if (!isHttpUrl(provider.AccessTokenURI)) {
-    errors.AccessTokenURI = 'A valid access token URL is required.';
+  if (!isProviderUrl(provider.AccessTokenURI)) {
+    errors.AccessTokenURI = `A valid access token URL is required. ${HTTPS_ONLY}`;
   }
 
   if (!isHttpUrl(provider.RedirectURI)) {
@@ -81,22 +114,28 @@ export function validateProvider(
   if (provider.Kind !== OAuthProviderKind.GitHub) {
     if (needsIssuer && !provider.Issuer) {
       errors.Issuer = 'An issuer is required for this provider.';
-    } else if (provider.Issuer && !isHttpUrl(provider.Issuer)) {
-      errors.Issuer = 'The issuer must be a valid URL.';
+    } else if (provider.Issuer && !isProviderUrl(provider.Issuer)) {
+      errors.Issuer = `The issuer must be a valid URL. ${HTTPS_ONLY}`;
     } else if (provider.Issuer.includes(MICROSOFT_TENANT_PLACEHOLDER)) {
       errors.Issuer = 'A tenant ID is required.';
+    } else if (
+      provider.Kind === OAuthProviderKind.Microsoft &&
+      !isMicrosoftTenantIssuer(provider.Issuer)
+    ) {
+      errors.Issuer =
+        'The ID of one tenant is required: the tenant is what restricts who can sign in. "common", "organizations" and "consumers" accept any Microsoft account.';
     }
   }
 
   if (!isOIDC(provider) && !provider.ResourceURI) {
     errors.ResourceURI =
       'A resource URL is required when the provider has no issuer.';
-  } else if (provider.ResourceURI && !isHttpUrl(provider.ResourceURI)) {
-    errors.ResourceURI = 'The resource URL must be a valid URL.';
+  } else if (provider.ResourceURI && !isProviderUrl(provider.ResourceURI)) {
+    errors.ResourceURI = `The resource URL must be a valid URL. ${HTTPS_ONLY}`;
   }
 
-  if (provider.LogoutURI && !isHttpUrl(provider.LogoutURI)) {
-    errors.LogoutURI = 'The logout URL must be a valid URL.';
+  if (provider.LogoutURI && !isProviderUrl(provider.LogoutURI)) {
+    errors.LogoutURI = `The logout URL must be a valid URL. ${HTTPS_ONLY}`;
   }
 
   const invalidDomain = provider.AllowedEmailDomains.find(
@@ -104,6 +143,27 @@ export function validateProvider(
   );
   if (invalidDomain) {
     errors.AllowedEmailDomains = `"${invalidDomain}" is not a valid e-mail domain.`;
+  } else if (
+    isPublicProvider(provider) &&
+    provider.OAuthAutoCreateUsers &&
+    provider.AllowedEmailDomains.length === 0
+  ) {
+    // any Google or GitHub account in the world would get a user, in the default team
+    errors.AllowedEmailDomains =
+      'Automatic user provisioning with this provider would create a user for any account in the world: set allowed e-mail domains, or turn automatic user provisioning off.';
+  }
+
+  if (provider.Kind === OAuthProviderKind.Microsoft) {
+    // Microsoft tokens carry no email_verified claim, so neither could ever pass
+    if (provider.AllowedEmailDomains.length > 0) {
+      errors.AllowedEmailDomains =
+        'Microsoft does not assert that an e-mail address is verified: restrict access with the tenant instead.';
+    }
+
+    if (provider.ExistingUserMatch === OAuthUserMatch.VerifiedEmail) {
+      errors.ExistingUserMatch =
+        'Microsoft does not assert that an e-mail address is verified, so users cannot be matched by verified e-mail.';
+    }
   }
 
   return errors;

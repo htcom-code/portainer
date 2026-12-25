@@ -151,26 +151,28 @@ paths:
       summary: Logout
       tags:
         - auth
-  "/auth/oauth/{id}/login":
+  /auth/oauth/login:
     get:
       description: >-
-        Registers a login for the provider (state, PKCE verifier and nonce are
-        generated and kept by the server),
+        Starts a login for the provider: the server generates the state, the
+        PKCE verifier and the nonce,
 
-        binds it to the browser with a short lived HttpOnly cookie and redirects to the provider.
+        hands them sealed to the browser in a short lived HttpOnly cookie and redirects to the provider.
 
         **Access policy**: public
       operationId: OAuthLogin
       parameters:
         - description: OAuth provider identifier
-          in: path
-          name: id
+          in: query
+          name: provider
           required: true
           schema:
             type: string
       responses:
         "302":
           description: Redirection to the OAuth provider
+        "400":
+          description: Invalid request
         "403":
           description: OAuth authentication is not enabled
         "404":
@@ -183,10 +185,10 @@ paths:
   /auth/oauth/validate:
     post:
       description: >-
-        Completes a login started with `GET /auth/oauth/{id}/login`. The state
-        must be the one issued for that
+        Completes a login started with `GET /auth/oauth/login`. The state must
+        be the one issued for that
 
-        login, presented once, by the same browser (binding cookie).
+        login, presented once, by the browser that started it (it holds the cookie of the login).
 
         **Access policy**: public
       operationId: ValidateOAuth

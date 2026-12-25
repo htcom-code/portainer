@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -17,9 +19,57 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// oauthBindingCookie binds the OAuth logins in flight to the browser that started them. It holds a random
-// value and no session: on its own it grants nothing, it only has to match the state it was issued with.
-const oauthBindingCookie = "portainer_oauth_login"
+// The cookie of an OAuth login in flight holds the login sealed by the server (see oauth.StateStore): it
+// binds the state returned by the provider to the browser that started the login. It is no session, and
+// on its own it grants nothing.
+//
+// There is one cookie per login, named after its state, so that several tabs do not overwrite each other.
+// Its scope is the narrowest the server can express without knowing its public URL (issue #10):
+//   - over HTTPS it carries the __Host- prefix, which makes browsers refuse a copy planted by another
+//     host of the same site (cookie tossing, the way to a login CSRF). The prefix imposes Path=/;
+//     another application on the same host receives the cookie but can do nothing with it: it is sealed.
+//   - over plain HTTP no prefix is possible, and the cookie is set without Path: the browser then scopes
+//     it to the directory of the login endpoint as it sees it, sub-path of a reverse proxy included
+//     (<prefix>/api/auth/oauth), which also covers the validate endpoint and nothing else.
+//
+// oauthCookieAttributes is the one place to change when the public URL becomes a setting.
+const (
+	oauthLoginCookiePrefix = "portainer_oauth_login_"
+	hostCookiePrefix       = "__Host-"
+
+	// A browser keeps at most this many logins in flight; starting one more forgets the oldest
+	maxLoginsPerBrowser = 4
+)
+
+func oauthCookieName(state string, secure bool) string {
+	name := oauthLoginCookiePrefix + oauth.StateHandle(state)
+	if secure {
+		return hostCookiePrefix + name
+	}
+
+	return name
+}
+
+func oauthCookieAttributes(cookie *http.Cookie, secure bool) *http.Cookie {
+	cookie.HttpOnly = true
+	cookie.Secure = secure
+	// Lax, not Strict: the browser comes back from the provider through a cross-site navigation
+	cookie.SameSite = http.SameSiteLaxMode
+
+	if secure {
+		cookie.Path = "/"
+	}
+
+	return cookie
+}
+
+func expireOAuthCookie(w http.ResponseWriter, name string) {
+	http.SetCookie(w, oauthCookieAttributes(&http.Cookie{Name: name, MaxAge: -1}, strings.HasPrefix(name, hostCookiePrefix)))
+}
+
+func isOAuthLoginCookie(name string) bool {
+	return strings.HasPrefix(strings.TrimPrefix(name, hostCookiePrefix), oauthLoginCookiePrefix)
+}
 
 type oauthPayload struct {
 	// OAuth code returned from OAuth Provided
@@ -59,18 +109,19 @@ func (handler *Handler) oauthSettings() (*portainer.Settings, *httperror.Handler
 
 // @id OAuthLogin
 // @summary Start an OAuth login
-// @description Registers a login for the provider (state, PKCE verifier and nonce are generated and kept by the server),
-// @description binds it to the browser with a short lived HttpOnly cookie and redirects to the provider.
+// @description Starts a login for the provider: the server generates the state, the PKCE verifier and the nonce,
+// @description hands them sealed to the browser in a short lived HttpOnly cookie and redirects to the provider.
 // @description **Access policy**: public
 // @tags auth
-// @param id path string true "OAuth provider identifier"
+// @param provider query string true "OAuth provider identifier"
 // @success 302 "Redirection to the OAuth provider"
+// @failure 400 "Invalid request"
 // @failure 403 "OAuth authentication is not enabled"
 // @failure 404 "OAuth provider not found"
 // @failure 500 "Server error"
-// @router /auth/oauth/{id}/login [get]
+// @router /auth/oauth/login [get]
 func (handler *Handler) oauthLogin(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
-	providerID, err := request.RetrieveRouteVariableValue(r, "id")
+	providerID, err := request.RetrieveQueryParameter(r, "provider", false)
 	if err != nil {
 		return httperror.BadRequest("Invalid OAuth provider identifier", err)
 	}
@@ -85,37 +136,21 @@ func (handler *Handler) oauthLogin(w http.ResponseWriter, r *http.Request) *http
 		return httperror.NotFound("Unable to find an OAuth provider with the specified identifier", errors.New("OAuth provider not found"))
 	}
 
-	// One binding per browser, reused by concurrent logins (several tabs) and refreshed on every start
-	binding := ""
-	if cookie, err := r.Cookie(oauthBindingCookie); err == nil && len(cookie.Value) >= 32 && len(cookie.Value) <= 128 {
-		binding = cookie.Value
-	}
-
-	if binding == "" {
-		if binding, err = oauth.NewBinding(); err != nil {
-			return httperror.InternalServerError("Unable to start the OAuth login", err)
-		}
-	}
-
-	state, login, err := handler.OAuthStates.Create(provider.ID, binding)
+	// Nothing the browser sends is reused: every login gets values minted here
+	state, sealed, login, err := handler.OAuthStates.Create(provider.ID)
 	if err != nil {
-		if errors.Is(err, oauth.ErrTooManyPendingLogins) {
-			return httperror.NewError(http.StatusServiceUnavailable, "Too many OAuth logins in progress, try again later", err)
-		}
-
 		return httperror.InternalServerError("Unable to start the OAuth login", err)
 	}
 
-	http.SetCookie(w, &http.Cookie{
-		Name:     oauthBindingCookie,
-		Value:    binding,
-		Path:     "/",
-		MaxAge:   int(oauth.StateTTL.Seconds()),
-		HttpOnly: true,
-		Secure:   handler.isSecureCookie(r, settings.ForceSecureCookies),
-		// Lax, not Strict: the browser comes back from the provider through a cross-site navigation
-		SameSite: http.SameSiteLaxMode,
-	})
+	secure := handler.isSecureCookie(r, settings.ForceSecureCookies)
+
+	handler.forgetOldLogins(w, r)
+
+	http.SetCookie(w, oauthCookieAttributes(&http.Cookie{
+		Name:   oauthCookieName(state, secure),
+		Value:  sealed,
+		MaxAge: int(oauth.StateTTL.Seconds()),
+	}, secure))
 
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -125,10 +160,43 @@ func (handler *Handler) oauthLogin(w http.ResponseWriter, r *http.Request) *http
 	return nil
 }
 
+// forgetOldLogins expires the login cookies that are no longer of use (expired, or not sealed by this
+// process) and the oldest ones beyond maxLoginsPerBrowser, so that a browser that starts many logins does
+// not carry an ever growing Cookie header.
+func (handler *Handler) forgetOldLogins(w http.ResponseWriter, r *http.Request) {
+	type pending struct {
+		name      string
+		expiresAt time.Time
+	}
+
+	var logins []pending
+
+	for _, cookie := range r.Cookies() {
+		if !isOAuthLoginCookie(cookie.Name) {
+			continue
+		}
+
+		login, err := handler.OAuthStates.Peek(cookie.Value)
+		if err != nil || !login.ExpiresAt.After(time.Now()) {
+			expireOAuthCookie(w, cookie.Name)
+			continue
+		}
+
+		logins = append(logins, pending{name: cookie.Name, expiresAt: login.ExpiresAt})
+	}
+
+	slices.SortFunc(logins, func(a, b pending) int { return b.expiresAt.Compare(a.expiresAt) })
+
+	// one place is for the login being started
+	for i := maxLoginsPerBrowser - 1; i >= 0 && i < len(logins); i++ {
+		expireOAuthCookie(w, logins[i].name)
+	}
+}
+
 // @id ValidateOAuth
 // @summary Authenticate with OAuth
-// @description Completes a login started with `GET /auth/oauth/{id}/login`. The state must be the one issued for that
-// @description login, presented once, by the same browser (binding cookie).
+// @description Completes a login started with `GET /auth/oauth/login`. The state must be the one issued for that
+// @description login, presented once, by the browser that started it (it holds the cookie of the login).
 // @description **Access policy**: public
 // @tags auth
 // @accept json
@@ -152,14 +220,24 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 		return handlerErr
 	}
 
-	binding := ""
-	if cookie, err := r.Cookie(oauthBindingCookie); err == nil {
-		binding = cookie.Value
+	// The cookie of this login, whichever way it was scoped when the login started. It is of no use after
+	// this request, whatever the outcome.
+	sealed := ""
+	for _, secure := range []bool{true, false} {
+		name := oauthCookieName(payload.State, secure)
+		if cookie, err := r.Cookie(name); err == nil {
+			sealed = cookie.Value
+			expireOAuthCookie(w, name)
+
+			break
+		}
 	}
 
-	// The state is checked before anything is sent to the provider, and is consumed even when the check fails
-	login, err := handler.OAuthStates.Consume(payload.State, binding)
-	if err != nil {
+	// The state is checked before anything is sent to the provider
+	login, err := handler.OAuthStates.Consume(payload.State, sealed)
+	if errors.Is(err, oauth.ErrTooManyLogins) {
+		return httperror.NewError(http.StatusServiceUnavailable, "Too many OAuth logins in progress, try again later", err)
+	} else if err != nil {
 		return httperror.Forbidden("Invalid OAuth state, try again", httperrors.ErrUnauthorized)
 	}
 
@@ -206,7 +284,8 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 // chosen by whoever registers at the provider, so two providers presenting the same name are two people
 // until proven otherwise. On a first login the link is created according to the provider options:
 //   - attach to an existing user, only when the provider allows it (verified e-mail, or the user
-//     identifier for the provider converted from a single OAuth configuration);
+//     identifier for the provider converted from a single OAuth configuration) and only when that user
+//     has no identity link yet;
 //   - otherwise create a user when automatic provisioning is on;
 //   - otherwise refuse.
 func resolveOAuthUser(tx dataservices.DataStoreTx, provider *portainer.OAuthProvider, info *portainer.OAuthUserInfo) (*portainer.User, error) {
@@ -287,17 +366,18 @@ func matchExistingUser(tx dataservices.DataStoreTx, provider *portainer.OAuthPro
 		return nil, httperror.InternalServerError("Unable to retrieve a user with the specified username from the database", err)
 	}
 
-	// The user already signs in with another account of this provider: a second subject claiming the same
-	// name (a renamed or recycled account at the provider) does not get in
+	// Only a user that no provider identity is linked to can be matched by name: an account created in
+	// Portainer, or by the single OAuth configuration before links existed. A user that has a link belongs
+	// to the identity that created or claimed it, at this provider or at another. Otherwise whoever signs
+	// in first at a provider that creates users, under the name someone will have at a provider that
+	// matches by name, would be joined by that person in the same account.
 	identities, err := tx.OAuthIdentity().IdentitiesByUserID(user.ID)
 	if err != nil {
 		return nil, httperror.InternalServerError("Unable to retrieve the OAuth identities from the database", err)
 	}
 
-	for _, identity := range identities {
-		if identity.ProviderID == provider.ID {
-			return nil, httperror.Forbidden("This account is already linked to another identity of this provider", httperrors.ErrUnauthorized)
-		}
+	if len(identities) > 0 {
+		return nil, nil
 	}
 
 	return user, nil

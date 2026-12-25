@@ -4,8 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	portainer "github.com/portainer/portainer/api"
@@ -24,7 +26,7 @@ const (
 	maxProviders      = 20
 	maxProviderIDLen  = 63
 	maxProviderName   = 64
-	loginPathTemplate = "api/auth/oauth/%s/login"
+	loginPathTemplate = "api/auth/oauth/login?provider=%s"
 )
 
 var (
@@ -45,7 +47,7 @@ func RequiresIssuer(kind portainer.OAuthProviderKind) bool {
 // LoginPath returns the path, relative to the application root, that starts the login flow of a provider.
 // It is relative so that it keeps working when Portainer is served under a sub-path.
 func LoginPath(providerID string) string {
-	return fmt.Sprintf(loginPathTemplate, url.PathEscape(providerID))
+	return fmt.Sprintf(loginPathTemplate, url.QueryEscape(providerID))
 }
 
 // FindProvider returns the provider with the given identifier, or nil
@@ -103,9 +105,10 @@ func InternalLoginAllowed(settings *portainer.Settings, user *portainer.User) bo
 }
 
 // ProviderFromLegacy converts a single OAuth configuration into the entry it becomes in the provider list.
-// The flow stays what it was for that configuration (identity read from the resource endpoint, users
-// matched by username) so that nobody is locked out by the conversion; GitHub is the exception because
-// its API gives a stable account id for the same request.
+// The flow stays exactly what it was for that configuration: kind custom without issuer (identity read
+// from the resource endpoint), users matched by username. Only the name on the button is guessed from the
+// host. Turning the entry into a Google, GitHub or Microsoft provider is a decision for the administrator:
+// it changes how accounts are identified, see IdentityNamespace.
 func ProviderFromLegacy(legacy portainer.OAuthSettings) portainer.OAuthProvider {
 	provider := portainer.OAuthProvider{
 		ID:                  LegacyProviderID,
@@ -115,14 +118,18 @@ func ProviderFromLegacy(legacy portainer.OAuthSettings) portainer.OAuthProvider 
 		AllowedEmailDomains: []string{},
 	}
 
-	switch {
-	case strings.Contains(legacy.AuthorizationURI, "login.microsoftonline.com"):
+	host := ""
+	if u, err := url.Parse(legacy.AuthorizationURI); err == nil {
+		host = strings.ToLower(u.Hostname())
+	}
+
+	switch host {
+	case "login.microsoftonline.com":
 		provider.Name = "Microsoft"
-	case strings.Contains(legacy.AuthorizationURI, "accounts.google.com"):
+	case "accounts.google.com":
 		provider.Name = "Google"
-	case strings.Contains(legacy.AuthorizationURI, "github.com"):
+	case "github.com":
 		provider.Name = "GitHub"
-		provider.Kind = portainer.OAuthProviderKindGitHub
 	}
 
 	applyLegacy(&provider, legacy)
@@ -151,18 +158,76 @@ func IsLegacyConfigured(legacy portainer.OAuthSettings) bool {
 	return legacy.ClientID != "" || legacy.AuthorizationURI != "" || legacy.AccessTokenURI != ""
 }
 
-// ApplyLegacySettings reflects a write of the single OAuth configuration (older API clients) on the
-// provider list: it updates the first provider, or creates it.
-func ApplyLegacySettings(settings *portainer.Settings) {
-	if len(settings.OAuthProviders) == 0 {
-		if IsLegacyConfigured(settings.OAuthSettings) {
-			settings.OAuthProviders = []portainer.OAuthProvider{ProviderFromLegacy(settings.OAuthSettings)}
-		}
-
-		return
+// LegacyChanged tells whether a single OAuth configuration received from an older API client differs from
+// the mirror of the first provider. Such clients send back what they read, without the secret, whenever
+// they save any setting: that must not be taken for an edit of the provider.
+func LegacyChanged(received, stored portainer.OAuthSettings) bool {
+	if received.ClientSecret == "" {
+		received.ClientSecret = stored.ClientSecret
 	}
 
-	applyLegacy(&settings.OAuthProviders[0], settings.OAuthSettings)
+	received.KubeSecretKey, stored.KubeSecretKey = nil, nil
+
+	return received.ClientID != stored.ClientID ||
+		received.ClientSecret != stored.ClientSecret ||
+		received.AccessTokenURI != stored.AccessTokenURI ||
+		received.AuthorizationURI != stored.AuthorizationURI ||
+		received.ResourceURI != stored.ResourceURI ||
+		received.RedirectURI != stored.RedirectURI ||
+		received.UserIdentifier != stored.UserIdentifier ||
+		received.Scopes != stored.Scopes ||
+		received.OAuthAutoCreateUsers != stored.OAuthAutoCreateUsers ||
+		received.DefaultTeamID != stored.DefaultTeamID ||
+		received.SSO != stored.SSO ||
+		received.LogoutURI != stored.LogoutURI ||
+		received.AuthStyle != stored.AuthStyle
+}
+
+// ProvidersWithLegacy returns the provider list that a write of the single OAuth configuration asks for:
+// the first provider edited, or created. The result is a request like any other and must go through
+// NormalizeProviders. It returns nil when there is nothing to convert.
+func ProvidersWithLegacy(providers []portainer.OAuthProvider, legacy portainer.OAuthSettings) []portainer.OAuthProvider {
+	if len(providers) == 0 {
+		if !IsLegacyConfigured(legacy) {
+			return nil
+		}
+
+		return []portainer.OAuthProvider{ProviderFromLegacy(legacy)}
+	}
+
+	result := slices.Clone(providers)
+	applyLegacy(&result[0], legacy)
+
+	return result
+}
+
+// IdentityNamespace describes what the subjects of a provider are relative to. Two configurations with
+// the same namespace name the same accounts with the same subjects; when it changes, the identity links
+// stored for the provider no longer mean anything and are dropped.
+//   - OpenID Connect: the issuer ("sub" is unique within an issuer). For Microsoft also the client,
+//     because its subjects are pairwise: the same person has another "sub" for another application.
+//   - GitHub: the host of the API (github.com or a GitHub Enterprise Server), the subject being the account id.
+//   - Others: the host of the resource endpoint and the claim used as user identifier, which is the subject.
+func IdentityNamespace(provider *portainer.OAuthProvider) string {
+	switch {
+	case IsOIDC(provider) && provider.Kind == portainer.OAuthProviderKindMicrosoft:
+		return "oidc|" + strings.TrimSuffix(provider.Issuer, "/") + "|" + provider.ClientID
+	case IsOIDC(provider):
+		return "oidc|" + strings.TrimSuffix(provider.Issuer, "/")
+	case provider.Kind == portainer.OAuthProviderKindGitHub:
+		return "github|" + urlHost(provider.ResourceURI)
+	}
+
+	return "oauth2|" + urlHost(provider.ResourceURI) + "|" + provider.UserIdentifier
+}
+
+func urlHost(value string) string {
+	u, err := url.Parse(value)
+	if err != nil {
+		return ""
+	}
+
+	return strings.ToLower(u.Host)
 }
 
 // SyncLegacySettings mirrors the first provider into the single OAuth configuration, which older API
@@ -261,11 +326,15 @@ func NormalizeProviders(providers []portainer.OAuthProvider, existing []portaine
 		}
 		names[foldedName] = struct{}{}
 
-		// The secret is never sent back to clients, so an empty secret means "unchanged"
-		if provider.ClientSecret == "" {
-			if previous := FindProvider(existing, provider.ID); previous != nil {
-				provider.ClientSecret = previous.ClientSecret
+		// The secret is never sent back to clients, so an empty secret means "unchanged". Unless the place
+		// it is sent to changes: keeping it then would hand the stored secret to another host. The access
+		// token URL is the only place the secret goes to; the issuer is only read (discovery and keys).
+		if previous := FindProvider(existing, provider.ID); previous != nil && provider.ClientSecret == "" && previous.ClientSecret != "" {
+			if urlHost(provider.AccessTokenURI) != urlHost(previous.AccessTokenURI) {
+				return nil, fmt.Errorf("OAuth provider %q: the client secret must be entered again when the host of the access token URL changes", provider.Name)
 			}
+
+			provider.ClientSecret = previous.ClientSecret
 		}
 
 		result = append(result, provider)
@@ -307,43 +376,106 @@ func validateProvider(provider *portainer.OAuthProvider) error {
 		return errors.New("an issuer is required for this kind of provider")
 	}
 
-	required := map[string]string{
-		"authorization URL": provider.AuthorizationURI,
-		"access token URL":  provider.AccessTokenURI,
-		"redirect URL":      provider.RedirectURI,
+	// The redirect URL is Portainer's own address, which may well be plain http on a private network.
+	// Nothing is ever fetched from it.
+	if !isURL(provider.RedirectURI, true) {
+		return errors.New("the redirect URL must be an http(s) URL")
 	}
 
-	// Without an issuer the identity can only come from the resource endpoint
-	if !IsOIDC(provider) {
-		required["resource URL"] = provider.ResourceURI
+	// Everything exchanged with the provider goes over https; http is only accepted for a loopback address
+	providerURLs := []struct {
+		name     string
+		value    string
+		required bool
+	}{
+		{"authorization URL", provider.AuthorizationURI, true},
+		{"access token URL", provider.AccessTokenURI, true},
+		// Without an issuer the identity can only come from the resource endpoint
+		{"resource URL", provider.ResourceURI, !IsOIDC(provider)},
+		{"issuer", provider.Issuer, false},
+		{"logout URL", provider.LogoutURI, false},
 	}
 
-	for _, name := range []string{"authorization URL", "access token URL", "redirect URL", "resource URL"} {
-		value, ok := required[name]
-		if ok && !isHTTPURL(value) {
-			return fmt.Errorf("the %s must be an http(s) URL", name)
+	for _, u := range providerURLs {
+		if u.value == "" && !u.required {
+			continue
+		}
+
+		if !isURL(u.value, false) {
+			return fmt.Errorf("the %s must be an https URL (http is only accepted for a loopback address)", u.name)
 		}
 	}
 
-	optional := map[string]string{
-		"issuer":       provider.Issuer,
-		"resource URL": provider.ResourceURI,
-		"logout URL":   provider.LogoutURI,
-	}
+	return validateAdmission(provider)
+}
 
-	for _, name := range []string{"issuer", "resource URL", "logout URL"} {
-		if value := optional[name]; value != "" && !isHTTPURL(value) {
-			return fmt.Errorf("the %s must be an http(s) URL", name)
+// validateAdmission refuses the configurations that would let anyone on the internet in.
+// Google and GitHub are public: every account in the world passes their login.
+func validateAdmission(provider *portainer.OAuthProvider) error {
+	switch provider.Kind {
+	case portainer.OAuthProviderKindGoogle, portainer.OAuthProviderKindGitHub:
+		if provider.OAuthAutoCreateUsers && len(provider.AllowedEmailDomains) == 0 {
+			return errors.New("automatic user provisioning with this provider would create a user for any account in the world: set allowed e-mail domains, or turn automatic user provisioning off")
+		}
+	case portainer.OAuthProviderKindMicrosoft:
+		// Microsoft tokens carry no email_verified claim: an e-mail from Microsoft is never verified, so
+		// neither a domain list nor e-mail matching could ever pass. Who gets in is decided by the tenant.
+		if !isMicrosoftTenantIssuer(provider.Issuer) {
+			return errors.New("the issuer of a Microsoft provider must name one tenant (https://login.microsoftonline.com/<tenant id>/v2.0): the tenant is what restricts who can sign in, the common, organizations and consumers endpoints accept any Microsoft account")
+		}
+
+		if len(provider.AllowedEmailDomains) > 0 || provider.ExistingUserMatch == portainer.OAuthUserMatchVerifiedEmail {
+			return errors.New("Microsoft does not assert that an e-mail address is verified, so allowed e-mail domains and matching by verified e-mail cannot be used with it: restrict access with the tenant of the issuer")
 		}
 	}
 
 	return nil
 }
 
-func isHTTPURL(value string) bool {
-	u, err := url.Parse(value)
+func isMicrosoftTenantIssuer(issuer string) bool {
+	u, err := url.Parse(issuer)
+	if err != nil {
+		return false
+	}
 
-	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+	segments := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(segments) != 2 || segments[1] != "v2.0" {
+		return false
+	}
+
+	switch strings.ToLower(segments[0]) {
+	case "", "common", "organizations", "consumers":
+		return false
+	}
+
+	return true
+}
+
+// isURL accepts https URLs, and http URLs when allowHTTP is set or when the host is a loopback address
+func isURL(value string, allowHTTP bool) bool {
+	u, err := url.Parse(value)
+	if err != nil || u.Host == "" {
+		return false
+	}
+
+	switch u.Scheme {
+	case "https":
+		return true
+	case "http":
+		return allowHTTP || isLoopback(u.Hostname())
+	}
+
+	return false
+}
+
+func isLoopback(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+
+	ip := net.ParseIP(host)
+
+	return ip != nil && ip.IsLoopback()
 }
 
 func normalizeDomains(domains []string) ([]string, error) {

@@ -171,7 +171,11 @@ class AuthenticationController {
       await this.Authentication.OAuthLogin(code, state);
       this.URLHelper.cleanParameters();
     } catch (err) {
-      this.error(err, 'Unable to login via OAuth');
+      // The code and the state are spent: leaving them in the address would replay them at the next reload.
+      // Cleaning the address reloads the page, so the message is kept for the login screen that follows.
+      const reason = err && err.data && err.data.message;
+      this.LocalStorage.storeLogoutReason(reason ? `Unable to login via OAuth: ${reason}` : 'Unable to login via OAuth, try again.');
+      this.URLHelper.cleanParameters();
     }
   }
 

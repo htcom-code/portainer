@@ -4616,8 +4616,8 @@ export const zAuthenticateUserResponse = zAuthAuthenticateResponse;
  */
 export const zLogoutResponse = z.void();
 
-export const zOAuthLoginPath = z.object({
-  id: z.string(),
+export const zOAuthLoginQuery = z.object({
+  provider: z.string(),
 });
 
 /**

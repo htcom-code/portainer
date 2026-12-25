@@ -18,7 +18,12 @@ import {
   MICROSOFT_TENANT_PLACEHOLDER,
   presets,
 } from './presets';
-import { isOIDC, parseDomains, ProviderErrors } from './validation';
+import {
+  isOIDC,
+  isPublicProvider,
+  parseDomains,
+  ProviderErrors,
+} from './validation';
 
 interface Props {
   /** Makes the ids of the inputs unique when several forms are on the page */
@@ -56,6 +61,21 @@ export function OAuthProviderForm({
 
   return (
     <div data-cy={`oauth-provider-form-${index}`}>
+      {provider.ID && (
+        <div className="form-group">
+          <div className="col-sm-12">
+            <TextTip color="orange">
+              Users are linked to their account at this provider. Changing the
+              provider type, the issuer, or for a provider without issuer the
+              user identifier or the host of the resource URL, changes what
+              identifies an account: the links of this provider are then
+              removed, and each user is linked again at their next login
+              according to &quot;Attach to an existing user&quot;.
+            </TextTip>
+          </div>
+        </div>
+      )}
+
       <FormControl label="Provider" inputId={id('kind')}>
         <Select
           id={id('kind')}
@@ -318,7 +338,8 @@ export function OAuthProviderForm({
       <FormControl
         label="Attach to an existing user"
         inputId={id('existing_user_match')}
-        tooltip="What a first login through this provider may be attached to. Once attached, the account at the provider and the Portainer user stay linked, whatever their names become."
+        tooltip="What a first login through this provider may be attached to. Only a user that no provider account is linked to yet can be attached. Once attached, the account at the provider and the Portainer user stay linked, whatever their names become."
+        errors={errors.ExistingUserMatch}
       >
         <Select
           id={id('existing_user_match')}
@@ -338,6 +359,32 @@ export function OAuthProviderForm({
               Anyone who can obtain a given name at this provider signs in as
               the Portainer user of that name, administrators included. Only use
               it with a provider that you control.
+            </TextTip>
+          </div>
+        </div>
+      )}
+
+      {isMicrosoft && (
+        <div className="form-group">
+          <div className="col-sm-12">
+            <TextTip color="blue">
+              Who can sign in is decided by the tenant: only its accounts pass.
+              Microsoft does not say whether an e-mail address is verified, so
+              allowed e-mail domains and matching by verified e-mail are not
+              available for this provider.
+            </TextTip>
+          </div>
+        </div>
+      )}
+
+      {isPublicProvider(provider) && (
+        <div className="form-group">
+          <div className="col-sm-12">
+            <TextTip color="orange">
+              Anyone can create an account at this provider. Without allowed
+              e-mail domains, only users that already exist in Portainer should
+              be let in: automatic user provisioning then requires at least one
+              domain.
             </TextTip>
           </div>
         </div>

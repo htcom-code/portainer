@@ -297,7 +297,13 @@ func (m *Migrator) initMigrations() {
 
 // Always is always run at the end of migrations
 func (m *Migrator) Always() error {
-	// currently nothing to be done in CE... yet
+	// The OAuth conversion is keyed on 2.45.6. A database written by a later upstream version (schema
+	// above 2.45.6, single OAuth configuration, no provider list) never meets that key: without this it
+	// would come up with OAuth active and no provider. The function only acts on such a database.
+	if m.settingsService != nil {
+		return m.migrateOAuthSettingsToProviders_2_45_6()
+	}
+
 	return nil
 }
 

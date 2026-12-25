@@ -188,8 +188,8 @@ describe('onInit', () => {
   }
 
   const providers = [
-    { ID: 'google', Name: 'Google', Kind: 'google', LoginURL: 'api/auth/oauth/google/login' },
-    { ID: 'github', Name: 'GitHub', Kind: 'github', LoginURL: 'api/auth/oauth/github/login' },
+    { ID: 'google', Name: 'Google', Kind: 'google', LoginURL: 'api/auth/oauth/login?provider=google' },
+    { ID: 'github', Name: 'GitHub', Kind: 'github', LoginURL: 'api/auth/oauth/login?provider=github' },
   ];
 
   it('offers the providers of the public settings next to the form when everyone may use a password', async () => {
@@ -238,6 +238,19 @@ describe('onInit', () => {
 
     expect(Authentication.OAuthLogin).toHaveBeenCalledWith('the-code', 'the-state');
     expect(URLHelper.cleanParameters).toHaveBeenCalled();
+  });
+
+  it('removes the spent code and state from the address when the server refuses the login, and keeps its reason', async () => {
+    const { controller, Authentication, URLHelper, LocalStorage } = buildLoginController({
+      settings: { AuthenticationMethod: 3, OAuthProviders: providers },
+      parameters: { code: 'the-code', state: 'the-state' },
+    });
+    Authentication.OAuthLogin.mockRejectedValueOnce({ data: { message: 'Invalid OAuth state, try again' } });
+
+    await controller.onInit();
+
+    expect(URLHelper.cleanParameters).toHaveBeenCalledTimes(1);
+    expect(LocalStorage.storeLogoutReason).toHaveBeenCalledWith('Unable to login via OAuth: Invalid OAuth state, try again');
   });
 
   it('does not call the server when the provider came back with an error', async () => {

@@ -48,12 +48,12 @@ func TestGeneratePublicSettings_OAuthProviders(t *testing.T) {
 	assert.Equal(t, portainer.InternalAuthPolicyEveryone, publicSettings.InternalAuthPolicy)
 
 	assert.Equal(t, []publicOAuthProvider{
-		{ID: "google-3f9a1c", Name: "Google", Kind: portainer.OAuthProviderKindGoogle, LoginURL: "api/auth/oauth/google-3f9a1c/login", LogoutURI: "https://example.com/google-logout"},
-		{ID: "github-0a1b2c", Name: "GitHub", Kind: portainer.OAuthProviderKindGitHub, LoginURL: "api/auth/oauth/github-0a1b2c/login", LogoutURI: "https://github.com/logout"},
+		{ID: "google-3f9a1c", Name: "Google", Kind: portainer.OAuthProviderKindGoogle, LoginURL: "api/auth/oauth/login?provider=google-3f9a1c", LogoutURI: "https://example.com/google-logout"},
+		{ID: "github-0a1b2c", Name: "GitHub", Kind: portainer.OAuthProviderKindGitHub, LoginURL: "api/auth/oauth/login?provider=github-0a1b2c", LogoutURI: "https://github.com/logout"},
 	}, publicSettings.OAuthProviders)
 
 	// Older clients get the first provider, as a login that goes through the server
-	assert.Equal(t, "api/auth/oauth/google-3f9a1c/login", publicSettings.OAuthLoginURI)
+	assert.Equal(t, "api/auth/oauth/login?provider=google-3f9a1c", publicSettings.OAuthLoginURI)
 	assert.Equal(t, "https://example.com/google-logout", publicSettings.OAuthLogoutURI)
 
 	// Nothing about the client registration is public

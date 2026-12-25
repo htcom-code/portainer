@@ -15,6 +15,7 @@ import (
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/pkg/namefold"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/pkg/errors"
@@ -148,7 +149,11 @@ func (service *Service) authenticateOIDC(ctx context.Context, token *oauth2.Toke
 			return nil, errors.Wrap(ErrInvalidIdentity, "userinfo subject does not match the id_token subject")
 		}
 
-		// The verified id_token claims take precedence over the resource endpoint
+		// The resource endpoint only completes the id_token (typically with the user identifier): the
+		// verified claims take precedence, and the e-mail and its verification are only ever read from
+		// the id_token. Some resource endpoints (Microsoft Graph) carry no "sub" to tie them to it.
+		delete(resource, "email")
+		delete(resource, "email_verified")
 		maps.Copy(resource, claims)
 		claims = resource
 	}
@@ -195,7 +200,7 @@ func authenticateGitHub(ctx context.Context, token *oauth2.Token, provider *port
 	// The e-mail of the profile (user["email"]) is deliberately ignored: nothing says it is verified
 	email, err := gitHubVerifiedPrimaryEmail(ctx, token.AccessToken, provider.ResourceURI)
 	if err != nil {
-		log.Debug().Err(err).Msg("unable to retrieve the GitHub e-mail addresses, continuing without a verified e-mail")
+		log.Warn().Err(err).Msg("unable to retrieve the GitHub e-mail addresses (is the user:email scope granted?), continuing without a verified e-mail")
 	}
 
 	if email != "" {
@@ -254,25 +259,38 @@ func authenticateOAuth2(ctx context.Context, token *oauth2.Token, provider *port
 	email, _ := resource["email"].(string)
 
 	return &portainer.OAuthUserInfo{
-		Subject:       username,
+		// A name, not an opaque identifier: it is folded like usernames are, so that the same account
+		// returned with another letter case is the same subject. Subjects of OpenID Connect providers
+		// ("sub") and of GitHub (the account id) are compared byte for byte.
+		Subject:       namefold.ToLower(username),
 		Username:      username,
 		Email:         email,
 		EmailVerified: email != "" && isTrue(resource["email_verified"]),
 	}, nil
 }
 
-// oidcProvider returns the discovered issuer, which caches the JWKS. Discovery runs once per issuer.
+// oidcProvider returns the discovered issuer, which caches the JWKS. Discovery runs outside the lock, so
+// that an issuer that is slow or down does not hold up the logins of the others; two first logins may
+// both discover, the first result is kept.
 func (service *Service) oidcProvider(ctx context.Context, issuer string) (*oidc.Provider, error) {
 	service.mu.Lock()
-	defer service.mu.Unlock()
+	p, ok := service.oidcProviders[issuer]
+	service.mu.Unlock()
 
-	if p, ok := service.oidcProviders[issuer]; ok {
+	if ok {
 		return p, nil
 	}
 
 	p, err := oidc.NewProvider(ctx, issuer)
 	if err != nil {
 		return nil, err
+	}
+
+	service.mu.Lock()
+	defer service.mu.Unlock()
+
+	if existing, ok := service.oidcProviders[issuer]; ok {
+		return existing, nil
 	}
 
 	service.oidcProviders[issuer] = p

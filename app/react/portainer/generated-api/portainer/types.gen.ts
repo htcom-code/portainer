@@ -13603,17 +13603,21 @@ export type LogoutResponse = LogoutResponses[keyof LogoutResponses];
 
 export type OAuthLoginData = {
   body?: never;
-  path: {
+  path?: never;
+  query: {
     /**
      * OAuth provider identifier
      */
-    id: string;
+    provider: string;
   };
-  query?: never;
-  url: '/auth/oauth/{id}/login';
+  url: '/auth/oauth/login';
 };
 
 export type OAuthLoginErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
   /**
    * OAuth authentication is not enabled
    */

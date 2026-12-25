@@ -14,21 +14,21 @@ const providers: PublicOAuthProvider[] = [
     ID: 'google-3f9a1c',
     Name: 'Google',
     Kind: OAuthProviderKind.Google,
-    LoginURL: 'api/auth/oauth/google-3f9a1c/login',
+    LoginURL: 'api/auth/oauth/login?provider=google-3f9a1c',
     LogoutURI: '',
   },
   {
     ID: 'github-0a1b2c',
     Name: 'GitHub',
     Kind: OAuthProviderKind.GitHub,
-    LoginURL: 'api/auth/oauth/github-0a1b2c/login',
+    LoginURL: 'api/auth/oauth/login?provider=github-0a1b2c',
     LogoutURI: 'https://github.com/logout',
   },
   {
     ID: 'default',
     Name: 'Company SSO',
     Kind: OAuthProviderKind.Custom,
-    LoginURL: 'api/auth/oauth/default/login',
+    LoginURL: 'api/auth/oauth/login?provider=default',
     LogoutURI: '',
   },
 ];
@@ -51,10 +51,10 @@ describe('OAuthLoginButtons', () => {
     // getAttribute, not .href: the link must stay relative to work under a sub-path
     expect(
       screen.getByRole('link', { name: /login with google/i })
-    ).toHaveAttribute('href', 'api/auth/oauth/google-3f9a1c/login');
+    ).toHaveAttribute('href', 'api/auth/oauth/login?provider=google-3f9a1c');
     expect(
       screen.getByRole('link', { name: /login with github/i })
-    ).toHaveAttribute('href', 'api/auth/oauth/github-0a1b2c/login');
+    ).toHaveAttribute('href', 'api/auth/oauth/login?provider=github-0a1b2c');
   });
 
   it('renders nothing when no provider is configured', () => {

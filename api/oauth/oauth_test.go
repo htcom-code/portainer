@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -208,6 +209,25 @@ func TestAuthenticate_OIDCUserInfo(t *testing.T) {
 	assert.Equal(t, "test-oauth-user@example.com", info.Email)
 	assert.False(t, info.EmailVerified)
 
+	// A resource endpoint without "sub" (Microsoft Graph) completes the id_token with the user identifier,
+	// but its e-mail is never taken, verified or not
+	srv.Set(func(srv *oauthtest.Server) {
+		srv.UserInfo = map[string]any{"preferred_username": "jdoe", "email": "spoofed@example.com", "email_verified": true}
+		srv.MutateClaims = func(claims jwt.MapClaims) {
+			delete(claims, "email")
+			delete(claims, "email_verified")
+		}
+	})
+
+	code = login(t, srv, service, &provider, verifier)
+	info, err = service.Authenticate(t.Context(), &provider, code, verifier, testNonce)
+	require.NoError(t, err)
+	assert.Equal(t, "jdoe", info.Username)
+	assert.Empty(t, info.Email)
+	assert.False(t, info.EmailVerified)
+
+	srv.Set(func(srv *oauthtest.Server) { srv.MutateClaims = nil })
+
 	// A userinfo response about someone else is refused
 	srv.Set(func(srv *oauthtest.Server) {
 		srv.UserInfo = map[string]any{"sub": "someone-else", "preferred_username": "admin"}
@@ -310,6 +330,34 @@ func TestAuthenticate_PlainOAuth2(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "test-oauth-user", info.Username)
 	assert.Equal(t, "test-oauth-user", info.Subject)
+
+	// The subject of such a provider is a name: the same account returned with another letter case is the
+	// same subject (the username lookup this replaces folded case too)
+	srv.Set(func(srv *oauthtest.Server) { srv.Username = "Test-OAuth-User" })
+
+	code = login(t, srv, service, &provider, verifier)
+	info, err = service.Authenticate(t.Context(), &provider, code, verifier, testNonce)
+	require.NoError(t, err)
+	assert.Equal(t, "Test-OAuth-User", info.Username)
+	assert.Equal(t, "test-oauth-user", info.Subject)
+
+	// A name is cleaned before it can become a username
+	srv.Set(func(srv *oauthtest.Server) { srv.Username = "  padded  " })
+
+	code = login(t, srv, service, &provider, verifier)
+	info, err = service.Authenticate(t.Context(), &provider, code, verifier, testNonce)
+	require.NoError(t, err)
+	assert.Equal(t, "padded", info.Username)
+
+	for _, name := range []string{"with\nnewline", "nul\u0000", strings.Repeat("a", maxUsernameLength+1), "   "} {
+		srv.Set(func(srv *oauthtest.Server) { srv.Username = name })
+
+		code = login(t, srv, service, &provider, verifier)
+		_, err = service.Authenticate(t.Context(), &provider, code, verifier, testNonce)
+		require.ErrorIs(t, err, ErrInvalidIdentity, "%q", name)
+	}
+
+	srv.Set(func(srv *oauthtest.Server) { srv.Username = "test-oauth-user" })
 
 	// The user identifier must be in the resource
 	provider.UserIdentifier = "missing"

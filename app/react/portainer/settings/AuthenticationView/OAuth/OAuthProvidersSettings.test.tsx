@@ -122,7 +122,7 @@ describe('OAuthProvidersSettings', () => {
     await user.clear(screen.getByLabelText(/authorization url/i));
 
     expect(
-      screen.getByText('A valid authorization URL is required.')
+      screen.getByText(/A valid authorization URL is required\./)
     ).toBeVisible();
     expect(screen.getByText('incomplete')).toBeVisible();
     expect(
@@ -180,6 +180,62 @@ describe('OAuthProvidersSettings', () => {
 
     await user.selectOptions(select, 'everyone');
     expect(onChangePolicy).toHaveBeenCalledWith('everyone');
+  });
+
+  it('explains what stops Google from provisioning users without allowed e-mail domains', async () => {
+    const user = userEvent.setup();
+
+    render(<Harness initial={[google()]} />);
+
+    await user.click(screen.getByRole('button', { name: /edit/i }));
+    expect(
+      screen.getByText(/anyone can create an account at this provider/i)
+    ).toBeVisible();
+
+    await user.click(
+      screen.getByRole('checkbox', { name: /automatic user provisioning/i })
+    );
+
+    expect(
+      screen.getByText(/would create a user for any account in the world/i)
+    ).toBeVisible();
+    expect(
+      screen.getByRole('button', { name: /save settings/i })
+    ).toBeDisabled();
+
+    await user.type(
+      screen.getByTestId('oauth-provider-allowed-domains-0'),
+      'example.com'
+    );
+
+    expect(
+      screen.getByRole('button', { name: /save settings/i })
+    ).toBeEnabled();
+  });
+
+  it('warns that editing what identifies accounts unlinks the users of a saved provider', async () => {
+    const user = userEvent.setup();
+
+    render(<Harness initial={[google(), { ...github(), ID: '' }]} />);
+
+    await user.click(
+      within(screen.getByTestId('oauth-provider-0')).getByRole('button', {
+        name: /edit/i,
+      })
+    );
+    expect(
+      screen.getByText(/the links of this provider are then removed/i)
+    ).toBeVisible();
+
+    // a provider that was never saved has no link to lose
+    await user.click(
+      within(screen.getByTestId('oauth-provider-1')).getByRole('button', {
+        name: /edit/i,
+      })
+    );
+    expect(
+      screen.queryByText(/the links of this provider are then removed/i)
+    ).not.toBeInTheDocument();
   });
 
   it('warns when existing users are matched by user identifier', async () => {

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,13 +14,14 @@ import (
 	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/datastore"
+	"github.com/portainer/portainer/api/http/handler/settings"
 	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/internal/testhelpers"
 	"github.com/portainer/portainer/api/jwt"
 	"github.com/portainer/portainer/api/kubernetes/cli"
 	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/api/oauth/oauthtest"
 
-	"github.com/gorilla/mux"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -78,8 +80,7 @@ func newOAuthTestHandler(t *testing.T, service portainer.OAuthService, providers
 func startLogin(t *testing.T, handler *Handler, providerID string, cookies []*http.Cookie) (*url.URL, []*http.Cookie) {
 	t.Helper()
 
-	req := httptest.NewRequest(http.MethodGet, "/auth/oauth/"+providerID+"/login", nil)
-	req = mux.SetURLVars(req, map[string]string{"id": providerID})
+	req := httptest.NewRequest(http.MethodGet, "/auth/oauth/login?provider="+url.QueryEscape(providerID), nil)
 	for _, cookie := range cookies {
 		req.AddCookie(cookie)
 	}
@@ -92,6 +93,16 @@ func startLogin(t *testing.T, handler *Handler, providerID string, cookies []*ht
 	require.NoError(t, err)
 
 	return location, rr.Result().Cookies()
+}
+
+// startStubLogin starts a login with a handler whose provider is stubbed: there is no provider to go to,
+// the state is read from the redirection
+func startStubLogin(t *testing.T, handler *Handler, providerID string) (string, []*http.Cookie) {
+	t.Helper()
+
+	location, cookies := startLogin(t, handler, providerID, nil)
+
+	return location.Query().Get("state"), cookies
 }
 
 func validate(handler *Handler, code, state string, cookies []*http.Cookie) (*httptest.ResponseRecorder, int) {
@@ -146,29 +157,114 @@ func TestOAuthLogin_StartsAServerSideLogin(t *testing.T) {
 	location, cookies := startLogin(t, handler, provider.ID, nil)
 
 	query := location.Query()
-	assert.NotEmpty(t, query.Get("state"))
+	state := query.Get("state")
+	assert.NotEmpty(t, state)
 	assert.NotEmpty(t, query.Get("nonce"))
 	assert.NotEmpty(t, query.Get("code_challenge"))
 	assert.Equal(t, "S256", query.Get("code_challenge_method"))
 	assert.False(t, query.Has("code_verifier"))
 
+	// The login is handed to the browser sealed, in a cookie of its own
 	require.Len(t, cookies, 1)
-	assert.Equal(t, oauthBindingCookie, cookies[0].Name)
+	assert.Equal(t, "portainer_oauth_login_"+oauth.StateHandle(state), cookies[0].Name)
 	assert.True(t, cookies[0].HttpOnly)
 	assert.Equal(t, http.SameSiteLaxMode, cookies[0].SameSite)
-	assert.Equal(t, "/", cookies[0].Path)
-	assert.NotContains(t, location.String(), cookies[0].Value, "the binding is not sent to the provider")
+	assert.Equal(t, int(oauth.StateTTL.Seconds()), cookies[0].MaxAge)
+	assert.NotContains(t, location.String(), cookies[0].Value, "the cookie is not sent to the provider")
+	assert.NotContains(t, cookies[0].Value, state)
+	assert.NotContains(t, cookies[0].Name, state)
 
-	// A second tab of the same browser keeps the binding and gets its own state
+	// A second tab of the same browser gets its own state and its own cookie: nothing the browser sent is reused
 	otherLocation, otherCookies := startLogin(t, handler, provider.ID, cookies)
-	assert.Equal(t, cookies[0].Value, otherCookies[0].Value)
-	assert.NotEqual(t, query.Get("state"), otherLocation.Query().Get("state"))
+	require.Len(t, otherCookies, 1)
+	assert.NotEqual(t, cookies[0].Name, otherCookies[0].Name)
+	assert.NotEqual(t, cookies[0].Value, otherCookies[0].Value)
+	assert.NotEqual(t, state, otherLocation.Query().Get("state"))
 
-	// Unknown provider
-	req := mux.SetURLVars(httptest.NewRequest(http.MethodGet, "/auth/oauth/unknown/login", nil), map[string]string{"id": "unknown"})
-	handlerErr := handler.oauthLogin(httptest.NewRecorder(), req)
+	// Unknown and missing provider
+	handlerErr := handler.oauthLogin(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/auth/oauth/login?provider=unknown", nil))
 	require.NotNil(t, handlerErr)
 	assert.Equal(t, http.StatusNotFound, handlerErr.StatusCode)
+
+	handlerErr = handler.oauthLogin(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/auth/oauth/login", nil))
+	require.NotNil(t, handlerErr)
+	assert.Equal(t, http.StatusBadRequest, handlerErr.StatusCode)
+}
+
+// The cookie of a login is as narrowly scoped as the server can make it without knowing its public URL
+func TestOAuthLogin_CookieScope(t *testing.T) {
+	t.Parallel()
+
+	start := func(change func(r *http.Request), forceSecure bool) *http.Cookie {
+		t.Helper()
+
+		handler, dataStore := newOAuthTestHandler(t, stubOAuthService{}, portainer.OAuthProvider{ID: "sso"})
+		changeSettings(t, dataStore, func(settings *portainer.Settings) { settings.ForceSecureCookies = forceSecure })
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/oauth/login?provider=sso", nil)
+		if change != nil {
+			change(req)
+		}
+
+		rr := httptest.NewRecorder()
+		require.Nil(t, handler.oauthLogin(rr, req))
+		require.Len(t, rr.Result().Cookies(), 1)
+
+		return rr.Result().Cookies()[0]
+	}
+
+	secure := func(name string, cookie *http.Cookie) {
+		t.Helper()
+
+		// __Host-: browsers refuse a copy of the cookie set by another host of the site. It imposes Secure and Path=/
+		assert.True(t, cookie.Secure, name)
+		assert.True(t, strings.HasPrefix(cookie.Name, "__Host-portainer_oauth_login_"), name)
+		assert.Equal(t, "/", cookie.Path, name)
+		assert.Empty(t, cookie.Domain, name)
+		assert.True(t, cookie.HttpOnly, name)
+	}
+
+	secure("TLS", start(func(r *http.Request) { r.TLS = &tls.ConnectionState{} }, false))
+	secure("TLS terminated by a proxy", start(func(r *http.Request) { r.Header.Set("X-Forwarded-Proto", "https") }, false))
+	secure("forced secure cookies", start(nil, true))
+
+	// Plain HTTP: no prefix is possible. Without Path the browser scopes the cookie to the directory of the
+	// login endpoint as it sees it, sub-path included, which holds the validate endpoint and nothing else
+	plain := start(nil, false)
+	assert.False(t, plain.Secure)
+	assert.True(t, strings.HasPrefix(plain.Name, "portainer_oauth_login_"))
+	assert.Empty(t, plain.Path)
+	assert.Empty(t, plain.Domain)
+	assert.True(t, plain.HttpOnly)
+}
+
+func TestOAuthLogin_BrowserKeepsFewLogins(t *testing.T) {
+	t.Parallel()
+
+	handler, _ := newOAuthTestHandler(t, stubOAuthService{}, portainer.OAuthProvider{ID: "sso"})
+
+	var jar []*http.Cookie
+
+	for range maxLoginsPerBrowser {
+		_, cookies := startLogin(t, handler, "sso", jar)
+		require.Len(t, cookies, 1, "nothing is expired while the browser holds few logins")
+		jar = append(jar, cookies...)
+	}
+
+	// One more: the oldest is expired
+	_, cookies := startLogin(t, handler, "sso", jar)
+	require.Len(t, cookies, 2)
+
+	expired := cookies[0]
+	assert.Equal(t, jar[0].Name, expired.Name)
+	assert.Negative(t, expired.MaxAge)
+
+	// A cookie that this server did not seal is expired too, whatever it holds
+	planted := &http.Cookie{Name: "portainer_oauth_login_0123456789abcdef", Value: strings.Repeat("A", 64)}
+	_, cookies = startLogin(t, handler, "sso", []*http.Cookie{planted})
+	require.Len(t, cookies, 2)
+	assert.Equal(t, planted.Name, cookies[0].Name)
+	assert.Negative(t, cookies[0].MaxAge)
 }
 
 func TestValidateOAuth_OIDCEndToEnd(t *testing.T) {
@@ -188,6 +284,16 @@ func TestValidateOAuth_OIDCEndToEnd(t *testing.T) {
 	rr, status := validate(handler, code, state, cookies)
 	require.Equal(t, http.StatusOK, status)
 	assert.Contains(t, rr.Body.String(), `"jwt"`)
+
+	// The cookie of the login is of no use any more and is expired
+	var cleared *http.Cookie
+	for _, cookie := range rr.Result().Cookies() {
+		if cookie.Name == cookies[0].Name {
+			cleared = cookie
+		}
+	}
+	require.NotNil(t, cleared)
+	assert.Negative(t, cleared.MaxAge)
 
 	user := userOfIdentity(t, dataStore, provider.ID, "subject-1")
 	assert.Equal(t, "test-oauth-user@example.com", user.Username)
@@ -234,20 +340,34 @@ func TestValidateOAuth_StateIsCheckedByTheServer(t *testing.T) {
 	_, status = validate(handler, code, "", cookies)
 	assert.Equal(t, http.StatusBadRequest, status)
 
+	// Another browser, with a login of its own in flight
+	_, _, victimCookies := begin()
+
 	// A state presented without the cookie of the browser that started the login
 	code, state, cookies := begin()
 	_, status = validate(handler, code, state, nil)
 	assert.Equal(t, http.StatusForbidden, status)
 
-	// ...which burnt it, the right browser cannot use it any more either
-	_, status = validate(handler, code, state, cookies)
-	assert.Equal(t, http.StatusForbidden, status)
-
-	// A state presented by another browser (login CSRF: an attacker hands over their own code and state)
-	code, state, _ = begin()
-	_, _, victimCookies := begin()
+	// A state presented by another browser (login CSRF: an attacker hands over their own code and state).
+	// The victim's browser holds the cookie of its own login, not the one of the attacker's state.
 	_, status = validate(handler, code, state, victimCookies)
 	assert.Equal(t, http.StatusForbidden, status)
+
+	// ...even when the cookie of the victim is presented under the name of the attacker's state
+	renamed := *victimCookies[0]
+	renamed.Name = cookies[0].Name
+	_, status = validate(handler, code, state, []*http.Cookie{&renamed})
+	assert.Equal(t, http.StatusForbidden, status)
+
+	// A cookie that was not sealed by this server
+	forged := *cookies[0]
+	forged.Value = strings.Repeat("A", len(forged.Value))
+	_, status = validate(handler, code, state, []*http.Cookie{&forged})
+	assert.Equal(t, http.StatusForbidden, status)
+
+	// None of these attempts spent the login of its owner
+	_, status = validate(handler, code, state, cookies)
+	require.Equal(t, http.StatusOK, status)
 
 	// Replay: a state works once
 	code, state, cookies = begin()
@@ -256,7 +376,7 @@ func TestValidateOAuth_StateIsCheckedByTheServer(t *testing.T) {
 	_, status = validate(handler, code, state, cookies)
 	assert.Equal(t, http.StatusForbidden, status)
 
-	// Only the one successful login created a user
+	// The successful logins all were the same identity: one user was created
 	assert.Len(t, getUsers(t, dataStore), 2)
 
 	// A login for a provider that was removed in the meantime
@@ -324,6 +444,60 @@ func TestValidateOAuth_SameUsernameFromTwoProvidersDoesNotCollide(t *testing.T) 
 	require.Equal(t, http.StatusForbidden, signIn(t, handler, githubSrv, github.ID))
 }
 
+// Issue #9 in the order that matters to an attacker: whoever signs in first at a provider that creates
+// users, under the name someone will have at a provider that matches users by name, must not end up
+// sharing an account with that person.
+func TestValidateOAuth_NameTakenAtAnotherProviderIsNotMatched(t *testing.T) {
+	t.Parallel()
+
+	f := func(name string, match portainer.OAuthUserMatch, attacker, victim portainer.OAuthUserInfo) {
+		t.Helper()
+
+		// "default" is the provider converted from the single configuration; "open" creates users
+		matching := portainer.OAuthProvider{ID: "default", Kind: portainer.OAuthProviderKindCustom, ExistingUserMatch: match, OAuthAutoCreateUsers: true}
+		open := portainer.OAuthProvider{ID: "open", Kind: portainer.OAuthProviderKindCustom, OAuthAutoCreateUsers: true}
+		handler, dataStore := newOAuthTestHandler(t, stubOAuthService{}, matching, open)
+
+		login := func(providerID string, info portainer.OAuthUserInfo) *portainer.User {
+			handler.OAuthService = stubOAuthService{info: info}
+
+			state, cookies := startStubLogin(t, handler, providerID)
+			_, status := validate(handler, "code", state, cookies)
+			require.Equal(t, http.StatusOK, status, name)
+
+			return userOfIdentity(t, dataStore, providerID, info.Subject)
+		}
+
+		attackerUser := login("open", attacker)
+		victimUser := login("default", victim)
+
+		assert.NotEqual(t, attackerUser.ID, victimUser.ID, name)
+		assert.Equal(t, attacker.Username, attackerUser.Username, name)
+
+		// Both keep landing in their own account
+		assert.Equal(t, attackerUser.ID, login("open", attacker).ID, name)
+		assert.Equal(t, victimUser.ID, login("default", victim).ID, name)
+
+		// The attacker's account has the one link it was created with
+		identities, err := dataStore.OAuthIdentity().IdentitiesByUserID(attackerUser.ID)
+		require.NoError(t, err)
+		assert.Len(t, identities, 1, name)
+	}
+
+	f("username matching",
+		portainer.OAuthUserMatchUsername,
+		portainer.OAuthUserInfo{Subject: "attacker", Username: "bob"},
+		portainer.OAuthUserInfo{Subject: "bob-at-the-company", Username: "bob"},
+	)
+
+	// The attacker's provider vouches for nothing: the address is only a name there
+	f("verified e-mail matching",
+		portainer.OAuthUserMatchVerifiedEmail,
+		portainer.OAuthUserInfo{Subject: "attacker", Username: "bob@example.com"},
+		portainer.OAuthUserInfo{Subject: "bob-at-the-company", Username: "bob@example.com", Email: "bob@example.com", EmailVerified: true},
+	)
+}
+
 func TestValidateOAuth_ExistingUserMatching(t *testing.T) {
 	t.Parallel()
 
@@ -336,9 +510,7 @@ func TestValidateOAuth_ExistingUserMatching(t *testing.T) {
 		victim := &portainer.User{Username: "alice@example.com", Role: portainer.AdministratorRole}
 		createUser(t, dataStore, victim)
 
-		_, cookies := startLogin(t, handler, provider.ID, nil)
-		state, _, err := handler.OAuthStates.Create(provider.ID, cookies[0].Value)
-		require.NoError(t, err)
+		state, cookies := startStubLogin(t, handler, provider.ID)
 
 		_, status := validate(handler, "code", state, cookies)
 		require.Equal(t, expectedStatus, status, name)
@@ -386,9 +558,7 @@ func TestValidateOAuth_LinkedAccountIsNotTakenByAnotherSubject(t *testing.T) {
 	login := func(subject string) int {
 		handler.OAuthService = stubOAuthService{info: portainer.OAuthUserInfo{Subject: subject, Username: "alice"}}
 
-		_, cookies := startLogin(t, handler, provider.ID, nil)
-		state, _, err := handler.OAuthStates.Create(provider.ID, cookies[0].Value)
-		require.NoError(t, err)
+		state, cookies := startStubLogin(t, handler, provider.ID)
 
 		_, status := validate(handler, "code", state, cookies)
 
@@ -501,9 +671,7 @@ func TestValidateOAuth_UsernameMatching(t *testing.T) {
 		existing := &portainer.User{Username: existingUsername, Role: portainer.AdministratorRole}
 		createUser(t, dataStore, existing)
 
-		_, cookies := startLogin(t, handler, provider.ID, nil)
-		state, _, err := handler.OAuthStates.Create(provider.ID, cookies[0].Value)
-		require.NoError(t, err)
+		state, cookies := startStubLogin(t, handler, provider.ID)
 
 		_, status := validate(handler, "code", state, cookies)
 		require.Equal(t, expectedStatus, status)
@@ -537,4 +705,66 @@ type settingsReader struct {
 
 func (r settingsReader) Settings() (*portainer.Settings, error) {
 	return getSettings(r.t, r.dataStore), nil
+}
+
+type stubFileService struct {
+	portainer.FileService
+}
+
+func (stubFileService) DeleteTLSFiles(folder string) error { return nil }
+
+// The path recommended for a provider converted from the single configuration: add its issuer, so that
+// its id_token is verified. The subject of every account changes from the user identifier to "sub"; the
+// links are dropped with the edit and the users are found again by name, as on their first login after the
+// upgrade. They are neither locked out nor given a second account.
+func TestValidateOAuth_AddingAnIssuerToTheConvertedProviderKeepsItsUsers(t *testing.T) {
+	t.Parallel()
+
+	srv := oauthtest.NewServer()
+	defer srv.Close()
+
+	converted := srv.Provider(portainer.OAuthProviderKindCustom)
+	converted.ID = oauth.LegacyProviderID
+	converted.Name = "OAuth"
+	converted.ExistingUserMatch = portainer.OAuthUserMatchUsername
+
+	handler, dataStore := newOAuthTestHandler(t, oauth.NewService(), converted)
+
+	// A user from before the upgrade, with what it was given since
+	alice := &portainer.User{Username: "test-oauth-user", Role: portainer.AdministratorRole}
+	createUser(t, dataStore, alice)
+
+	require.Equal(t, http.StatusOK, signIn(t, handler, srv, converted.ID))
+	require.Equal(t, alice.ID, userOfIdentity(t, dataStore, converted.ID, "test-oauth-user").ID)
+
+	// The administrator adds the issuer through the settings API, without resending the secret
+	withIssuer := converted
+	withIssuer.Issuer = srv.URL
+	withIssuer.ClientSecret = ""
+
+	body, err := json.Marshal(map[string]any{"OAuthProviders": []portainer.OAuthProvider{withIssuer}})
+	require.NoError(t, err)
+
+	settingsHandler := settings.NewHandler(testhelpers.NewTestRequestBouncer())
+	settingsHandler.DataStore = dataStore
+	settingsHandler.FileService = stubFileService{}
+
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/settings", strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
+	settingsHandler.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	_, err = dataStore.OAuthIdentity().IdentityByProviderSubject(converted.ID, "test-oauth-user")
+	require.True(t, dataStore.IsErrObjectNotFound(err), "the link that named the account by its username is gone")
+
+	// Same person, now identified by the verified id_token: same account
+	require.Equal(t, http.StatusOK, signIn(t, handler, srv, converted.ID))
+	assert.Equal(t, alice.ID, userOfIdentity(t, dataStore, converted.ID, "subject-1").ID)
+	assert.Len(t, getUsers(t, dataStore), 2)
+
+	// And from then on by that link, whatever the name becomes
+	srv.Set(func(srv *oauthtest.Server) { srv.Username = "renamed" })
+	require.Equal(t, http.StatusOK, signIn(t, handler, srv, converted.ID))
+	assert.Equal(t, alice.ID, userOfIdentity(t, dataStore, converted.ID, "subject-1").ID)
 }

@@ -49,6 +49,24 @@ func TestNormalizeProviders_Validation(t *testing.T) {
 	f("no user identifier", func(p *portainer.OAuthProvider) { p.UserIdentifier = "" }, false)
 	f("authorization URL is not a URL", func(p *portainer.OAuthProvider) { p.AuthorizationURI = "sso.example.com" }, false)
 	f("authorization URL with another scheme", func(p *portainer.OAuthProvider) { p.AuthorizationURI = "javascript:alert(1)" }, false)
+	f("logout URL with another scheme", func(p *portainer.OAuthProvider) { p.LogoutURI = "javascript:alert(1)" }, false)
+
+	// Everything exchanged with the provider goes over https, except with a loopback address
+	f("authorization URL over http", func(p *portainer.OAuthProvider) { p.AuthorizationURI = "http://sso.example.com/authorize" }, false)
+	f("access token URL over http", func(p *portainer.OAuthProvider) { p.AccessTokenURI = "http://sso.example.com/token" }, false)
+	f("resource URL over http", func(p *portainer.OAuthProvider) { p.ResourceURI = "http://sso.example.com/userinfo" }, false)
+	f("issuer over http", func(p *portainer.OAuthProvider) { p.Issuer = "http://sso.example.com" }, false)
+	f("logout URL over http", func(p *portainer.OAuthProvider) { p.LogoutURI = "http://sso.example.com/logout" }, false)
+	f("loopback over http", func(p *portainer.OAuthProvider) {
+		p.AuthorizationURI = "http://127.0.0.1:8080/authorize"
+		p.AccessTokenURI = "http://localhost:8080/token"
+		p.ResourceURI = "http://[::1]:8080/userinfo"
+	}, true)
+	f("host that only starts like a loopback address", func(p *portainer.OAuthProvider) { p.AccessTokenURI = "http://127.0.0.1.evil.example.com/token" }, false)
+
+	// The redirect URL is Portainer's own address, often plain http on a private network
+	f("redirect URL over http", func(p *portainer.OAuthProvider) { p.RedirectURI = "http://192.168.1.10:9000/" }, true)
+	f("redirect URL with another scheme", func(p *portainer.OAuthProvider) { p.RedirectURI = "javascript:alert(1)" }, false)
 	f("no token URL", func(p *portainer.OAuthProvider) { p.AccessTokenURI = "" }, false)
 	f("no redirect URL", func(p *portainer.OAuthProvider) { p.RedirectURI = "" }, false)
 	f("no resource URL without issuer", func(p *portainer.OAuthProvider) { p.ResourceURI = "" }, false)
@@ -56,6 +74,47 @@ func TestNormalizeProviders_Validation(t *testing.T) {
 	f("issuer is not a URL", func(p *portainer.OAuthProvider) { p.Issuer = "sso" }, false)
 	f("logout URL is not a URL", func(p *portainer.OAuthProvider) { p.LogoutURI = "logout" }, false)
 	f("microsoft without issuer", func(p *portainer.OAuthProvider) { p.Kind = portainer.OAuthProviderKindMicrosoft }, false)
+
+	// Public providers: automatic provisioning needs a restriction, or anyone in the world gets a user
+	public := func(kind portainer.OAuthProviderKind, autoCreate bool, domains ...string) func(p *portainer.OAuthProvider) {
+		return func(p *portainer.OAuthProvider) {
+			p.Kind = kind
+			p.OAuthAutoCreateUsers = autoCreate
+			p.AllowedEmailDomains = domains
+		}
+	}
+
+	f("google, provisioning, any account", public(portainer.OAuthProviderKindGoogle, true), false)
+	f("google, provisioning, allowed domain", public(portainer.OAuthProviderKindGoogle, true, "example.com"), true)
+	f("google, no provisioning", public(portainer.OAuthProviderKindGoogle, false), true)
+	f("github, provisioning, any account", public(portainer.OAuthProviderKindGitHub, true), false)
+	f("github, provisioning, allowed domain", public(portainer.OAuthProviderKindGitHub, true, "example.com"), true)
+	f("github, no provisioning", public(portainer.OAuthProviderKindGitHub, false), true)
+	f("custom, provisioning: the administrator's own identity provider", public(portainer.OAuthProviderKindCustom, true), true)
+
+	// Microsoft: the tenant of the issuer is the restriction, an e-mail from Microsoft is never verified
+	microsoft := func(issuer string, change func(p *portainer.OAuthProvider)) func(p *portainer.OAuthProvider) {
+		return func(p *portainer.OAuthProvider) {
+			p.Kind = portainer.OAuthProviderKindMicrosoft
+			p.Issuer = issuer
+			p.OAuthAutoCreateUsers = true
+			if change != nil {
+				change(p)
+			}
+		}
+	}
+
+	f("microsoft, one tenant", microsoft("https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0", nil), true)
+	f("microsoft, any organisation", microsoft("https://login.microsoftonline.com/organizations/v2.0", nil), false)
+	f("microsoft, any account", microsoft("https://login.microsoftonline.com/common/v2.0", nil), false)
+	f("microsoft, personal accounts", microsoft("https://login.microsoftonline.com/consumers/v2.0", nil), false)
+	f("microsoft, no tenant", microsoft("https://login.microsoftonline.com/v2.0", nil), false)
+	f("microsoft, allowed domains", microsoft("https://login.microsoftonline.com/my-tenant/v2.0", func(p *portainer.OAuthProvider) {
+		p.AllowedEmailDomains = []string{"example.com"}
+	}), false)
+	f("microsoft, matching by verified e-mail", microsoft("https://login.microsoftonline.com/my-tenant/v2.0", func(p *portainer.OAuthProvider) {
+		p.ExistingUserMatch = portainer.OAuthUserMatchVerifiedEmail
+	}), false)
 	f("unknown matching", func(p *portainer.OAuthProvider) { p.ExistingUserMatch = "email" }, false)
 	f("invalid auth style", func(p *portainer.OAuthProvider) { p.AuthStyle = oauth2.AuthStyle(7) }, false)
 	f("invalid domain", func(p *portainer.OAuthProvider) { p.AllowedEmailDomains = []string{"exa mple.com"} }, false)
@@ -120,6 +179,28 @@ func TestNormalizeProviders_SecretsAndIdentifiers(t *testing.T) {
 	providers, err = NormalizeProviders([]portainer.OAuthProvider{update}, []portainer.OAuthProvider{existing})
 	require.NoError(t, err)
 	assert.Equal(t, "rotated", providers[0].ClientSecret)
+
+	// ...and is required again when the host it is sent to changes: the stored secret is not handed to another host
+	update.ClientSecret = ""
+	update.AccessTokenURI = "https://attacker.example.com/token"
+	_, err = NormalizeProviders([]portainer.OAuthProvider{update}, []portainer.OAuthProvider{existing})
+	require.ErrorContains(t, err, "client secret must be entered again")
+
+	update.ClientSecret = "new-secret"
+	providers, err = NormalizeProviders([]portainer.OAuthProvider{update}, []portainer.OAuthProvider{existing})
+	require.NoError(t, err)
+	assert.Equal(t, "new-secret", providers[0].ClientSecret)
+
+	update = existing
+	update.ClientSecret = ""
+	update.AccessTokenURI = "https://sso.example.com/oauth/v2/token"
+	_, err = NormalizeProviders([]portainer.OAuthProvider{update}, []portainer.OAuthProvider{existing})
+	require.NoError(t, err, "another path on the same host keeps the secret")
+
+	// The secret is never sent to the issuer, which is only read
+	update.Issuer = "https://issuer.example.com"
+	_, err = NormalizeProviders([]portainer.OAuthProvider{update}, []portainer.OAuthProvider{existing})
+	require.NoError(t, err)
 
 	// Identifiers and names are unique
 	_, err = NormalizeProviders([]portainer.OAuthProvider{existing, update}, nil)
@@ -215,43 +296,49 @@ func TestLegacySettings(t *testing.T) {
 		AuthStyle:            oauth2.AuthStyleInHeader,
 	}
 
-	settings := &portainer.Settings{OAuthSettings: legacy}
-
 	// Nothing configured, nothing created
-	empty := &portainer.Settings{OAuthSettings: portainer.OAuthSettings{SSO: true, KubeSecretKey: []byte("kube-secret")}}
-	ApplyLegacySettings(empty)
-	assert.Empty(t, empty.OAuthProviders)
+	assert.Nil(t, ProvidersWithLegacy(nil, portainer.OAuthSettings{SSO: true, KubeSecretKey: []byte("kube-secret")}))
 
-	// A write of the single configuration creates the first provider
-	ApplyLegacySettings(settings)
-	require.Len(t, settings.OAuthProviders, 1)
+	// A write of the single configuration creates the first provider, with the flow it always had
+	providers := ProvidersWithLegacy(nil, legacy)
+	require.Len(t, providers, 1)
 
-	provider := settings.OAuthProviders[0]
+	provider := providers[0]
 	assert.Equal(t, LegacyProviderID, provider.ID)
 	assert.Equal(t, "GitHub", provider.Name)
-	assert.Equal(t, portainer.OAuthProviderKindGitHub, provider.Kind)
+	assert.Equal(t, portainer.OAuthProviderKindCustom, provider.Kind)
 	assert.Equal(t, portainer.OAuthUserMatchUsername, provider.ExistingUserMatch)
 	assert.Equal(t, "secret", provider.ClientSecret)
 	assert.Equal(t, portainer.TeamID(3), provider.DefaultTeamID)
 	assert.Equal(t, oauth2.AuthStyleInHeader, provider.AuthStyle)
 
-	// A later one updates it and keeps what the single configuration does not know
-	settings.OAuthProviders[0].Name = "Renamed"
-	settings.OAuthProviders[0].AllowedEmailDomains = []string{"example.com"}
-	settings.OAuthProviders = append(settings.OAuthProviders, validProvider())
-	settings.OAuthSettings.ClientID = "other-client"
+	// A later one edits it, keeps what the single configuration does not know, and leaves the stored list alone
+	providers[0].Name = "Renamed"
+	providers[0].AllowedEmailDomains = []string{"example.com"}
+	providers = append(providers, validProvider())
 
-	ApplyLegacySettings(settings)
-	require.Len(t, settings.OAuthProviders, 2)
-	assert.Equal(t, "other-client", settings.OAuthProviders[0].ClientID)
-	assert.Equal(t, "Renamed", settings.OAuthProviders[0].Name)
-	assert.Equal(t, []string{"example.com"}, settings.OAuthProviders[0].AllowedEmailDomains)
+	legacy.ClientID = "other-client"
+	edited := ProvidersWithLegacy(providers, legacy)
+	require.Len(t, edited, 2)
+	assert.Equal(t, "other-client", edited[0].ClientID)
+	assert.Equal(t, "Renamed", edited[0].Name)
+	assert.Equal(t, []string{"example.com"}, edited[0].AllowedEmailDomains)
+	assert.Equal(t, "client", providers[0].ClientID)
 
 	// The single configuration mirrors the first provider and keeps the kubeconfig key
-	settings.OAuthProviders[0], settings.OAuthProviders[1] = settings.OAuthProviders[1], settings.OAuthProviders[0]
+	settings := &portainer.Settings{OAuthSettings: legacy, OAuthProviders: []portainer.OAuthProvider{edited[1], edited[0]}}
 	SyncLegacySettings(settings)
 	assert.Equal(t, "https://sso.example.com/authorize", settings.OAuthSettings.AuthorizationURI)
 	assert.Equal(t, []byte("kube-secret"), settings.OAuthSettings.KubeSecretKey)
+
+	// What an older client reads and sends back with any other setting is not an edit
+	readBack := settings.OAuthSettings
+	readBack.ClientSecret = ""
+	readBack.KubeSecretKey = nil
+	assert.False(t, LegacyChanged(readBack, settings.OAuthSettings))
+
+	readBack.LogoutURI = "javascript:alert(1)"
+	assert.True(t, LegacyChanged(readBack, settings.OAuthSettings))
 
 	settings.OAuthProviders = nil
 	SyncLegacySettings(settings)
@@ -259,10 +346,65 @@ func TestLegacySettings(t *testing.T) {
 	assert.True(t, settings.OAuthSettings.SSO)
 	assert.Equal(t, []byte("kube-secret"), settings.OAuthSettings.KubeSecretKey)
 
-	// Google and Microsoft configurations stay plain OAuth2: turning them into OpenID Connect needs an
-	// issuer and the openid scope, which an upgrade cannot guess without risking a lock-out
-	google := ProviderFromLegacy(portainer.OAuthSettings{AuthorizationURI: "https://accounts.google.com/o/oauth2/auth"})
-	assert.Equal(t, "Google", google.Name)
-	assert.Equal(t, portainer.OAuthProviderKindCustom, google.Kind)
-	assert.False(t, IsOIDC(&google))
+	// The name on the button is guessed from the host, not from a substring, and never changes the flow
+	for authorizationURI, name := range map[string]string{
+		"https://accounts.google.com/o/oauth2/auth":                       "Google",
+		"https://login.microsoftonline.com/tenant/oauth2/v2.0/authorize":  "Microsoft",
+		"https://github.com/login/oauth/authorize":                        "GitHub",
+		"https://sso.notgithub.com/authorize":                             "OAuth",
+		"https://sso.example.com/authorize?next=https://github.com/login": "OAuth",
+	} {
+		converted := ProviderFromLegacy(portainer.OAuthSettings{AuthorizationURI: authorizationURI})
+		assert.Equal(t, name, converted.Name, authorizationURI)
+		assert.Equal(t, portainer.OAuthProviderKindCustom, converted.Kind, authorizationURI)
+		assert.False(t, IsOIDC(&converted), authorizationURI)
+	}
+}
+
+func TestIdentityNamespace(t *testing.T) {
+	t.Parallel()
+
+	same := func(name string, change func(p *portainer.OAuthProvider), base portainer.OAuthProvider, expected bool) {
+		t.Helper()
+
+		changed := base
+		change(&changed)
+
+		assert.Equal(t, expected, IdentityNamespace(&base) == IdentityNamespace(&changed), name)
+	}
+
+	plain := validProvider()
+
+	same("name, secret, scopes, redirect URL", func(p *portainer.OAuthProvider) {
+		p.Name, p.ClientSecret, p.Scopes, p.RedirectURI = "Other", "rotated", "a b", "https://other.example.com/"
+	}, plain, true)
+	same("client of a provider without issuer", func(p *portainer.OAuthProvider) { p.ClientID = "other" }, plain, true)
+	same("path of the resource URL", func(p *portainer.OAuthProvider) { p.ResourceURI = "https://sso.example.com/v2/userinfo" }, plain, true)
+
+	// The subject of a provider without issuer is the value of the user identifier
+	same("user identifier", func(p *portainer.OAuthProvider) { p.UserIdentifier = "preferred_username" }, plain, false)
+	same("another identity provider", func(p *portainer.OAuthProvider) { p.ResourceURI = "https://other.example.com/userinfo" }, plain, false)
+
+	// Adding an issuer turns the subject into "sub"
+	same("issuer added", func(p *portainer.OAuthProvider) { p.Issuer = "https://sso.example.com" }, plain, false)
+	same("kind", func(p *portainer.OAuthProvider) { p.Kind = portainer.OAuthProviderKindGitHub }, plain, false)
+
+	oidc := validProvider()
+	oidc.Issuer = "https://sso.example.com"
+
+	same("issuer", func(p *portainer.OAuthProvider) { p.Issuer = "https://other.example.com" }, oidc, false)
+	same("trailing slash of the issuer", func(p *portainer.OAuthProvider) { p.Issuer += "/" }, oidc, true)
+	same("user identifier of an OIDC provider", func(p *portainer.OAuthProvider) { p.UserIdentifier = "preferred_username" }, oidc, true)
+	same("client of an OIDC provider", func(p *portainer.OAuthProvider) { p.ClientID = "other" }, oidc, true)
+
+	// Microsoft subjects are pairwise: another application, other subjects
+	microsoft := oidc
+	microsoft.Kind = portainer.OAuthProviderKindMicrosoft
+	same("client of a Microsoft provider", func(p *portainer.OAuthProvider) { p.ClientID = "other" }, microsoft, false)
+
+	github := validProvider()
+	github.Kind = portainer.OAuthProviderKindGitHub
+	github.ResourceURI = "https://api.github.com/user"
+	same("user identifier of GitHub", func(p *portainer.OAuthProvider) { p.UserIdentifier = "name" }, github, true)
+	same("GitHub Enterprise Server", func(p *portainer.OAuthProvider) { p.ResourceURI = "https://github.example.com/api/v3/user" }, github, false)
 }

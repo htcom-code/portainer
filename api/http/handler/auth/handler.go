@@ -41,7 +41,7 @@ func NewHandler(bouncer security.BouncerService, rateLimiter *security.RateLimit
 		OAuthStates:             oauth.NewStateStore(),
 	}
 
-	h.Handle("/auth/oauth/{id}/login",
+	h.Handle("/auth/oauth/login",
 		rateLimiter.LimitAccess(bouncer.PublicAccess(httperror.LoggerHandler(h.oauthLogin)))).Methods(http.MethodGet)
 	h.Handle("/auth/oauth/validate",
 		rateLimiter.LimitAccess(bouncer.PublicAccess(httperror.LoggerHandler(h.validateOAuth)))).Methods(http.MethodPost)

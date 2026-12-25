@@ -123,3 +123,57 @@ func TestMigrateOAuthSettingsToProviders_2_45_6_KeepsWhatIsAlreadyThere(t *testi
 	assert.Equal(t, "google-abc123", after.OAuthProviders[0].ID)
 	assert.Equal(t, portainer.InternalAuthPolicyEveryone, after.InternalAuthPolicy)
 }
+
+// A database whose schema version is already above 2.45.6 (written by a later upstream version) never
+// meets the 2.45.6 key. The conversion also runs with the migrations that always run.
+func TestAlways_ConvertsOAuthSettingsWhateverTheSchemaVersion(t *testing.T) {
+	t.Parallel()
+
+	conn := &boltdb.DbConnection{Path: t.TempDir()}
+	require.NoError(t, conn.Open())
+	defer logs.CloseAndLogErr(conn)
+
+	settingsSvc, err := settings.NewService(conn)
+	require.NoError(t, err)
+	require.NoError(t, settingsSvc.UpdateSettings(&portainer.Settings{
+		AuthenticationMethod: portainer.AuthenticationOAuth,
+		OAuthSettings: portainer.OAuthSettings{
+			ClientID:         "client",
+			ClientSecret:     "secret",
+			AuthorizationURI: "https://github.com/login/oauth/authorize",
+			AccessTokenURI:   "https://github.com/login/oauth/access_token",
+			ResourceURI:      "https://api.github.com/user",
+			UserIdentifier:   "login",
+		},
+	}))
+
+	m := NewMigrator(&MigratorParameters{SettingsService: settingsSvc})
+	require.NoError(t, m.Always())
+
+	after, err := settingsSvc.Settings()
+	require.NoError(t, err)
+	require.Len(t, after.OAuthProviders, 1)
+
+	// The flow of a converted configuration never changes, GitHub included: its users were named after
+	// the login and are found by it
+	provider := after.OAuthProviders[0]
+	assert.Equal(t, oauth.LegacyProviderID, provider.ID)
+	assert.Equal(t, "GitHub", provider.Name)
+	assert.Equal(t, portainer.OAuthProviderKindCustom, provider.Kind)
+	assert.Equal(t, portainer.OAuthUserMatchUsername, provider.ExistingUserMatch)
+	assert.Equal(t, "secret", provider.ClientSecret)
+	assert.Equal(t, portainer.InternalAuthPolicyNobody, after.InternalAuthPolicy)
+
+	// An administrator who then removes every provider does not get it back at the next start
+	after.OAuthProviders = []portainer.OAuthProvider{}
+	oauth.SyncLegacySettings(after)
+	require.NoError(t, settingsSvc.UpdateSettings(after))
+	require.NoError(t, m.Always())
+
+	after, err = settingsSvc.Settings()
+	require.NoError(t, err)
+	assert.Empty(t, after.OAuthProviders)
+
+	// Migrators built without settings (other tests) are left alone
+	require.NoError(t, NewMigrator(&MigratorParameters{}).Always())
+}
