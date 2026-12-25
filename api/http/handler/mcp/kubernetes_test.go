@@ -310,7 +310,8 @@ func TestCallTool_kubernetesSecretsOnlyAsJSON(t *testing.T) {
 
 	kubernetesProxy := proxyTools(true)[1]
 
-	for _, path := range []string{"/api/v1/namespaces/default/secrets/web", "/api/v1/namespaces/default/secrets", "/api/v1/SECRETS"} {
+	// An encoded segment is the same segment.
+	for _, path := range []string{"/api/v1/namespaces/default/secrets/web", "/api/v1/namespaces/default/secrets", "/api/v1/SECRETS", "/api/v1/namespaces/default/%73ecrets", "/api/v1/namespaces/default/s%65crets/web"} {
 		for _, selectArgument := range []string{``, `, "select": "data"`} {
 			p := newPipeline(api)
 
@@ -328,6 +329,7 @@ func TestCallTool_kubernetesSecretsOnlyAsJSON(t *testing.T) {
 		`{"environment_id": 2, "path": "/api/v1/namespaces/default/secrets/web", "headers": {"Accept": "application/yaml"}}`: `header "Accept" is not allowed`,
 		`{"environment_id": 2, "path": "/api/v1/secrets", "query_params": {"watch": "true", "timeoutSeconds": "1"}}`:         "watch requests are not supported",
 		`{"environment_id": 2, "path": "/api/v1/watch/secrets"}`:                                                             "watch requests are not supported",
+		`{"environment_id": 2, "path": "/api/v1/%77atch/%73ecrets"}`:                                                         "watch requests are not supported",
 	} {
 		texts, isError := p.call(t, kubernetesProxy, arguments)
 		require.True(t, isError, arguments)

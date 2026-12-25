@@ -181,7 +181,7 @@ func TestCallTool_proxyResults(t *testing.T) {
 			name: "long upstream error is cut at 2,000 characters", api: respond(500, "text/plain", strings.Repeat("é", 5000)), arguments: `{"environment_id": 3, "path": "/x", "method": "post"}`,
 			want: "docker API request failed (HTTP 500) for POST /x: " + strings.Repeat("é", 2000), wantError: true,
 		},
-		{name: "invalid input never reaches the API", api: func(http.ResponseWriter, *http.Request) { panic("called") }, arguments: `{"environment_id": 3, "path": "/a/../b"}`, want: "path must not contain '..' segments", wantError: true},
+		{name: "invalid input never reaches the API", api: func(http.ResponseWriter, *http.Request) { panic("called") }, arguments: `{"environment_id": 3, "path": "/a/../b"}`, want: "path must not contain '.' or '..' segments", wantError: true},
 	}
 
 	for _, tt := range tests {

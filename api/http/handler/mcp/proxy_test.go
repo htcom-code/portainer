@@ -83,7 +83,24 @@ func TestProxyBuildRequest(t *testing.T) {
 		{name: "missing path", kind: "docker", arguments: `{"environment_id": 3}`, wantErr: "path must start with a leading slash"},
 		{name: "query string in the path", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/json?all=1"}`, wantErr: "path must not contain '?' or '#'; use `query_params` for query strings"},
 		{name: "fragment in the path", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers#x"}`, wantErr: "path must not contain '?' or '#'; use `query_params` for query strings"},
-		{name: "parent segment", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/../../../users"}`, wantErr: "path must not contain '..' segments"},
+		{name: "parent segment", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/../../../users"}`, wantErr: "path must not contain '.' or '..' segments"},
+		// The router and the upstream API see the path decoded, so every
+		// check is made on the decoded form.
+		{name: "encoded parent segment", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/%2e%2e/%2E%2E/users"}`, wantErr: "path must not contain '.' or '..' segments"},
+		{name: "half-encoded parent segment", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/.%2e/users"}`, wantErr: "path must not contain '.' or '..' segments"},
+		{name: "parent segment behind an encoded slash", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers%2f..%2fusers"}`, wantErr: "path must not contain '.' or '..' segments"},
+		{name: "current segment", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/./json"}`, wantErr: "path must not contain '.' or '..' segments"},
+		{name: "double encoding", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/%252e%252e/users"}`, wantErr: "path must not contain an encoded '%'"},
+		{name: "invalid encoding", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/%zz"}`, wantErr: "path has an invalid percent-encoding"},
+		{name: "encoded query separator", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/json%3Fall=1"}`, wantErr: "path must not contain an encoded '?' or '#'"},
+		{name: "encoded control character", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/a%0Ab"}`, wantErr: "path must not contain control characters"},
+		{name: "kubernetes: encoded legacy watch path", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/%77atch/%73ecrets"}`, wantErr: "watch requests are not supported"},
+		{name: "kubernetes: encoded group watch path", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/apis/apps/v1/watc%68/deployments"}`, wantErr: "watch requests are not supported"},
+		// An encoded character that is legitimate keeps working: it reaches
+		// the API in the canonical encoding of what was checked.
+		{name: "encoded slash in an image name", kind: "docker", arguments: `{"environment_id": 3, "path": "/images/registry.example.com%2Fteam%2Fapp/json"}`, wantMethod: http.MethodGet, wantPath: "/endpoints/3/docker/images/registry.example.com/team/app/json"},
+		{name: "encoded space", kind: "docker", arguments: `{"environment_id": 3, "path": "/volumes/my%20volume"}`, wantMethod: http.MethodGet, wantPath: "/endpoints/3/docker/volumes/my%20volume"},
+		{name: "needlessly encoded letters", kind: "docker", arguments: `{"environment_id": 3, "path": "/%63ontainers/json"}`, wantMethod: http.MethodGet, wantPath: "/endpoints/3/docker/containers/json"},
 		{name: "missing environment", kind: "docker", arguments: `{"path": "/x"}`, wantErr: "environment_id must be an integer"},
 		{name: "environment is not a number", kind: "docker", arguments: `{"environment_id": "1/../2", "path": "/x"}`, wantErr: "environment_id must be an integer"},
 		{name: "API key header", kind: "docker", arguments: `{"environment_id": 3, "path": "/x", "headers": {"X-API-Key": "k"}}`, wantErr: `header "X-API-Key" is not allowed`},

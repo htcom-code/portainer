@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/portainer/portainer/api/http/inprocess"
 
@@ -102,8 +103,8 @@ func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage) (*proxy
 		return nil, errors.New("environment_id must be an integer")
 	}
 
-	path := scalarText(arguments["path"])
-	if err := validateProxyPath(path); err != nil {
+	path, err := decodeProxyPath(scalarText(arguments["path"]))
+	if err != nil {
 		return nil, err
 	}
 
@@ -133,7 +134,8 @@ func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage) (*proxy
 
 	req := &inprocess.Request{
 		Method: method,
-		Path:   "/endpoints/" + strconv.Itoa(environmentID) + "/" + p.kind + path,
+		// Encoded again in the one canonical way, from the form that was checked.
+		Path:   (&url.URL{Path: "/endpoints/" + strconv.Itoa(environmentID) + "/" + p.kind + path}).EscapedPath(),
 		Query:  url.Values{},
 		Header: http.Header{},
 		Body:   body,
@@ -200,20 +202,45 @@ func restrictKubernetesRequest(call *proxyCall) error {
 	return nil
 }
 
-func validateProxyPath(path string) error {
+// decodeProxyPath returns the path as the router and the upstream API will
+// see it: percent-decoded once. Every check is made on that form, so that an
+// encoded character cannot hide a segment from a check (%77atch, %2e%2e). A
+// path that does not decode, or that still holds a "%" afterwards, is
+// refused: a second decoding further down would change it again.
+func decodeProxyPath(path string) (string, error) {
 	if !strings.HasPrefix(path, "/") {
-		return errors.New("path must start with a leading slash")
+		return "", errors.New("path must start with a leading slash")
 	}
 
 	if strings.ContainsAny(path, "?#") {
-		return errors.New("path must not contain '?' or '#'; use `query_params` for query strings")
+		return "", errors.New("path must not contain '?' or '#'; use `query_params` for query strings")
 	}
 
-	if slices.Contains(strings.Split(path, "/"), "..") {
-		return errors.New("path must not contain '..' segments")
+	decoded, err := url.PathUnescape(path)
+	if err != nil {
+		return "", fmt.Errorf("path has an invalid percent-encoding: %w", err)
 	}
 
-	return nil
+	if strings.Contains(decoded, "%") {
+		return "", errors.New("path must not contain an encoded '%'")
+	}
+
+	if strings.ContainsAny(decoded, "?#") {
+		return "", errors.New("path must not contain an encoded '?' or '#'; use `query_params` for query strings")
+	}
+
+	for _, r := range decoded {
+		if unicode.IsControl(r) {
+			return "", errors.New("path must not contain control characters")
+		}
+	}
+
+	segments := strings.Split(decoded, "/")
+	if slices.Contains(segments, "..") || slices.Contains(segments, ".") {
+		return "", errors.New("path must not contain '.' or '..' segments")
+	}
+
+	return decoded, nil
 }
 
 // coerceParamMap accepts query parameters or headers as a JSON object, or as
