@@ -44,7 +44,7 @@ func Normalize(raw string) (string, error) {
 	path := strings.TrimRight(u.EscapedPath(), "/")
 
 	// The path ends up in the Path attribute of cookies and in redirections: keep it to plain segments
-	for _, segment := range strings.Split(strings.TrimPrefix(path, "/"), "/") {
+	for segment := range strings.SplitSeq(strings.TrimPrefix(path, "/"), "/") {
 		if path == "" {
 			break
 		}
@@ -81,19 +81,19 @@ func Path(publicURL string) string {
 // CookiePath returns the Path attribute that scopes a cookie to Portainer, optionally to a part of it:
 // CookiePath(u) is "/" or "/portainer", CookiePath(u, "api/auth/oauth") is "/portainer/api/auth/oauth".
 func CookiePath(publicURL string, elements ...string) string {
-	path := Path(publicURL)
+	segments := []string{Path(publicURL)}
 
 	for _, element := range elements {
 		if element = strings.Trim(element, "/"); element != "" {
-			path += "/" + element
+			segments = append(segments, element)
 		}
 	}
 
-	if path == "" {
-		return "/"
+	if path := strings.Join(segments, "/"); path != "" {
+		return path
 	}
 
-	return path
+	return "/"
 }
 
 // Resolve returns the absolute URL of a location inside Portainer: Resolve(u, "api/mcp") is
