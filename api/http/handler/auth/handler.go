@@ -9,6 +9,7 @@ import (
 	"github.com/portainer/portainer/api/http/proxy/factory/kubernetes"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/kubernetes/cli"
+	"github.com/portainer/portainer/api/oauth"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 
 	"github.com/gorilla/mux"
@@ -22,6 +23,7 @@ type Handler struct {
 	JWTService                  portainer.JWTService
 	LDAPService                 portainer.LDAPService
 	OAuthService                portainer.OAuthService
+	OAuthStates                 *oauth.StateStore
 	ProxyManager                *proxy.Manager
 	KubernetesTokenCacheManager *kubernetes.TokenCacheManager
 	KubernetesClientFactory     *cli.ClientFactory
@@ -36,8 +38,11 @@ func NewHandler(bouncer security.BouncerService, rateLimiter *security.RateLimit
 		passwordStrengthChecker: passwordStrengthChecker,
 		bouncer:                 bouncer,
 		KubernetesClientFactory: kubernetesClientFactory,
+		OAuthStates:             oauth.NewStateStore(),
 	}
 
+	h.Handle("/auth/oauth/login",
+		rateLimiter.LimitAccess(bouncer.PublicAccess(httperror.LoggerHandler(h.oauthLogin)))).Methods(http.MethodGet)
 	h.Handle("/auth/oauth/validate",
 		rateLimiter.LimitAccess(bouncer.PublicAccess(httperror.LoggerHandler(h.validateOAuth)))).Methods(http.MethodPost)
 	h.Handle("/auth",

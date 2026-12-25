@@ -5,6 +5,8 @@ export function SettingsViewModel(data) {
   this.InternalAuthSettings = data.InternalAuthSettings;
   this.LDAPSettings = data.LDAPSettings;
   this.OAuthSettings = new OAuthSettingsViewModel(data.OAuthSettings);
+  this.OAuthProviders = data.OAuthProviders || [];
+  this.InternalAuthPolicy = data.InternalAuthPolicy;
   this.SnapshotInterval = data.SnapshotInterval;
   this.TemplatesURL = data.TemplatesURL;
   this.EdgeAgentCheckinInterval = data.EdgeAgentCheckinInterval;
@@ -28,6 +30,8 @@ export function PublicSettingsViewModel(settings) {
   this.LogoURL = settings.LogoURL;
   this.OAuthLoginURI = settings.OAuthLoginURI;
   this.OAuthLogoutURI = settings.OAuthLogoutURI;
+  this.OAuthProviders = settings.OAuthProviders || [];
+  this.InternalAuthPolicy = settings.InternalAuthPolicy;
   this.KubeconfigExpiry = settings.KubeconfigExpiry;
   this.Features = settings.Features;
   this.Edge = new EdgeSettingsViewModel(settings.Edge);

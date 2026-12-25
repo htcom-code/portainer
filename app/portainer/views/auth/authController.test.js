@@ -160,3 +160,109 @@ describe('postLoginSteps', () => {
     expect($window.location.href).toBe(AUTH_URL);
   });
 });
+
+describe('onInit', () => {
+  function buildLoginController({ settings, parameters = {} }) {
+    const Authentication = { OAuthLogin: vi.fn(async () => {}), isAuthenticated: () => false, logout: vi.fn() };
+    const URLHelper = { getParameter: (name) => parameters[name], cleanParameters: vi.fn() };
+    const LocalStorage = { getLogoutReason: () => '', cleanLogoutReason: vi.fn(), storeLogoutReason: vi.fn() };
+
+    const controller = new AuthenticationController(
+      vi.fn(),
+      {},
+      { go: vi.fn(), current: { name: 'portainer.auth' } },
+      {},
+      { location: { href: AUTH_URL, search: '' } },
+      {},
+      Authentication,
+      { administratorExists: async () => true },
+      { initialize: vi.fn(), getState: () => ({ application: { logo: 'logo' } }) },
+      { error: vi.fn() },
+      { publicSettings: async () => settings },
+      URLHelper,
+      LocalStorage,
+      {}
+    );
+
+    return { controller, Authentication, URLHelper, LocalStorage };
+  }
+
+  const providers = [
+    { ID: 'google', Name: 'Google', Kind: 'google', LoginURL: 'api/auth/oauth/login?provider=google' },
+    { ID: 'github', Name: 'GitHub', Kind: 'github', LoginURL: 'api/auth/oauth/login?provider=github' },
+  ];
+
+  it('offers the providers of the public settings next to the form when everyone may use a password', async () => {
+    const { controller } = buildLoginController({
+      settings: { AuthenticationMethod: 3, OAuthProviders: providers, InternalAuthPolicy: 'everyone' },
+    });
+
+    await controller.onInit();
+
+    expect(controller.state.OAuthProviders).toEqual(providers);
+    expect(controller.state.showOAuthLogin).toBe(true);
+    expect(controller.state.showStandardLogin).toBe(true);
+  });
+
+  it.each(['admins', 'nobody', undefined])('keeps the form behind "Use internal authentication" with the %s policy', async (policy) => {
+    const { controller } = buildLoginController({
+      settings: { AuthenticationMethod: 3, OAuthProviders: providers, InternalAuthPolicy: policy },
+    });
+
+    await controller.onInit();
+
+    expect(controller.state.showOAuthLogin).toBe(true);
+    expect(controller.state.showStandardLogin).toBe(false);
+
+    // the way in of the initial administrator
+    controller.toggleStandardLogin();
+    expect(controller.state.showStandardLogin).toBe(true);
+  });
+
+  it('shows only the form with internal authentication', async () => {
+    const { controller } = buildLoginController({ settings: { AuthenticationMethod: 1, OAuthProviders: [] } });
+
+    await controller.onInit();
+
+    expect(controller.state.showOAuthLogin).toBe(false);
+    expect(controller.state.showStandardLogin).toBe(true);
+  });
+
+  it('hands the code and the state of the callback to the server, which is the one that checks the state', async () => {
+    const { controller, Authentication, URLHelper } = buildLoginController({
+      settings: { AuthenticationMethod: 3, OAuthProviders: providers },
+      parameters: { code: 'the-code', state: 'the-state' },
+    });
+
+    await controller.onInit();
+
+    expect(Authentication.OAuthLogin).toHaveBeenCalledWith('the-code', 'the-state');
+    expect(URLHelper.cleanParameters).toHaveBeenCalled();
+  });
+
+  it('removes the spent code and state from the address when the server refuses the login, and keeps its reason', async () => {
+    const { controller, Authentication, URLHelper, LocalStorage } = buildLoginController({
+      settings: { AuthenticationMethod: 3, OAuthProviders: providers },
+      parameters: { code: 'the-code', state: 'the-state' },
+    });
+    Authentication.OAuthLogin.mockRejectedValueOnce({ data: { message: 'Invalid OAuth state, try again' } });
+
+    await controller.onInit();
+
+    expect(URLHelper.cleanParameters).toHaveBeenCalledTimes(1);
+    expect(LocalStorage.storeLogoutReason).toHaveBeenCalledWith('Unable to login via OAuth: Invalid OAuth state, try again');
+  });
+
+  it('does not call the server when the provider came back with an error', async () => {
+    const { controller, Authentication, URLHelper, LocalStorage } = buildLoginController({
+      settings: { AuthenticationMethod: 3, OAuthProviders: providers },
+      parameters: { error: 'access_denied', state: 'the-state' },
+    });
+
+    await controller.onInit();
+
+    expect(Authentication.OAuthLogin).not.toHaveBeenCalled();
+    expect(LocalStorage.storeLogoutReason).toHaveBeenCalled();
+    expect(URLHelper.cleanParameters).toHaveBeenCalled();
+  });
+});

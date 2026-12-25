@@ -57,6 +57,18 @@ function SettingsAuthenticationController($q, $scope, $state, Notifications, Set
     });
   };
 
+  $scope.onChangeOAuthProviders = function onChangeOAuthProviders(providers) {
+    $scope.$evalAsync(() => {
+      $scope.settings.OAuthProviders = providers;
+    });
+  };
+
+  $scope.onChangeInternalAuthPolicy = function onChangeInternalAuthPolicy(policy) {
+    $scope.$evalAsync(() => {
+      $scope.settings.InternalAuthPolicy = policy;
+    });
+  };
+
   $scope.authenticationMethodSelected = function authenticationMethodSelected(value) {
     if (!$scope.settings) {
       return false;
@@ -112,6 +124,8 @@ function SettingsAuthenticationController($q, $scope, $state, Notifications, Set
 
     const { settings: ldapSettings, uploadRequired, tlscaFile } = prepareLDAPSettings();
     settings.LDAPSettings = ldapSettings;
+    // the provider list is the OAuth configuration; the single configuration is its mirror, kept by the server
+    delete settings.OAuthSettings;
     $scope.state.uploadInProgress = uploadRequired;
 
     $scope.state.actionInProgress = true;
@@ -120,7 +134,11 @@ function SettingsAuthenticationController($q, $scope, $state, Notifications, Set
       .then(function success() {
         return SettingsService.update(settings);
       })
-      .then(function success() {
+      .then(function success(updated) {
+        // new providers got their identifier from the server
+        if (updated && updated.OAuthProviders) {
+          $scope.settings.OAuthProviders = updated.OAuthProviders;
+        }
         Notifications.success('Success', 'Authentication settings updated');
       })
       .catch(function error(err) {
@@ -191,21 +209,6 @@ function SettingsAuthenticationController($q, $scope, $state, Notifications, Set
     return !!password;
   }
 
-  $scope.isOAuthTeamMembershipFormValid = isOAuthTeamMembershipFormValid;
-  function isOAuthTeamMembershipFormValid() {
-    if ($scope.settings && $scope.settings.OAuthSettings.OAuthAutoMapTeamMemberships && $scope.settings.OAuthSettings.TeamMemberships) {
-      if (!$scope.settings.OAuthSettings.TeamMemberships.OAuthClaimName) {
-        return false;
-      }
-
-      const hasInvalidMapping = $scope.settings.OAuthSettings.TeamMemberships.OAuthClaimMappings.some((m) => !(m.ClaimValRegex && m.Team));
-      if (hasInvalidMapping) {
-        return false;
-      }
-    }
-    return true;
-  }
-
   function initView() {
     $q.all({
       settings: SettingsService.settings(),
@@ -216,7 +219,6 @@ function SettingsAuthenticationController($q, $scope, $state, Notifications, Set
         $scope.teams = data.teams;
         $scope.settings = settings;
 
-        $scope.OAuthSettings = settings.OAuthSettings;
         $scope.authMethod = settings.AuthenticationMethod;
         if (settings.AuthenticationMethod === AuthenticationMethod.LDAP && settings.LDAPSettings.ServerType === SERVER_TYPES.AD) {
           $scope.authMethod = AuthenticationMethod.AD;

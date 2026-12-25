@@ -10,6 +10,7 @@ import (
 	"github.com/portainer/portainer/api/http/middlewares"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/authorization"
+	"github.com/portainer/portainer/api/oauth"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -99,7 +100,17 @@ func (handler *Handler) authenticate(rw http.ResponseWriter, r *http.Request) *h
 	}
 
 	if settings.AuthenticationMethod == portainer.AuthenticationOAuth {
-		return httperror.NewError(http.StatusUnprocessableEntity, "Only initial admin is allowed to login without oauth", httperrors.ErrUnauthorized)
+		if oauth.EffectiveInternalAuthPolicy(settings.InternalAuthPolicy) == portainer.InternalAuthPolicyNobody {
+			return httperror.NewError(http.StatusUnprocessableEntity, "Only initial admin is allowed to login without oauth", httperrors.ErrUnauthorized)
+		}
+
+		// The password is checked before the policy and both failures give the same answer, so that the
+		// response does not tell which usernames are administrators
+		if err := handler.CryptoService.CompareHashAndData(user.Password, payload.Password); err != nil || !oauth.InternalLoginAllowed(settings, user) {
+			return httperror.NewError(http.StatusUnprocessableEntity, "Invalid credentials", httperrors.ErrUnauthorized)
+		}
+
+		return handler.writeToken(rw, r, user, !handler.passwordStrengthChecker.Check(payload.Password), settings.ForceSecureCookies)
 	}
 
 	if settings.AuthenticationMethod == portainer.AuthenticationLDAP {

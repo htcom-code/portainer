@@ -38,6 +38,7 @@ type (
 		Webhook() WebhookService
 		Workflow() WorkflowService
 		PendingActions() PendingActionsService
+		OAuthIdentity() OAuthIdentityService
 	}
 
 	DataStore interface {
@@ -84,6 +85,15 @@ type (
 		CreateWithID(ID portainer.EdgeJobID, edgeJob *portainer.EdgeJob) error
 		UpdateEdgeJobFunc(ID portainer.EdgeJobID, updateFunc func(edgeJob *portainer.EdgeJob)) error
 		GetNextIdentifier() int
+	}
+
+	// OAuthIdentityService represents a service to manage the links between OAuth identities and users
+	OAuthIdentityService interface {
+		BaseCRUD[portainer.OAuthIdentity, portainer.OAuthIdentityID]
+		IdentityByProviderSubject(providerID, subject string) (*portainer.OAuthIdentity, error)
+		IdentitiesByUserID(userID portainer.UserID) ([]portainer.OAuthIdentity, error)
+		DeleteByUserID(userID portainer.UserID) error
+		DeleteByProviderID(providerID string) error
 	}
 
 	PendingActionsService interface {

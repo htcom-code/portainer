@@ -41,6 +41,7 @@ type testDatastore struct {
 	version                 dataservices.VersionService
 	webhook                 dataservices.WebhookService
 	pendingActionsService   dataservices.PendingActionsService
+	oauthIdentity           dataservices.OAuthIdentityService
 	workflow                dataservices.WorkflowService
 	connection              portainer.Connection
 }
@@ -98,6 +99,10 @@ func (d *testDatastore) Workflow() dataservices.WorkflowService             { re
 
 func (d *testDatastore) PendingActions() dataservices.PendingActionsService {
 	return d.pendingActionsService
+}
+
+func (d *testDatastore) OAuthIdentity() dataservices.OAuthIdentityService {
+	return d.oauthIdentity
 }
 
 func (d *testDatastore) Connection() portainer.Connection {

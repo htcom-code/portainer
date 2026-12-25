@@ -12,6 +12,7 @@ import (
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/internal/edge"
 	"github.com/portainer/portainer/api/jwt"
+	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/pkg/libhelm"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -33,6 +34,11 @@ type settingsUpdatePayload struct {
 	InternalAuthSettings *portainer.InternalAuthSettings
 	LDAPSettings         *portainer.LDAPSettings
 	OAuthSettings        *portainer.OAuthSettings
+	// OAuth providers offered on the login screen. Replaces the whole list; an entry without ID is new,
+	// an entry without ClientSecret keeps its secret. When present, OAuthSettings is only read for KubeSecretKey
+	OAuthProviders []portainer.OAuthProvider
+	// Who may sign in with a username and password when OAuth is active: everyone, admins or nobody
+	InternalAuthPolicy *string `example:"nobody"`
 	// The interval in which environment(endpoint) snapshots are created
 	SnapshotInterval *string `example:"5m"`
 	// URL to the templates that will be displayed in the UI when navigating to App Templates
@@ -101,6 +107,10 @@ func (payload *settingsUpdatePayload) Validate(r *http.Request) error {
 		if _, err := edge.ParseHostForEdge(*payload.EdgePortainerURL); err != nil {
 			return err
 		}
+	}
+
+	if payload.InternalAuthPolicy != nil && !oauth.ValidInternalAuthPolicy(portainer.InternalAuthPolicy(*payload.InternalAuthPolicy)) {
+		return errors.New("Invalid internal authentication policy. Value must be one of: everyone, admins, nobody")
 	}
 
 	if payload.OAuthSettings != nil {
@@ -198,21 +208,49 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 		settings.LDAPSettings.Password = ldapPassword
 	}
 
+	requestedProviders := payload.OAuthProviders
+
 	if payload.OAuthSettings != nil {
-		clientSecret := payload.OAuthSettings.ClientSecret
-		if clientSecret == "" {
-			clientSecret = settings.OAuthSettings.ClientSecret
+		if payload.OAuthSettings.KubeSecretKey != nil {
+			settings.OAuthSettings.KubeSecretKey = payload.OAuthSettings.KubeSecretKey
 		}
 
-		kubeSecret := payload.OAuthSettings.KubeSecretKey
-		if kubeSecret == nil {
-			kubeSecret = settings.OAuthSettings.KubeSecretKey
+		// A client that only knows the single configuration is editing the first provider. Such clients
+		// also send it back untouched with every other setting they save, which is not an edit.
+		if requestedProviders == nil && oauth.LegacyChanged(*payload.OAuthSettings, settings.OAuthSettings) {
+			requestedProviders = oauth.ProvidersWithLegacy(settings.OAuthProviders, *payload.OAuthSettings)
+		}
+	}
+
+	// Both ways of writing the providers go through the same validation
+	if requestedProviders != nil {
+		providers, err := oauth.NormalizeProviders(requestedProviders, settings.OAuthProviders)
+		if err != nil {
+			return nil, httperror.BadRequest("Invalid OAuth providers", err)
 		}
 
-		settings.OAuthSettings = *payload.OAuthSettings
-		settings.OAuthSettings.ClientSecret = clientSecret
-		settings.OAuthSettings.KubeSecretKey = kubeSecret
-		settings.OAuthSettings.AuthStyle = payload.OAuthSettings.AuthStyle
+		// Identity links only mean something for the provider configuration they were created with. They
+		// are dropped when the provider is removed, so that a provider reusing its identifier does not
+		// inherit them, and when what its subjects are relative to changes (issuer, kind, user identifier
+		// of a provider without issuer...): the stored subjects would then name nobody, or somebody else.
+		// The users of that provider are linked again at their next login, as on a first login.
+		for _, previous := range settings.OAuthProviders {
+			current := oauth.FindProvider(providers, previous.ID)
+			if current != nil && oauth.IdentityNamespace(current) == oauth.IdentityNamespace(&previous) {
+				continue
+			}
+
+			if err := tx.OAuthIdentity().DeleteByProviderID(previous.ID); err != nil {
+				return nil, httperror.InternalServerError("Unable to remove the identities of an OAuth provider", err)
+			}
+		}
+
+		settings.OAuthProviders = providers
+		oauth.SyncLegacySettings(settings)
+	}
+
+	if payload.InternalAuthPolicy != nil {
+		settings.InternalAuthPolicy = portainer.InternalAuthPolicy(*payload.InternalAuthPolicy)
 	}
 
 	settings.EnableEdgeComputeFeatures = *cmp.Or(payload.EnableEdgeComputeFeatures, &settings.EnableEdgeComputeFeatures)
@@ -237,6 +275,18 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 		userSessionDuration, _ := time.ParseDuration(*payload.UserSessionTimeout)
 
 		handler.JWTService.SetUserSessionDuration(userSessionDuration)
+	}
+
+	// With OAuth active and password login refused, the initial administrator is the way back in when a
+	// provider breaks. Refuse to save that combination once that account is gone.
+	if settings.AuthenticationMethod == portainer.AuthenticationOAuth &&
+		oauth.EffectiveInternalAuthPolicy(settings.InternalAuthPolicy) == portainer.InternalAuthPolicyNobody &&
+		(payload.AuthenticationMethod != nil || payload.InternalAuthPolicy != nil) {
+		if exists, err := tx.User().Exists(1); err != nil {
+			return nil, httperror.InternalServerError("Unable to verify the initial administrator account", err)
+		} else if !exists {
+			return nil, httperror.BadRequest("Invalid internal authentication policy", errors.New("the initial administrator account no longer exists: with OAuth active, let at least administrators sign in with a password, or nobody could recover from a provider failure"))
+		}
 	}
 
 	if err := handler.updateTLS(settings); err != nil {

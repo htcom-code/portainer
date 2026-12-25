@@ -284,6 +284,11 @@ func (m *Migrator) initMigrations() {
 		m.pruneOrphanedStackArtifacts_2_45_0,
 	)
 
+	// Fork migration. It is keyed on the APIVersion of the branch it lands on (2.45.6): databases written
+	// by an older version run it through the regular path, and databases already at 2.45.6 run it through
+	// the MigratorCount check, which only looks at the latest entry.
+	m.addMigrations("2.45.6", m.migrateOAuthSettingsToProviders_2_45_6)
+
 	// WARNING: do not change migrations that have already been released!
 
 	// Add new migrations above...
@@ -292,7 +297,13 @@ func (m *Migrator) initMigrations() {
 
 // Always is always run at the end of migrations
 func (m *Migrator) Always() error {
-	// currently nothing to be done in CE... yet
+	// The OAuth conversion is keyed on 2.45.6. A database written by a later upstream version (schema
+	// above 2.45.6, single OAuth configuration, no provider list) never meets that key: without this it
+	// would come up with OAuth active and no provider. The function only acts on such a database.
+	if m.settingsService != nil {
+		return m.migrateOAuthSettingsToProviders_2_45_6()
+	}
+
 	return nil
 }
 

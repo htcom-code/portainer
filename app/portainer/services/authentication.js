@@ -1,5 +1,5 @@
 import { hasAuthorizations as useUserHasAuthorization } from '@/react/hooks/useUser';
-import { clearLoginMethod, LoginMethod, setLoginMethod } from '@/react/auth/loginMethod';
+import { clearLoginMethod, clearLoginOAuthProvider, LoginMethod, setLoginMethod } from '@/react/auth/loginMethod';
 import { getCurrentUser } from '../users/queries/useLoadCurrentUser';
 import * as userHelpers from '../users/user.helpers';
 import { clear as clearSessionStorage } from './session-storage';
@@ -61,7 +61,7 @@ angular.module('portainer.app').factory('Authentication', [
       EndpointProvider.clean();
       LocalStorage.cleanAuthData();
       clearLoginMethod();
-      LocalStorage.storeLoginStateUUID('');
+      clearLoginOAuthProvider();
       tryAutoLoginExtension();
       cleanUserData();
     }
@@ -74,19 +74,21 @@ angular.module('portainer.app').factory('Authentication', [
       return $async(initAsync);
     }
 
-    async function OAuthLoginAsync(code) {
-      await OAuth.validate({ code: code }).$promise;
+    async function OAuthLoginAsync(code, state) {
+      // the server issued the state and checks it, together with the cookie of the browser that started the login
+      await OAuth.validate({ code: code, state: state }).$promise;
       setLoginMethod(LoginMethod.OAuth);
       await loadUserData();
     }
 
-    function OAuthLogin(code) {
-      return $async(OAuthLoginAsync, code);
+    function OAuthLogin(code, state) {
+      return $async(OAuthLoginAsync, code, state);
     }
 
     async function loginAsync(username, password) {
       await Auth.login({ username: username, password: password }).$promise;
       setLoginMethod(LoginMethod.Password);
+      clearLoginOAuthProvider();
       await loadUserData();
     }
 

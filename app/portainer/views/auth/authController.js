@@ -1,9 +1,9 @@
 import angular from 'angular';
-import uuidv4 from 'uuid/v4';
 import { getEnvironments } from '@/react/portainer/environments/environment.service';
 import { dispatchCacheRefreshEvent } from '@/portainer/services/http-request.helper';
 import { isSameDocumentUrl, isValidReturnUrl } from '@/portainer/helpers/url-utils';
 import { storeReturnUrl, getReturnUrl, cleanReturnUrl } from '@/react/portainer/helpers/returnUrl';
+import { setLoginOAuthProvider } from '@/react/auth/loginMethod';
 
 class AuthenticationController {
   /* @ngInject */
@@ -49,7 +49,7 @@ class AuthenticationController {
       showStandardLogin: false,
       AuthenticationError: '',
       loginInProgress: true,
-      OAuthProvider: '',
+      OAuthProviders: [],
     };
 
     this.checkForEndpointsAsync = this.checkForEndpointsAsync.bind(this);
@@ -61,6 +61,7 @@ class AuthenticationController {
     this.authenticateUserAsync = this.authenticateUserAsync.bind(this);
 
     this.manageOauthCodeReturn = this.manageOauthCodeReturn.bind(this);
+    this.onSelectOAuthProvider = this.onSelectOAuthProvider.bind(this);
     this.authEnabledFlowAsync = this.authEnabledFlowAsync.bind(this);
     this.onInit = this.onInit.bind(this);
   }
@@ -82,7 +83,6 @@ class AuthenticationController {
   logout(error) {
     this.Authentication.logout();
     this.state.loginInProgress = false;
-    this.generateOAuthLoginURI();
     this.LocalStorage.storeLogoutReason(error);
     this.$window.location.reload();
   }
@@ -96,30 +96,9 @@ class AuthenticationController {
     this.state.loginInProgress = false;
   }
 
-  determineOauthProvider(LoginURI) {
-    if (LoginURI.indexOf('login.microsoftonline.com') !== -1) {
-      return 'Microsoft';
-    } else if (LoginURI.indexOf('accounts.google.com') !== -1) {
-      return 'Google';
-    } else if (LoginURI.indexOf('github.com') !== -1) {
-      return 'Github';
-    }
-    return 'OAuth';
-  }
-
-  generateState() {
-    const uuid = uuidv4();
-    this.LocalStorage.storeLoginStateUUID(uuid);
-    return '&state=' + uuid;
-  }
-
-  generateOAuthLoginURI() {
-    this.OAuthLoginURI = this.state.OAuthLoginURI + this.generateState();
-  }
-
-  hasValidState(state) {
-    const savedUUID = this.LocalStorage.getLoginStateUUID();
-    return savedUUID && state && savedUUID === state;
+  // Remembered only to pick the logout URL of the right provider; the server keeps the state of the login
+  onSelectOAuthProvider(provider) {
+    setLoginOAuthProvider(provider.ID);
   }
 
   // A same-document returnUrl is a ui-router route, not a page load: location.href would leave us on /auth with the spinner up.
@@ -187,12 +166,16 @@ class AuthenticationController {
    * LOGIN METHODS SECTION
    */
 
-  async oAuthLoginAsync(code) {
+  async oAuthLoginAsync(code, state) {
     try {
-      await this.Authentication.OAuthLogin(code);
+      await this.Authentication.OAuthLogin(code, state);
       this.URLHelper.cleanParameters();
     } catch (err) {
-      this.error(err, 'Unable to login via OAuth');
+      // The code and the state are spent: leaving them in the address would replay them at the next reload.
+      // Cleaning the address reloads the page, so the message is kept for the login screen that follows.
+      const reason = err && err.data && err.data.message;
+      this.LocalStorage.storeLogoutReason(reason ? `Unable to login via OAuth: ${reason}` : 'Unable to login via OAuth, try again.');
+      this.URLHelper.cleanParameters();
     }
   }
 
@@ -232,12 +215,9 @@ class AuthenticationController {
   /**
    * ON INIT SECTION
    */
+  // The state is not compared here: the server issued it and checks it, with the cookie of the browser that started the login
   async manageOauthCodeReturn(code, state) {
-    if (this.hasValidState(state)) {
-      await this.oAuthLoginAsync(code);
-    } else {
-      this.error(null, 'Invalid OAuth state, try again.');
-    }
+    await this.oAuthLoginAsync(code, state);
   }
 
   async authEnabledFlowAsync() {
@@ -258,10 +238,11 @@ class AuthenticationController {
   async onInit() {
     try {
       const settings = await this.SettingsService.publicSettings();
+      this.state.OAuthProviders = settings.OAuthProviders || [];
       this.state.showOAuthLogin = settings.AuthenticationMethod === 3;
-      this.state.showStandardLogin = !this.state.showOAuthLogin;
-      this.state.OAuthLoginURI = settings.OAuthLoginURI;
-      this.state.OAuthProvider = this.determineOauthProvider(settings.OAuthLoginURI);
+      // With the "everyone" policy the form sits next to the provider buttons; otherwise it stays behind
+      // "Use internal authentication", which is how the initial administrator gets in
+      this.state.showStandardLogin = !this.state.showOAuthLogin || settings.InternalAuthPolicy === 'everyone';
 
       const returnUrl = new URLSearchParams(this.$window.location.search).get('returnUrl');
       if (returnUrl && isValidReturnUrl(returnUrl)) {
@@ -272,15 +253,19 @@ class AuthenticationController {
       const state = this.URLHelper.getParameter('state');
       if (code && state) {
         await this.manageOauthCodeReturn(code, state);
-        this.generateOAuthLoginURI();
+        return;
+      }
+
+      // The provider came back with an error instead of a code (RFC 6749 4.1.2.1), e.g. the user refused
+      if (state && this.URLHelper.getParameter('error')) {
+        this.LocalStorage.storeLogoutReason('The OAuth provider did not authenticate you, try again.');
+        this.URLHelper.cleanParameters();
         return;
       }
       if (!this.logo) {
         await this.StateManager.initialize();
         this.logo = this.StateManager.getState().application.logo;
       }
-      this.generateOAuthLoginURI();
-
       if (this.$stateParams.logout || this.$stateParams.error) {
         this.logout(this.$stateParams.error);
         return;

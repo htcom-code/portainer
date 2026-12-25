@@ -2,12 +2,6 @@ angular.module('portainer.app').factory('LocalStorage', [
   'localStorageService',
   function LocalStorageFactory(localStorageService) {
     return {
-      storeLoginStateUUID: function (uuid) {
-        localStorageService.set('LOGIN_STATE_UUID', uuid);
-      },
-      getLoginStateUUID: function () {
-        return localStorageService.get('LOGIN_STATE_UUID');
-      },
       storeEndpointState: function (state) {
         localStorageService.set('ENDPOINT_STATE', state);
       },

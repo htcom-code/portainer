@@ -6,7 +6,7 @@ import { r2a } from '@/react-tools/react2angular';
 import { withReactQuery } from '@/react-tools/withReactQuery';
 import { LDAPUsersTable } from '@/react/portainer/settings/AuthenticationView/LDAPAuth/LDAPUsersTable';
 import { LDAPGroupsTable } from '@/react/portainer/settings/AuthenticationView/LDAPAuth/LDAPGroupsTable';
-import { AuthStyleField } from '@/react/portainer/settings/AuthenticationView/OAuth';
+import { OAuthProvidersSettings } from '@/react/portainer/settings/AuthenticationView/OAuth';
 import { AutoUserProvisionToggle } from '@/react/portainer/settings/AuthenticationView/AutoUserProvisionToggle/AutoUserProvisionToggle';
 import { LdapSettingsTestLogin } from '@/react/portainer/settings/AuthenticationView/LDAPAuth/LdapSettingsTestLogin/LdapSettingsTestLogin';
 import { SessionLifetimeSelect } from '@/react/portainer/settings/AuthenticationView/SessionLifetimeSelect';
@@ -48,14 +48,15 @@ export const settingsModule = angular
     ])
   )
   .component(
-    'oauthAuthStyle',
-    r2a(AuthStyleField, [
-      'value',
+    'oauthProvidersSettings',
+    r2a(OAuthProvidersSettings, [
+      'providers',
+      'policy',
+      'teams',
       'onChange',
-      'label',
-      'tooltip',
-      'readonly',
-      'size',
+      'onChangePolicy',
+      'onSaveSettings',
+      'isLoading',
     ])
   )
   .component(

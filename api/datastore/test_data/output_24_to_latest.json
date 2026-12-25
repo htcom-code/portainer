@@ -100,6 +100,7 @@
   ],
   "extension": null,
   "helm_user_repository": null,
+  "oauth_identities": null,
   "pending_actions": null,
   "registries": [
     {
@@ -601,6 +602,7 @@
       "hideStacksFunctionality": false
     },
     "HelmRepositoryURL": "https://charts.bitnami.com/bitnami",
+    "InternalAuthPolicy": "nobody",
     "InternalAuthSettings": {
       "RequiredPasswordLength": 12
     },
@@ -632,6 +634,7 @@
       "URL": ""
     },
     "LogoURL": "",
+    "OAuthProviders": [],
     "OAuthSettings": {
       "AccessTokenURI": "",
       "AuthStyle": 0,
@@ -922,7 +925,7 @@
     }
   ],
   "version": {
-    "VERSION": "{\"SchemaVersion\":\"2.45.6\",\"MigratorCount\":0,\"Edition\":1,\"InstanceID\":\"463d5c47-0ea5-4aca-85b1-405ceefee254\"}"
+    "VERSION": "{\"SchemaVersion\":\"2.45.6\",\"MigratorCount\":1,\"Edition\":1,\"InstanceID\":\"463d5c47-0ea5-4aca-85b1-405ceefee254\"}"
   },
   "webhooks": null,
   "workflows": null

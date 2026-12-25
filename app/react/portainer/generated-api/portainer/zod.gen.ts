@@ -13,6 +13,7 @@ export const zAuthAuthenticateResponse = z.object({
 
 export const zAuthOauthPayload = z.object({
   Code: z.string().optional(),
+  State: z.string().optional(),
 });
 
 export const zBackupBackupPayload = z.object({
@@ -1138,6 +1139,12 @@ export const zPortainerHelmUserRepository = z.object({
   UserId: z.int().optional(),
 });
 
+export const zPortainerInternalAuthPolicy = z.enum([
+  'everyone',
+  'admins',
+  'nobody',
+]);
+
 export const zPortainerInternalAuthSettings = z.object({
   RequiredPasswordLength: z.int().optional(),
 });
@@ -1203,6 +1210,13 @@ export const zPortainerMembershipRole = z.union([
   z.literal(2),
 ]);
 
+export const zPortainerOAuthProviderKind = z.enum([
+  'google',
+  'github',
+  'microsoft',
+  'custom',
+]);
+
 export const zPortainerOAuthSettings = z.object({
   AccessTokenURI: z.string().optional(),
   AuthStyle: zOauth2AuthStyle.optional(),
@@ -1212,6 +1226,34 @@ export const zPortainerOAuthSettings = z.object({
   DefaultTeamID: z.int().optional(),
   KubeSecretKey: z.array(z.int()).optional(),
   LogoutURI: z.string().optional(),
+  OAuthAutoCreateUsers: z.boolean().optional(),
+  RedirectURI: z.string().optional(),
+  ResourceURI: z.string().optional(),
+  SSO: z.boolean().optional(),
+  Scopes: z.string().optional(),
+  UserIdentifier: z.string().optional(),
+});
+
+export const zPortainerOAuthUserMatch = z.enum([
+  'none',
+  'verified_email',
+  'username',
+]);
+
+export const zPortainerOAuthProvider = z.object({
+  AccessTokenURI: z.string().optional(),
+  AllowedEmailDomains: z.array(z.string()).optional(),
+  AuthStyle: zOauth2AuthStyle.optional(),
+  AuthorizationURI: z.string().optional(),
+  ClientID: z.string().optional(),
+  ClientSecret: z.string().optional(),
+  DefaultTeamID: z.int().optional(),
+  ExistingUserMatch: zPortainerOAuthUserMatch.optional(),
+  ID: z.string().optional(),
+  Issuer: z.string().optional(),
+  Kind: zPortainerOAuthProviderKind.optional(),
+  LogoutURI: z.string().optional(),
+  Name: z.string().optional(),
   OAuthAutoCreateUsers: z.boolean().optional(),
   RedirectURI: z.string().optional(),
   ResourceURI: z.string().optional(),
@@ -1482,12 +1524,14 @@ export const zPortainerSettings = z.object({
   ForceSecureCookies: z.boolean().optional(),
   GlobalDeploymentOptions: zPortainerGlobalDeploymentOptions.optional(),
   HelmRepositoryURL: z.string().optional(),
+  InternalAuthPolicy: zPortainerInternalAuthPolicy.optional(),
   InternalAuthSettings: zPortainerInternalAuthSettings.optional(),
   IsDockerDesktopExtension: z.boolean().optional(),
   KubeconfigExpiry: z.string().optional(),
   KubectlShellImage: z.string().optional(),
   LDAPSettings: zPortainerLdapSettings.optional(),
   LogoURL: z.string().optional(),
+  OAuthProviders: z.array(zPortainerOAuthProvider).optional(),
   OAuthSettings: zPortainerOAuthSettings.optional(),
   SnapshotInterval: z.string().optional(),
   TemplatesURL: z.string().optional(),
@@ -2125,6 +2169,14 @@ export const zPortainerEdgeGroup = z.object({
   TagIds: z.array(z.int()).optional(),
 });
 
+export const zSettingsPublicOAuthProvider = z.object({
+  ID: z.string().optional(),
+  Kind: zPortainerOAuthProviderKind.optional(),
+  LoginURL: z.string().optional(),
+  LogoutURI: z.string().optional(),
+  Name: z.string().optional(),
+});
+
 export const zSettingsPublicSettingsResponse = z.object({
   AuthenticationMethod: zPortainerAuthenticationMethod.optional(),
   Edge: z
@@ -2138,11 +2190,13 @@ export const zSettingsPublicSettingsResponse = z.object({
   EnableEdgeComputeFeatures: z.boolean().optional(),
   Features: z.record(z.string(), z.boolean()).optional(),
   GlobalDeploymentOptions: zPortainerGlobalDeploymentOptions.optional(),
+  InternalAuthPolicy: zPortainerInternalAuthPolicy.optional(),
   IsDockerDesktopExtension: z.boolean().optional(),
   KubeconfigExpiry: z.string().optional().default('0'),
   LogoURL: z.string().optional(),
   OAuthLoginURI: z.string().optional(),
   OAuthLogoutURI: z.string().optional(),
+  OAuthProviders: z.array(zSettingsPublicOAuthProvider).optional(),
   RequiredPasswordLength: z.int().optional(),
   RequiresSetupToken: z.boolean().optional(),
   TeamSync: z.boolean().optional(),
@@ -2159,11 +2213,13 @@ export const zSettingsSettingsUpdatePayload = z.object({
   ForceSecureCookies: z.boolean().optional(),
   GlobalDeploymentOptions: zPortainerGlobalDeploymentOptions.optional(),
   HelmRepositoryURL: z.string().optional(),
+  InternalAuthPolicy: z.string().optional(),
   InternalAuthSettings: zPortainerInternalAuthSettings.optional(),
   KubeconfigExpiry: z.string().optional().default('0'),
   KubectlShellImage: z.string().optional(),
   LDAPSettings: zPortainerLdapSettings.optional(),
   LogoURL: z.string().optional(),
+  OAuthProviders: z.array(zPortainerOAuthProvider).optional(),
   OAuthSettings: zPortainerOAuthSettings.optional(),
   SnapshotInterval: z.string().optional(),
   TemplatesURL: z.string().optional(),
@@ -4559,6 +4615,10 @@ export const zAuthenticateUserResponse = zAuthAuthenticateResponse;
  * Success
  */
 export const zLogoutResponse = z.void();
+
+export const zOAuthLoginQuery = z.object({
+  provider: z.string(),
+});
 
 /**
  * OAuth Credentials used for authentication

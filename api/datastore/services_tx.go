@@ -26,6 +26,10 @@ func (tx *StoreTx) PendingActions() dataservices.PendingActionsService {
 	return tx.store.PendingActionsService.Tx(tx.tx)
 }
 
+func (tx *StoreTx) OAuthIdentity() dataservices.OAuthIdentityService {
+	return tx.store.OAuthIdentityService.Tx(tx.tx)
+}
+
 func (tx *StoreTx) EdgeGroup() dataservices.EdgeGroupService {
 	return tx.store.EdgeGroupService.Tx(tx.tx)
 }
