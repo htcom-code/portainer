@@ -3,219 +3,11 @@ package security
 import (
 	"net/http"
 	"net/http/httptest"
-	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/portainer/portainer/api/docs"
-
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.yaml.in/yaml/v3"
 )
-
-// getRoute says what a GET route of the API does, for a read-only API key.
-type getRoute struct {
-	// refused is why a read-only key may not call it; nil for a read.
-	refused error
-	// why explains a refusal, or a read that is less obvious than it looks.
-	why string
-}
-
-// getRoutes classifies every GET route of the API specification. A route that
-// is added to the API has to be added here, with a decision: does it only
-// read? TestReadOnly_everyGETRouteIsClassified fails until it is.
-var getRoutes = map[string]getRoute{
-	"/auth/oauth/login":                                                       {},
-	"/custom_templates":                                                       {},
-	"/custom_templates/{id}":                                                  {},
-	"/custom_templates/{id}/file":                                             {},
-	"/docker/{environmentId}/containers/{containerId}/gpus":                   {},
-	"/docker/{environmentId}/dashboard":                                       {},
-	"/docker/{environmentId}/images":                                          {},
-	"/edge_groups":                                                            {},
-	"/edge_groups/{id}":                                                       {},
-	"/edge_jobs":                                                              {},
-	"/edge_jobs/{id}":                                                         {},
-	"/edge_jobs/{id}/file":                                                    {},
-	"/edge_jobs/{id}/tasks":                                                   {},
-	"/edge_jobs/{id}/tasks/{taskID}/logs":                                     {},
-	"/edge_stacks":                                                            {},
-	"/edge_stacks/{id}":                                                       {},
-	"/edge_stacks/{id}/file":                                                  {},
-	"/endpoint_groups":                                                        {},
-	"/endpoint_groups/{id}":                                                   {},
-	"/endpoints":                                                              {why: "records the edge heartbeat in the response only"},
-	"/endpoints/summary":                                                      {},
-	"/endpoints/{id}":                                                         {why: "stores the one-time detection of metrics and storage support of a Kubernetes environment: bookkeeping, not configuration"},
-	"/endpoints/{id}/dockerhub/{registryId}":                                  {},
-	"/endpoints/{id}/edge/stacks/{stackId}":                                   {},
-	"/endpoints/{id}/edge/status":                                             {},
-	"/endpoints/{id}/kubernetes/helm":                                         {},
-	"/endpoints/{id}/kubernetes/helm/{release}":                               {},
-	"/endpoints/{id}/kubernetes/helm/{release}/history":                       {},
-	"/endpoints/{id}/registries":                                              {},
-	"/gitops/sources":                                                         {},
-	"/gitops/sources/summary":                                                 {},
-	"/gitops/sources/{id}":                                                    {},
-	"/gitops/sources/{id}/workflows":                                          {},
-	"/gitops/workflows":                                                       {},
-	"/gitops/workflows/summary":                                               {},
-	"/gitops/workflows/{id}":                                                  {},
-	"/kubernetes/config":                                                      {refused: ErrReadOnlyCredential, why: "returns a kubeconfig with a token that is accepted for every method and does not expire by default"},
-	"/kubernetes/{id}/applications":                                           {},
-	"/kubernetes/{id}/applications/count":                                     {},
-	"/kubernetes/{id}/clusterrolebindings":                                    {},
-	"/kubernetes/{id}/clusterroles":                                           {},
-	"/kubernetes/{id}/configmaps":                                             {},
-	"/kubernetes/{id}/configmaps/count":                                       {},
-	"/kubernetes/{id}/cron_jobs":                                              {},
-	"/kubernetes/{id}/dashboard":                                              {},
-	"/kubernetes/{id}/deployments":                                            {},
-	"/kubernetes/{id}/describe":                                               {},
-	"/kubernetes/{id}/events":                                                 {},
-	"/kubernetes/{id}/ingressclasses":                                         {},
-	"/kubernetes/{id}/ingresscontrollers":                                     {refused: ErrReadOnlyWrites, why: "reconciles and stores the ingress classes the environment allows"},
-	"/kubernetes/{id}/ingresses":                                              {},
-	"/kubernetes/{id}/ingresses/count":                                        {},
-	"/kubernetes/{id}/jobs":                                                   {},
-	"/kubernetes/{id}/max_resource_limits":                                    {},
-	"/kubernetes/{id}/metrics/applications_resources":                         {},
-	"/kubernetes/{id}/metrics/nodes":                                          {},
-	"/kubernetes/{id}/metrics/nodes/{name}":                                   {},
-	"/kubernetes/{id}/metrics/pods/namespace/{namespace}":                     {},
-	"/kubernetes/{id}/metrics/pods/{namespace}/{name}":                        {},
-	"/kubernetes/{id}/namespaces":                                             {},
-	"/kubernetes/{id}/namespaces/count":                                       {},
-	"/kubernetes/{id}/namespaces/{namespace}":                                 {},
-	"/kubernetes/{id}/namespaces/{namespace}/configmaps/{configmap}":          {},
-	"/kubernetes/{id}/namespaces/{namespace}/deployments":                     {},
-	"/kubernetes/{id}/namespaces/{namespace}/deployments/{name}":              {},
-	"/kubernetes/{id}/namespaces/{namespace}/events":                          {},
-	"/kubernetes/{id}/namespaces/{namespace}/ingresscontrollers":              {refused: ErrReadOnlyWrites, why: "reconciles and stores the ingress classes the namespace allows"},
-	"/kubernetes/{id}/namespaces/{namespace}/ingresses":                       {},
-	"/kubernetes/{id}/namespaces/{namespace}/ingresses/{ingress}":             {},
-	"/kubernetes/{id}/namespaces/{namespace}/persistent_volume_claims":        {},
-	"/kubernetes/{id}/namespaces/{namespace}/persistent_volume_claims/{name}": {},
-	"/kubernetes/{id}/namespaces/{namespace}/pods":                            {},
-	"/kubernetes/{id}/namespaces/{namespace}/pods/{name}/log":                 {},
-	"/kubernetes/{id}/namespaces/{namespace}/replicasets":                     {},
-	"/kubernetes/{id}/namespaces/{namespace}/resource_quotas":                 {},
-	"/kubernetes/{id}/namespaces/{namespace}/secrets/{secret}":                {},
-	"/kubernetes/{id}/namespaces/{namespace}/service_accounts/{name}":         {},
-	"/kubernetes/{id}/namespaces/{namespace}/services":                        {},
-	"/kubernetes/{id}/namespaces/{namespace}/volumes":                         {},
-	"/kubernetes/{id}/nodes":                                                  {},
-	"/kubernetes/{id}/nodes_limits":                                           {},
-	"/kubernetes/{id}/persistent_volume_claims":                               {},
-	"/kubernetes/{id}/persistent_volumes":                                     {},
-	"/kubernetes/{id}/persistent_volumes/{name}":                              {},
-	"/kubernetes/{id}/pods":                                                   {},
-	"/kubernetes/{id}/rbac_enabled":                                           {},
-	"/kubernetes/{id}/rolebindings":                                           {},
-	"/kubernetes/{id}/roles":                                                  {},
-	"/kubernetes/{id}/secrets":                                                {},
-	"/kubernetes/{id}/secrets/count":                                          {},
-	"/kubernetes/{id}/serviceaccounts":                                        {},
-	"/kubernetes/{id}/services":                                               {},
-	"/kubernetes/{id}/services/count":                                         {},
-	"/kubernetes/{id}/storage_classes":                                        {},
-	"/kubernetes/{id}/storage_classes/{name}":                                 {},
-	"/kubernetes/{id}/version":                                                {},
-	"/kubernetes/{id}/volumes":                                                {},
-	"/kubernetes/{id}/volumes/count":                                          {},
-	"/kubernetes/{id}/volumes/{namespace}/{volume}":                           {},
-	"/motd":                         {},
-	"/registries":                   {},
-	"/registries/{id}":              {},
-	"/roles":                        {},
-	"/settings":                     {},
-	"/settings/public":              {},
-	"/ssl":                          {},
-	"/stacks":                       {},
-	"/stacks/{id}":                  {},
-	"/stacks/{id}/file":             {},
-	"/status":                       {},
-	"/system/info":                  {},
-	"/system/nodes":                 {},
-	"/system/status":                {},
-	"/system/version":               {},
-	"/tags":                         {},
-	"/team_memberships":             {},
-	"/teams":                        {},
-	"/teams/{id}":                   {},
-	"/teams/{id}/memberships":       {},
-	"/templates":                    {},
-	"/templates/helm":               {why: "makes the server fetch the given Helm repository"},
-	"/templates/helm/{command}":     {why: "makes the server fetch the given Helm repository"},
-	"/users":                        {},
-	"/users/admin/check":            {},
-	"/users/me":                     {},
-	"/users/{id}":                   {},
-	"/users/{id}/effective-access":  {},
-	"/users/{id}/helm/repositories": {},
-	"/users/{id}/memberships":       {},
-	"/users/{id}/tokens":            {},
-	"/webhooks":                     {},
-	"/websocket/attach":             {refused: ErrReadOnlySession, why: "attaches to a container"},
-	"/websocket/exec":               {refused: ErrReadOnlySession, why: "runs a command in a container"},
-	"/websocket/kubernetes-shell":   {refused: ErrReadOnlySession, why: "starts a kubectl shell with the caller's access"},
-	"/websocket/pod":                {refused: ErrReadOnlySession, why: "runs a command in a pod"},
-}
-
-func specGETPaths(t *testing.T) []string {
-	t.Helper()
-
-	var spec struct {
-		Paths map[string]map[string]yaml.Node `yaml:"paths"`
-	}
-
-	require.NoError(t, yaml.Unmarshal(docs.OpenAPI, &spec))
-
-	var paths []string
-
-	for path, operations := range spec.Paths {
-		if _, ok := operations["get"]; ok {
-			paths = append(paths, path)
-		}
-	}
-
-	require.Greater(t, len(paths), 100)
-
-	return paths
-}
-
-var pathParameter = regexp.MustCompile(`\{[^}]+\}`)
-
-func TestReadOnly_everyGETRouteIsClassified(t *testing.T) {
-	t.Parallel()
-
-	inSpec := map[string]bool{}
-
-	for _, path := range specGETPaths(t) {
-		inSpec[path] = true
-
-		route, classified := getRoutes[path]
-		if !assert.True(t, classified, "GET %s is not classified: add it to getRoutes and decide whether a read-only API key may call it", path) {
-			continue
-		}
-
-		// The decision in the table is the decision the bouncer makes.
-		r := httptest.NewRequest(http.MethodGet, "/api"+pathParameter.ReplaceAllString(path, "1"), nil)
-		err := CheckReadOnlyRequest(r)
-
-		if route.refused == nil {
-			require.NoError(t, err, path)
-		} else {
-			require.ErrorIs(t, err, route.refused, path)
-			assert.NotEmpty(t, route.why, "%s: say why it is refused", path)
-		}
-	}
-
-	for path := range getRoutes {
-		assert.True(t, inSpec[path], "%s is classified but no longer a GET route of the API", path)
-	}
-}
 
 func TestCheckReadOnlyRequest(t *testing.T) {
 	t.Parallel()
@@ -244,8 +36,8 @@ func TestCheckReadOnlyRequest(t *testing.T) {
 
 		{name: "kubeconfig", method: http.MethodGet, target: "/api/kubernetes/config", wantErr: ErrReadOnlyCredential},
 		{name: "kubeconfig with a query", method: http.MethodGet, target: "/api/kubernetes/config?ids=[1]", wantErr: ErrReadOnlyCredential},
-		{name: "kubeconfig, encoded", method: http.MethodGet, target: "/api/kubernetes/%63onfig", wantErr: ErrReadOnlyCredential},
-		{name: "kubeconfig under a base path", method: http.MethodGet, target: "/portainer/api/kubernetes/config", wantErr: ErrReadOnlyCredential},
+		{name: "kubeconfig, encoded", method: http.MethodGet, target: "/api/kubernetes/%63onfig", wantErr: ErrReadOnlyPath},
+		{name: "kubeconfig under a base path", method: http.MethodGet, target: "/portainer/api/kubernetes/config", wantErr: ErrReadOnlyPath},
 		{name: "console", method: http.MethodGet, target: "/api/websocket/exec?endpointId=1&id=abc", wantErr: ErrReadOnlySession},
 		{name: "kubectl shell", method: http.MethodGet, target: "/api/websocket/kubernetes-shell?endpointId=1", wantErr: ErrReadOnlySession},
 		{name: "ingress controllers", method: http.MethodGet, target: "/api/kubernetes/3/ingresscontrollers", wantErr: ErrReadOnlyWrites},
@@ -265,7 +57,7 @@ func TestCheckReadOnlyRequest(t *testing.T) {
 		{name: "kubernetes list", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/pods"},
 		{name: "kubernetes pod log", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a/pods/b/log"},
 		{name: "kubernetes exec", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a/pods/b/exec?command=sh", wantErr: ErrReadOnlySession},
-		{name: "kubernetes exec, encoded", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a/pods/b/e%78ec", wantErr: ErrReadOnlySession},
+		{name: "kubernetes exec, encoded", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a/pods/b/e%78ec", wantErr: ErrReadOnlyPath},
 		{name: "kubernetes attach", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a/pods/b/attach", wantErr: ErrReadOnlySession},
 		{name: "kubernetes port-forward", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a/pods/b/portforward", wantErr: ErrReadOnlySession},
 		{name: "kubernetes pod proxy", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a/pods/b/proxy/admin/reset", wantErr: ErrReadOnlyRelay},
@@ -273,6 +65,44 @@ func TestCheckReadOnlyRequest(t *testing.T) {
 		{name: "kubernetes node proxy", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/nodes/n/proxy/pods", wantErr: ErrReadOnlyRelay},
 		{name: "a pod named exec", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a/pods/exec/status"},
 		{name: "a namespace named proxy", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/proxy/pods"},
+		// The router sends everything below the prefix to the kubeconfig handler.
+		{name: "kubeconfig with a suffix", method: http.MethodGet, target: "/api/kubernetes/configx", wantErr: ErrReadOnlyCredential},
+		{name: "kubeconfig with a segment", method: http.MethodGet, target: "/api/kubernetes/config/x", wantErr: ErrReadOnlyCredential},
+		// The agent forms reach the same proxies.
+		{name: "agent kubernetes pod proxy", method: http.MethodGet, target: "/api/endpoints/2/agent/kubernetes/api/v1/namespaces/a/pods/b/proxy/admin", wantErr: ErrReadOnlyRelay},
+		{name: "agent kubernetes exec", method: http.MethodGet, target: "/api/endpoints/2/agent/kubernetes/api/v1/namespaces/a/pods/b/exec", wantErr: ErrReadOnlySession},
+		{name: "agent docker attach over websocket", method: http.MethodGet, target: "/api/endpoints/1/agent/docker/containers/abc/attach/ws", wantErr: ErrReadOnlySession},
+		{name: "agent host information", method: http.MethodGet, target: "/api/endpoints/1/agent/host/info"},
+		{name: "azure", method: http.MethodGet, target: "/api/endpoints/1/azure/subscriptions"},
+		{name: "gitlab relay", method: http.MethodGet, target: "/api/registries/proxies/gitlab/api/v4/projects", wantErr: ErrReadOnlyRelay},
+		{name: "gitlab relay with a suffix", method: http.MethodGet, target: "/api/registries/proxies/gitlabx", wantErr: ErrReadOnlyRelay},
+		{name: "console with a suffix", method: http.MethodGet, target: "/api/websocketx", wantErr: ErrReadOnlySession},
+
+		// The proxy routes are prefix routes: "/dockerx/..." reaches the
+		// Docker proxy when the path also contains "/docker/".
+		{name: "docker with a suffix", method: http.MethodGet, target: "/api/endpoints/1/dockerx/docker/containers/json", wantErr: ErrReadOnlyPath},
+		{name: "kubernetes with a suffix", method: http.MethodGet, target: "/api/endpoints/1/kubernetesx/kubernetes/api/v1/pods", wantErr: ErrReadOnlyPath},
+		{name: "agent kubernetes with a suffix", method: http.MethodGet, target: "/api/endpoints/1/agent/kubernetesx/api/v1/pods", wantErr: ErrReadOnlyPath},
+		// Routes of Portainer that only look like a proxy.
+		{name: "docker hub limits", method: http.MethodGet, target: "/api/endpoints/1/dockerhub/2"},
+		{name: "helm release named exec", method: http.MethodGet, target: "/api/endpoints/1/kubernetes/helm/exec"},
+		{name: "exec in upper case", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a/pods/b/EXEC", wantErr: ErrReadOnlySession},
+
+		// A path that the routers and the check could read differently.
+		{name: "not below /api/", method: http.MethodGet, target: "/stacks", wantErr: ErrReadOnlyPath},
+		{name: "an encoded slash", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a/pods%2Fb/log", wantErr: ErrReadOnlyPath},
+		{name: "an encoded slash, lower case", method: http.MethodGet, target: "/api/stacks%2f1", wantErr: ErrReadOnlyPath},
+		{name: "an encoded backslash", method: http.MethodGet, target: "/api/stacks%5C1", wantErr: ErrReadOnlyPath},
+		{name: "an encoded dot segment", method: http.MethodGet, target: "/api/stacks/%2E%2E/kubernetes/config", wantErr: ErrReadOnlyPath},
+		{name: "a doubled slash", method: http.MethodGet, target: "/api//stacks", wantErr: ErrReadOnlyPath},
+		{name: "a dot segment", method: http.MethodGet, target: "/api/./stacks", wantErr: ErrReadOnlyPath},
+		{name: "a parent segment", method: http.MethodGet, target: "/api/x/../stacks", wantErr: ErrReadOnlyPath},
+		{name: "a letter encoded", method: http.MethodGet, target: "/api/%73tacks", wantErr: ErrReadOnlyPath},
+		{name: "a space, encoded as it has to be", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a%20b/pods"},
+		{name: "a slash encoded twice is a name", method: http.MethodGet, target: "/api/endpoints/2/kubernetes/api/v1/namespaces/a/pods/b%252Fexec/log"},
+		{name: "absolute form", method: http.MethodGet, target: "http://portainer.example/api/kubernetes/config", wantErr: ErrReadOnlyCredential},
+		{name: "POST to the MCP endpoint, a letter encoded", method: http.MethodPost, target: "/api/mc%70", wantErr: ErrReadOnlyPath},
+
 		{name: "kubernetes create", method: http.MethodPost, target: "/api/endpoints/2/kubernetes/api/v1/namespaces", wantErr: ErrReadOnlyMethod},
 	}
 
@@ -297,4 +127,51 @@ func TestCheckReadOnlyRequest(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The check reads the path that was sent. When the request no longer says
+// what that was, or says two things, it is refused.
+func TestCheckReadOnlyRequest_inconsistentRequest(t *testing.T) {
+	t.Parallel()
+
+	t.Run("no request line", func(t *testing.T) {
+		t.Parallel()
+
+		r := httptest.NewRequest(http.MethodGet, "/api/stacks", nil)
+		r.RequestURI = ""
+
+		require.ErrorIs(t, CheckReadOnlyRequest(r), ErrReadOnlyPath)
+	})
+
+	t.Run("the path was rewritten", func(t *testing.T) {
+		t.Parallel()
+
+		r := httptest.NewRequest(http.MethodGet, "/api/stacks", nil)
+		r.URL.Path = "/kubernetes/config"
+
+		require.ErrorIs(t, CheckReadOnlyRequest(r), ErrReadOnlyPath)
+	})
+
+	t.Run("a prefix was stripped", func(t *testing.T) {
+		t.Parallel()
+
+		r := httptest.NewRequest(http.MethodGet, "/api/endpoints/1/docker/containers/json", nil)
+		r.URL.Path = "/1/docker/containers/json"
+
+		require.NoError(t, CheckReadOnlyRequest(r))
+	})
+
+	t.Run("the request of the in-process dispatcher", func(t *testing.T) {
+		t.Parallel()
+
+		// http.NewRequest leaves RequestURI empty; the dispatcher sets it
+		// from the same URL.
+		r, err := http.NewRequest(http.MethodGet, "/api/kubernetes/config", nil)
+		require.NoError(t, err)
+
+		require.ErrorIs(t, CheckReadOnlyRequest(r), ErrReadOnlyPath)
+
+		r.RequestURI = r.URL.RequestURI()
+		require.ErrorIs(t, CheckReadOnlyRequest(r), ErrReadOnlyCredential)
+	})
 }

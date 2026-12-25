@@ -3,6 +3,7 @@ package security
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,7 +93,7 @@ func TestBouncer_apiKeyExpiryAndReadOnly(t *testing.T) {
 			r.Header.Set(portainer.APIKeyHeader, tt.key)
 
 			// As behind the routers that strip the prefix.
-			r.URL.Path = "/"
+			r.URL.Path = strings.TrimPrefix(r.URL.Path, "/api")
 
 			rr := httptest.NewRecorder()
 			protected.ServeHTTP(rr, r)

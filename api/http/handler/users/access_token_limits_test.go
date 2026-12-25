@@ -110,12 +110,16 @@ func Test_accessTokenExpiryAndReadOnly(t *testing.T) {
 	assert.Len(t, keys, 3, "no key was created with a key")
 
 	// A read-only key cannot remove keys either, its own included.
-	r = httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/users/1/tokens/%d", created.APIKey.ID), nil)
+	// The request as the server routes it: sent below /api, which the
+	// top-level handler strips.
+	r = httptest.NewRequest(http.MethodDelete, fmt.Sprintf("/api/users/1/tokens/%d", created.APIKey.ID), nil)
+	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/api")
 	withKey(created.RawAPIKey)(r)
 
 	rr = httptest.NewRecorder()
 	h.ServeHTTP(rr, r)
 	require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+	require.Contains(t, rr.Body.String(), "GET and HEAD")
 
 	// There is no route that changes a key: the limits of a key are final.
 	for _, method := range []string{http.MethodPut, http.MethodPatch, http.MethodPost} {
