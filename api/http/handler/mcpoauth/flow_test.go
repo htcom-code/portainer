@@ -473,6 +473,89 @@ func TestConsentRoutes(t *testing.T) {
 	assert.Empty(t, result.Get("code"))
 }
 
+// Consent is given by a person in a browser session. An API key is not one:
+// a script that holds a key could otherwise start an authorization, approve
+// it itself and keep a grant that outlives the key and its expiry.
+func TestConsentNeedsASession(t *testing.T) {
+	t.Parallel()
+
+	s := newServer(t, "")
+	sealed := s.authorize(s.authorizeParams())
+	inspect := s.issuer() + "/consent?request=" + url.QueryEscape(sealed)
+	decision := map[string]any{"Request": sealed, "Approve": true, "Write": true}
+
+	for name, options := range map[string][]with{
+		"API key":                          {header("X-API-KEY", s.aliceKey)},
+		"administrator's API key":          {header("X-API-KEY", s.adminKey)},
+		"API key next to another's cookie": {header("X-API-KEY", s.aliceKey), header("Cookie", portainer.AuthCookieKey+"="+s.bobJWT), sameOrigin},
+	} {
+		assert.Equal(t, http.StatusUnauthorized, s.get(inspect, options...).status, name)
+		assert.Equal(t, http.StatusUnauthorized, s.sendJSON(http.MethodPost, s.issuer()+"/consent", decision, options...).status, name)
+	}
+
+	// Nobody owns the request yet, and nothing was approved.
+	r := s.get(s.issuer()+"/grants?all=true", bearer(s.adminJWT))
+	require.Equal(t, http.StatusOK, r.status)
+	assert.JSONEq(t, "[]", string(r.body))
+
+	// A session does, by cookie as the browser sends it or as bearer token.
+	r = s.get(inspect, header("Cookie", portainer.AuthCookieKey+"="+s.aliceJWT))
+	require.Equal(t, http.StatusOK, r.status, string(r.body))
+	assert.Equal(t, "alice", r.field(t, "Username"))
+
+	r = s.sendJSON(http.MethodPost, s.issuer()+"/consent", decision, header("Cookie", portainer.AuthCookieKey+"="+s.aliceJWT), sameOrigin)
+	require.Equal(t, http.StatusOK, r.status, string(r.body))
+
+	// Listing and ending connected applications with an API key stays possible.
+	issued := s.signIn(s.aliceJWT, false)
+
+	r = s.get(s.issuer()+"/grants", header("X-API-KEY", s.aliceKey))
+	require.Equal(t, http.StatusOK, r.status)
+
+	var grants []mcpoauth.GrantView
+	r.json(t, &grants)
+	require.Len(t, grants, 1)
+
+	assert.Equal(t, http.StatusNoContent, s.do(http.MethodDelete, s.issuer()+"/grants/"+jsonNumber(grants[0].ID), nil, header("X-API-KEY", s.aliceKey)).status)
+	assert.False(t, s.accepted(issued.AccessToken))
+}
+
+// A code that was approved before the password changed is worth nothing
+// afterwards: the session it was approved in has ended.
+func TestCodeDoesNotSurviveAPasswordChange(t *testing.T) {
+	t.Parallel()
+
+	for name, change := range map[string]func(s *server) reply{
+		"the user changes the password": func(s *server) reply {
+			return s.sendJSON(http.MethodPut, s.url+"/api/users/2/passwd", map[string]string{"Password": alicePass, "NewPassword": "another-password-5678"}, bearer(s.aliceJWT))
+		},
+		"an administrator resets it": func(s *server) reply {
+			return s.sendJSON(http.MethodPut, s.url+"/api/users/2", map[string]string{"NewPassword": "reset-by-admin-5678"}, bearer(s.adminJWT))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := newServer(t, "")
+			code := s.code(s.aliceJWT, false)
+			bobsCode := s.code(s.bobJWT, false)
+
+			r := change(s)
+			require.Less(t, r.status, 300, string(r.body))
+
+			r = s.exchange(code)
+			require.Equal(t, http.StatusBadRequest, r.status, string(r.body))
+			assert.Equal(t, "invalid_grant", r.field(t, "error"))
+
+			r = s.get(s.issuer()+"/grants?all=true", bearer(s.adminJWT))
+			require.Equal(t, http.StatusOK, r.status)
+			assert.JSONEq(t, "[]", string(r.body))
+
+			assert.Equal(t, http.StatusOK, s.exchange(bobsCode).status, "another user's code is not affected")
+		})
+	}
+}
+
 func TestTokenEndpoint(t *testing.T) {
 	t.Parallel()
 

@@ -34,20 +34,21 @@ type consentInspectResponse struct {
 // @id MCPOAuthConsentInspect
 // @summary Inspect an MCP authorization request
 // @description Returns what the consent page shows about the authorization request of an MCP client: the client, where it returns to and what it asks for. From this call on the request belongs to the signed-in user.
-// @description **Access policy**: authenticated
+// @description **Access policy**: authenticated, in a user session (not with an API key)
 // @tags mcp_oauth
 // @security jwt
 // @produce json
 // @param request query string true "The sealed authorization request from the address of the consent page"
 // @success 200 {object} consentInspectResponse "Success"
 // @failure 400 "The request is not valid anymore"
+// @failure 401 "No user session"
 // @failure 404 "OAuth sign-in to the MCP endpoint is not enabled"
 // @failure 500 "Server error"
 // @router /oauth/consent [get]
 func (h *Handler) consentInspect(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
-	tokenData, err := security.RetrieveTokenData(r)
-	if err != nil {
-		return httperror.InternalServerError("Unable to retrieve user authentication token", err)
+	tokenData, refused := h.sessionUser(r)
+	if refused != nil {
+		return refused
 	}
 
 	sealed, err := request.RetrieveQueryParameter(r, "request", false)
@@ -90,7 +91,7 @@ type consentDecideResponse struct {
 // @id MCPOAuthConsentDecide
 // @summary Approve or refuse an MCP authorization request
 // @description Records the decision of the signed-in user about the authorization request of an MCP client and returns the address the browser continues at. A request is decided once.
-// @description **Access policy**: authenticated
+// @description **Access policy**: authenticated, in a user session (not with an API key)
 // @tags mcp_oauth
 // @security jwt
 // @accept json
@@ -98,13 +99,14 @@ type consentDecideResponse struct {
 // @param body body consentDecidePayload true "Decision"
 // @success 200 {object} consentDecideResponse "Success"
 // @failure 400 "The request is not valid anymore"
+// @failure 401 "No user session"
 // @failure 404 "OAuth sign-in to the MCP endpoint is not enabled"
 // @failure 500 "Server error"
 // @router /oauth/consent [post]
 func (h *Handler) consentDecide(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
-	tokenData, err := security.RetrieveTokenData(r)
-	if err != nil {
-		return httperror.InternalServerError("Unable to retrieve user authentication token", err)
+	tokenData, refused := h.sessionUser(r)
+	if refused != nil {
+		return refused
 	}
 
 	var payload consentDecidePayload

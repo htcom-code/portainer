@@ -229,6 +229,93 @@ func TestDocumentFetch_cacheExpiryAndLimit(t *testing.T) {
 	require.NoError(t, err, "the limit is per minute")
 }
 
+// Anyone can send authorization requests, so anyone can use up the fetches
+// of a minute or make a host fail. Neither may stop the sign-in of a client
+// whose document was fetched before.
+func TestDocumentFetch_keepsAKnownDocument(t *testing.T) {
+	t.Parallel()
+
+	var (
+		host    *documentHost
+		failing atomic.Bool
+	)
+
+	host = newDocumentHost(t, func(w http.ResponseWriter, r *http.Request) {
+		if failing.Load() || strings.HasPrefix(r.URL.Path, "/missing/") {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+
+			return
+		}
+
+		_, _ = w.Write([]byte(documentJSON(host.id(r.URL.Path))))
+	})
+
+	now := time.Unix(1_800_000_000, 0)
+	host.fetcher.now = func() time.Time { return now }
+	allowed := []string{host.host}
+	known := host.id("/client.json")
+
+	_, err := host.fetcher.Fetch(t.Context(), known, allowed)
+	require.NoError(t, err)
+
+	// The document has expired and the fetches of the minute are used up by
+	// someone asking for paths that do not exist.
+	now = now.Add(documentMinTTL + time.Minute)
+
+	for i := range documentFetchesPerMinute {
+		_, err := host.fetcher.Fetch(t.Context(), host.id(fmt.Sprintf("/missing/%d", i)), allowed)
+		require.ErrorIs(t, err, ErrDocumentUnavailable)
+	}
+
+	_, err = host.fetcher.Fetch(t.Context(), host.id("/never-seen.json"), allowed)
+	require.ErrorIs(t, err, ErrTooManyDocumentFetches, "a document that was never fetched has to wait")
+
+	client, err := host.fetcher.Fetch(t.Context(), known, allowed)
+	require.NoError(t, err, "a document that was valid before is still used")
+	assert.Equal(t, known, client.ID)
+
+	// The host fails: the known document is used, and asked again later.
+	now = now.Add(2 * time.Minute)
+	failing.Store(true)
+
+	hits := host.hits.Load()
+	_, err = host.fetcher.Fetch(t.Context(), known, allowed)
+	require.NoError(t, err)
+	assert.Equal(t, hits+1, host.hits.Load(), "a new fetch was tried")
+
+	_, err = host.fetcher.Fetch(t.Context(), known, allowed)
+	require.NoError(t, err)
+	assert.Equal(t, hits+1, host.hits.Load(), "and not tried again right away")
+
+	// Many failures do not push the known document out.
+	for minute := range 20 {
+		now = now.Add(time.Minute + time.Second)
+
+		for i := range documentFetchesPerMinute {
+			_, _ = host.fetcher.Fetch(t.Context(), host.id(fmt.Sprintf("/missing/%d/%d", minute, i)), allowed)
+		}
+	}
+
+	_, err = host.fetcher.Fetch(t.Context(), known, allowed)
+	require.NoError(t, err, "600 failed paths later")
+
+	// Not for ever: a document that could not be confirmed for a day is dropped.
+	now = now.Add(documentStaleFor + time.Hour)
+
+	_, err = host.fetcher.Fetch(t.Context(), known, allowed)
+	require.ErrorIs(t, err, ErrDocumentUnavailable)
+
+	// And never for a host that was taken off the list.
+	failing.Store(false)
+	now = now.Add(2 * time.Minute)
+
+	_, err = host.fetcher.Fetch(t.Context(), known, allowed)
+	require.NoError(t, err)
+
+	_, err = host.fetcher.Fetch(t.Context(), known, []string{"claude.ai"})
+	require.ErrorIs(t, err, ErrDocumentHostNotAllowed)
+}
+
 func TestDocumentURLRules(t *testing.T) {
 	t.Parallel()
 

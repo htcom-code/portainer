@@ -558,6 +558,83 @@ func TestCodeReuseRevokesTheGrant(t *testing.T) {
 	require.NoError(t, err, "another user's grant is not affected")
 }
 
+// The second use of a code can arrive while the first is still being
+// answered: after the code was claimed, before its grant is stored. It must
+// cost the first use its grant all the same.
+func TestCodeReusedWhileTheFirstExchangeIsRunning(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	code := f.code(alice, false)
+
+	var second *TokenError
+
+	f.service.afterCodeClaimed = func() {
+		f.service.afterCodeClaimed = nil
+		_, second = f.service.ExchangeCode(testClientID, code, testRedirect, testVerifier, nil)
+	}
+
+	tokens, first := f.service.ExchangeCode(testClientID, code, testRedirect, testVerifier, nil)
+
+	require.NotNil(t, second, "the second use is refused")
+	assert.Equal(t, "invalid_grant", second.Code)
+
+	require.NotNil(t, first, "and the first use does not keep what it produced")
+	assert.Equal(t, "invalid_grant", first.Code)
+	assert.Nil(t, tokens)
+	assert.Empty(t, f.grants())
+}
+
+// Whatever ends a user's sessions ends the codes approved in them: the time
+// of the approval is compared with the time the sessions were ended, in the
+// transaction that makes the grant.
+func TestCodeApprovedBeforeTheSessionsWereEnded(t *testing.T) {
+	t.Parallel()
+
+	endSessions := func(f *fixture, user portainer.UserID) {
+		require.NoError(t, f.store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			u, err := tx.User().Read(user)
+			if err != nil {
+				return err
+			}
+
+			u.TokenIssueAt = f.clock().Unix()
+
+			return tx.User().Update(user, u)
+		}))
+	}
+
+	f := newFixture(t)
+
+	// Approved, then the sessions are ended (password or role change)
+	code := f.code(alice, false)
+	bobs := f.code(bob, false)
+
+	f.advance(5 * time.Second)
+	endSessions(f, alice)
+
+	_, refusal := f.service.ExchangeCode(testClientID, code, testRedirect, testVerifier, nil)
+	require.NotNil(t, refusal)
+	assert.Equal(t, "invalid_grant", refusal.Code)
+	assert.Empty(t, f.grants())
+
+	_, refusal = f.service.ExchangeCode(testClientID, bobs, testRedirect, testVerifier, nil)
+	require.Nil(t, refusal, "another user's code is not affected")
+
+	// In the same second: refused, the order within a second cannot be told
+	code = f.code(alice, false)
+	endSessions(f, alice)
+
+	_, refusal = f.service.ExchangeCode(testClientID, code, testRedirect, testVerifier, nil)
+	require.NotNil(t, refusal)
+
+	// Approved in a session that started after the change: accepted
+	f.advance(time.Second)
+
+	_, refusal = f.service.ExchangeCode(testClientID, f.code(alice, false), testRedirect, testVerifier, nil)
+	require.Nil(t, refusal)
+}
+
 func TestCodeExchangedOnceUnderConcurrency(t *testing.T) {
 	t.Parallel()
 

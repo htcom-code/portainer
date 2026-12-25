@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 
+	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/inprocess"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/mcpoauth"
@@ -30,6 +31,7 @@ const (
 
 var (
 	errInProcess = errors.New("not available to in-process requests")
+	errNoSession = errors.New("a user session is required")
 	errAdminOnly = errors.New("administrators only")
 )
 
@@ -37,6 +39,7 @@ var (
 type Handler struct {
 	*mux.Router
 	service *mcpoauth.Service
+	bouncer security.BouncerService
 }
 
 // NewHandler creates the handler. The limiter bounds what one address can
@@ -45,6 +48,7 @@ func NewHandler(bouncer security.BouncerService, service *mcpoauth.Service, limi
 	h := &Handler{
 		Router:  mux.NewRouter(),
 		service: service,
+		bouncer: bouncer,
 	}
 
 	public := func(handler http.HandlerFunc) http.Handler {
@@ -95,6 +99,40 @@ func refuseInProcess(next httperror.LoggerHandler) http.Handler {
 
 		return next(w, r)
 	})
+}
+
+// sessionUser returns the user of the browser session a request was made in.
+//
+// Consent is a person's decision, and the routes that show and record it
+// only answer a session: the cookie the browser sends, or a session token. An
+// API key is refused. A key is a credential handed to a script, often with
+// an expiry and for reading only; if it could approve an authorization
+// request, its holder could start one, approve it and keep a grant that
+// outlives the key, its expiry and its removal. A request that carries a key
+// is refused even when it also carries a session: who decides must not
+// depend on which credential the server happens to look at first.
+func (h *Handler) sessionUser(r *http.Request) (*portainer.TokenData, *httperror.HandlerError) {
+	if len(r.Header.Values(portainer.APIKeyHeader)) > 0 {
+		return nil, httperror.Unauthorized("An authorization request is answered in a browser session, not with an API key", errNoSession)
+	}
+
+	session, _ := h.bouncer.CookieAuthLookup(r)
+	if session == nil {
+		session, _ = h.bouncer.JWTAuthLookup(r)
+	}
+
+	if session == nil {
+		return nil, httperror.Unauthorized("An authorization request is answered in a browser session", errNoSession)
+	}
+
+	// The bouncer authenticated the request before; it must have been as
+	// the same user.
+	authenticated, err := security.RetrieveTokenData(r)
+	if err != nil || authenticated == nil || authenticated.ID != session.ID {
+		return nil, httperror.Unauthorized("An authorization request is answered in a browser session", errNoSession)
+	}
+
+	return session, nil
 }
 
 // config returns the configuration when the authorization server is on.

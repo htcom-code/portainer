@@ -191,12 +191,18 @@ func (s *requestStore) decide(sealed string, userID portainer.UserID) (PendingRe
 // issuedCode is an authorization code waiting to be exchanged, or the trace
 // of one that was.
 type issuedCode struct {
-	request   PendingRequest
-	userID    portainer.UserID
-	write     bool
-	expiresAt time.Time
-	// used is set at the exchange; grantID is the grant it produced.
+	request PendingRequest
+	userID  portainer.UserID
+	write   bool
+	// approvedAt is when the user approved the request.
+	approvedAt time.Time
+	expiresAt  time.Time
+	// used is set when the code is claimed by an exchange; grantID is the
+	// grant that exchange produced, once it is stored. reused is set by a
+	// later use of the code that found no grant yet: the exchange that is
+	// still running sees it and ends its own grant.
 	used    bool
+	reused  bool
 	grantID portainer.MCPOAuthGrantID
 }
 
@@ -233,7 +239,7 @@ func (s *codeStore) issue(request PendingRequest, userID portainer.UserID, write
 	}
 
 	code := randomString()
-	s.codes[Digest(code)] = &issuedCode{request: request, userID: userID, write: write, expiresAt: now.Add(CodeTTL)}
+	s.codes[Digest(code)] = &issuedCode{request: request, userID: userID, write: write, approvedAt: now, expiresAt: now.Add(CodeTTL)}
 
 	return code, nil
 }

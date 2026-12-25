@@ -27,7 +27,14 @@ const (
 	documentMinTTL     = 5 * time.Minute
 	documentMaxTTL     = 24 * time.Hour
 	documentFailureTTL = time.Minute
-	documentCacheSize  = 256
+	// A document that was valid stays usable for this long after it should
+	// have been fetched again, when it cannot be: the fetch limit is
+	// reached, or the host does not answer.
+	documentStaleFor = 24 * time.Hour
+	// Valid documents and failures are remembered apart, so that asking for
+	// many addresses that fail cannot push out a document that is in use.
+	documentCacheSize = 256
+	failureCacheSize  = 1024
 
 	// Fetches leave this server for hosts on the allowed list. The limit
 	// bounds what a caller can make it send, whatever address it comes from.
@@ -65,15 +72,30 @@ type DocumentFetcher struct {
 	// address on a port of their own.
 	checkURL func(*url.URL) error
 
-	mu    sync.Mutex
-	cache map[string]cachedDocument
+	mu       sync.Mutex
+	valid    map[string]validDocument
+	failures map[string]failedDocument
 	// fetches counts the fetches of the minute that started at windowStart.
 	fetches     int
 	windowStart time.Time
 }
 
-type cachedDocument struct {
-	client  *Client
+// validDocument is a document that was fetched and accepted.
+type validDocument struct {
+	client *Client
+	// fresh is until when it is used without asking the host again.
+	fresh time.Time
+	// retry is the earliest time of the next fetch after a failed one.
+	retry time.Time
+}
+
+// usable tells whether the document may still stand in for a fetch that
+// cannot be made.
+func (d validDocument) usable(now time.Time) bool {
+	return d.client != nil && now.Before(d.fresh.Add(documentStaleFor))
+}
+
+type failedDocument struct {
 	err     error
 	expires time.Time
 }
@@ -110,7 +132,8 @@ func newDocumentFetcher(transport http.RoundTripper) *DocumentFetcher {
 		},
 		now:      time.Now,
 		checkURL: checkDocumentURL,
-		cache:    map[string]cachedDocument{},
+		valid:    map[string]validDocument{},
+		failures: map[string]failedDocument{},
 	}
 }
 
@@ -164,10 +187,19 @@ func (f *DocumentFetcher) Fetch(ctx context.Context, clientID string, allowedHos
 
 	f.mu.Lock()
 
-	if cached, ok := f.cache[clientID]; ok && cached.expires.After(now) {
+	known, isKnown := f.valid[clientID]
+	isKnown = isKnown && known.usable(now)
+
+	if isKnown && (now.Before(known.fresh) || now.Before(known.retry)) {
 		f.mu.Unlock()
 
-		return cached.client, cached.err
+		return known.client, nil
+	}
+
+	if failure, ok := f.failures[clientID]; ok && failure.expires.After(now) {
+		f.mu.Unlock()
+
+		return nil, failure.err
 	}
 
 	if now.Sub(f.windowStart) >= time.Minute {
@@ -177,6 +209,12 @@ func (f *DocumentFetcher) Fetch(ctx context.Context, clientID string, allowedHos
 	if f.fetches >= documentFetchesPerMinute {
 		f.mu.Unlock()
 
+		// The limit is shared by everyone and anyone can use it up. A client
+		// whose document was accepted before is not kept out by that.
+		if isKnown {
+			return known.client, nil
+		}
+
 		return nil, ErrTooManyDocumentFetches
 	}
 
@@ -184,30 +222,71 @@ func (f *DocumentFetcher) Fetch(ctx context.Context, clientID string, allowedHos
 	f.mu.Unlock()
 
 	client, ttl, err := f.fetch(ctx, clientID)
-	if err != nil {
-		err = fmt.Errorf("%w: %w", ErrDocumentUnavailable, err)
-		ttl = documentFailureTTL
-	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if len(f.cache) >= documentCacheSize {
-		for key, entry := range f.cache {
-			if !entry.expires.After(now) {
-				delete(f.cache, key)
+	if err != nil {
+		err = fmt.Errorf("%w: %w", ErrDocumentUnavailable, err)
+
+		// The host fails or the document is not acceptable right now. A
+		// document that was accepted before keeps standing in, for a bounded
+		// time, and the host is asked again later.
+		if isKnown {
+			known.retry = now.Add(documentFailureTTL)
+			f.valid[clientID] = known
+
+			return known.client, nil
+		}
+
+		delete(f.valid, clientID)
+
+		if len(f.failures) >= failureCacheSize {
+			for key, failure := range f.failures {
+				if !failure.expires.After(now) {
+					delete(f.failures, key)
+				}
+			}
+
+			// Still full: forget the failures, which only costs a fetch.
+			if len(f.failures) >= failureCacheSize {
+				clear(f.failures)
 			}
 		}
 
-		// Still full of live entries: forget them all rather than grow.
-		if len(f.cache) >= documentCacheSize {
-			clear(f.cache)
+		f.failures[clientID] = failedDocument{err: err, expires: now.Add(documentFailureTTL)}
+
+		return nil, err
+	}
+
+	delete(f.failures, clientID)
+
+	if _, replaces := f.valid[clientID]; !replaces && len(f.valid) >= documentCacheSize {
+		oldest, oldestFresh := "", time.Time{}
+
+		for key, document := range f.valid {
+			if !document.usable(now) {
+				delete(f.valid, key)
+
+				continue
+			}
+
+			if oldest == "" || document.fresh.Before(oldestFresh) {
+				oldest, oldestFresh = key, document.fresh
+			}
+		}
+
+		// Only documents that were fetched and accepted are here, from the
+		// hosts the administrator allows: when there are really this many,
+		// the one confirmed longest ago makes room.
+		if len(f.valid) >= documentCacheSize {
+			delete(f.valid, oldest)
 		}
 	}
 
-	f.cache[clientID] = cachedDocument{client: client, err: err, expires: now.Add(ttl)}
+	f.valid[clientID] = validDocument{client: client, fresh: now.Add(ttl)}
 
-	return client, err
+	return client, nil
 }
 
 func (f *DocumentFetcher) fetch(ctx context.Context, clientID string) (*Client, time.Duration, error) {

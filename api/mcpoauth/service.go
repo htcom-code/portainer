@@ -44,6 +44,10 @@ type Service struct {
 	codes     *codeStore
 	now       func() time.Time
 
+	// afterCodeClaimed is called by tests between the claim of a code and
+	// the storage of its grant.
+	afterCodeClaimed func()
+
 	// lastUsed serializes the updates of the last-use time, so that a burst
 	// of calls with one token writes once.
 	lastUsed sync.Mutex
@@ -426,6 +430,9 @@ func (s *Service) ExchangeCode(clientID, code, redirectURI, verifier string, res
 	}
 
 	if issued.used {
+		// The first use may still be running, with no grant stored yet: it
+		// is told, and ends its own grant when it gets there.
+		issued.reused = true
 		grantID := issued.grantID
 		s.codes.mu.Unlock()
 
@@ -450,6 +457,10 @@ func (s *Service) ExchangeCode(clientID, code, redirectURI, verifier string, res
 	// does not get a second try.
 	issued.used = true
 	s.codes.mu.Unlock()
+
+	if s.afterCodeClaimed != nil {
+		s.afterCodeClaimed()
+	}
 
 	if issued.request.RedirectURI != redirectURI {
 		return nil, invalidGrant("The redirect_uri is not the one of the authorization request.")
@@ -483,10 +494,26 @@ func (s *Service) ExchangeCode(clientID, code, redirectURI, verifier string, res
 			return nil
 		}
 
-		if exists, err := tx.User().Exists(issued.userID); err != nil || !exists {
+		user, err := tx.User().Read(issued.userID)
+		if err != nil {
 			refusal = invalidGrant("The code is not valid anymore.")
 
-			return err
+			return ignoreNotFound(tx, err)
+		}
+
+		// A code is approved in a session. When the user's sessions were
+		// ended since (a new password, set by the user or an administrator,
+		// or a new role), the approval ended with them: a code approved in a
+		// stolen session must not become a grant after the owner locked the
+		// thief out. Read in this transaction, so the order with a change
+		// that happens at the same moment is decided by the database: either
+		// the change is seen here, or the grant exists when the change
+		// removes the user's grants. Times are whole seconds, and within one
+		// second the order cannot be told: then the code is refused.
+		if user.TokenIssueAt >= issued.approvedAt.Unix() {
+			refusal = invalidGrant("The code is not valid anymore.")
+
+			return nil
 		}
 
 		if err := pruneUserGrants(tx, issued.userID, now); err != nil {
@@ -527,7 +554,17 @@ func (s *Service) ExchangeCode(clientID, code, redirectURI, verifier string, res
 
 	s.codes.mu.Lock()
 	issued.grantID = grantID
+	reused := issued.reused
 	s.codes.mu.Unlock()
+
+	// The code was presented a second time while this exchange was running.
+	if reused {
+		if err := s.deleteGrant(grantID); err != nil {
+			log.Warn().Err(err).Msg("failed to revoke the grant of a code that was used twice")
+		}
+
+		return nil, invalidGrant("The code was used already.")
+	}
 
 	return response, nil
 }
