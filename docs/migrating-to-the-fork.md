@@ -18,16 +18,16 @@ What was tried, with which data, is at the end.
   they are.
 - Coming from 2.45.4 the database is also brought to 2.45.6, as the official 2.45.6 would do.
 
-Two things in the application lead away from the fork. Know them before you start:
+Two things in the application are about the official product. Know them before you start:
 
 - **The update notice** ("New version available", bottom of the side bar) is about the official
   product: it compares with the releases of Portainer.io and links to them. Following it means
   replacing the fork with an official image, which does not know the fork's settings (see "Going back").
   It never refers to a new version of the fork. New versions of the fork are new image tags of the fork.
-- **"Upgrade to Business Edition"** (side bar, administrators) is not an upgrade of the fork. After a
-  licence key is entered, the server pulls the official image `portainer/portainer-ee` and replaces the
-  running container with it. The server only checks the form of the key before it starts. Do not use
-  it on an installation that is to stay on the fork.
+- **"Upgrade to Business Edition"** is not offered by the fork. In the official Community Edition it
+  replaces the running container with the official image `portainer/portainer-ee`, which would remove
+  the fork. The button is not in the side bar, and the server refuses the request
+  (`POST /api/system/upgrade`) with status 403.
 
 ## 1. Back up the data volume
 
@@ -361,8 +361,7 @@ MCP endpoint with OAuth and one connected application, and three access tokens o
 | Token of the connected application                | accepted at the MCP endpoint | no such endpoint                   | not accepted                                                                              |
 
 Not tried: data with environments, stacks or registries; a login at a real identity provider; an
-installation with an encryption key (`/run/secrets/portainer`); the "Upgrade to Business Edition"
-button (described from the code); Docker Swarm and Kubernetes installations; Windows; the `linux/amd64`
+installation with an encryption key (`/run/secrets/portainer`); Docker Swarm and Kubernetes installations; Windows; the `linux/amd64`
 image on such data.
 
 The nginx block of the first example is checked by the image workflow at every build

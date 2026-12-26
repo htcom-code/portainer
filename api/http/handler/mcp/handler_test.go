@@ -139,7 +139,7 @@ func newTestServer(t *testing.T, enabled bool, opts serverOptions) *testServer {
 		EndpointHandler: endpointHandler,
 		MCPHandler:      mcpHandler,
 		SettingsHandler: settingsHandler,
-		SystemHandler:   system.NewHandler(bouncer, status, store, nil, nil),
+		SystemHandler:   system.NewHandler(bouncer, status, store, nil),
 	}
 
 	// The same chain, in the same order, as Server.Start.
