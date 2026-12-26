@@ -38,6 +38,8 @@ ARG BUILD_DATE=unspecified
 ARG VERSION=unspecified
 # This image is built from a fork. The labels say so: it is a modified version of Portainer Community
 # Edition and not a release of Portainer.io (zlib licence, clause 2).
+# The labels of the Docker Desktop extension above that named Portainer.io as publisher and as support
+# contact are replaced as well; a later LABEL wins.
 LABEL git_commit=$GIT_COMMIT \
   org.opencontainers.image.revision=$GIT_COMMIT \
   org.opencontainers.image.created=$BUILD_DATE \
@@ -51,6 +53,9 @@ LABEL git_commit=$GIT_COMMIT \
   org.opencontainers.image.licenses="Zlib" \
   org.opencontainers.image.base.name="docker.io/portainer/base" \
   org.opencontainers.image.base.digest="sha256:78fdd7280e25a820236e125ab03c26a031ffd30c39e939b029bdfdfa72791853" \
+  com.docker.extension.publisher-url="https://github.com/htcom-code/portainer" \
+  com.docker.extension.additional-urls="[{\"title\":\"Source\",\"url\":\"https://github.com/htcom-code/portainer\"},{\"title\":\"Issues\",\"url\":\"https://github.com/htcom-code/portainer/issues\"}]" \
+  com.docker.extension.detailed-description="<p>A modified version of Portainer Community Edition, built from the fork htcom-code/portainer. It is not a release of Portainer.io and is not supported by Portainer.io.</p>" \
   io.portainer.server="true"
 
 ENTRYPOINT ["/portainer"]

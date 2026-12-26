@@ -78,6 +78,8 @@ if [ "$FORK_CHECKS" = 1 ]; then
   check "label: the source is the fork" equals "$(label org.opencontainers.image.source)" "https://github.com/htcom-code/portainer"
   check "label: the description says it is a modified version" contains "$(label org.opencontainers.image.description)" "modified version of Portainer"
   check "label: the vendor is not Portainer.io" equals "$(label org.opencontainers.image.vendor)" "htcom-code"
+  check "label: the extension publisher is the fork" equals "$(label com.docker.extension.publisher-url)" "https://github.com/htcom-code/portainer"
+  check "label: the extension's links do not lead to Portainer.io" sh -c "! docker image inspect '$IMAGE' --format '{{ index .Config.Labels \"com.docker.extension.additional-urls\" }}' | grep -q -i -E 'portainer\\.io|slack\\.com'"
   check "label: licence" equals "$(label org.opencontainers.image.licenses)" "Zlib"
   if [ -n "$EXPECT_IMAGE_TAG" ]; then
     check "label: version" equals "$(label org.opencontainers.image.version)" "$EXPECT_IMAGE_TAG"
@@ -189,12 +191,13 @@ check "sub-path to the HTTPS port: /portainer-tls/api/system/status answers" con
 check "sub-path to the HTTPS port: the script of the page is served" equals "$(curl -s -o /dev/null -w '%{http_code}' "$GATEWAY/portainer-tls/${SCRIPT#/}")" "200"
 check "sub-path: the rest of the host is not Portainer" contains "$(curl -s "$GATEWAY/")" "another application"
 
-# A WebSocket upgrade must reach Portainer through nginx. Without a session it is Portainer that
-# refuses it, with its own JSON, and not nginx.
+# A request with the upgrade headers must reach Portainer through nginx. Without a session it is
+# Portainer that refuses it, with its own JSON, and not nginx. This shows that nginx passes the
+# request on; it does not open a WebSocket connection, which needs a session and an environment.
 WS=$(curl -s -o "$WORK/ws.out" -w '%{http_code}' --max-time 10 \
   -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
   "$GATEWAY/portainer/api/websocket/exec?endpointId=1&id=x" || true)
-check "sub-path: a WebSocket upgrade reaches Portainer (refused there without a session)" sh -c "[ '$WS' = 401 ] || [ '$WS' = 403 ] && grep -q message '$WORK/ws.out'"
+check "sub-path: a request with the WebSocket upgrade headers reaches Portainer (refused there without a session)" sh -c "[ '$WS' = 401 ] || [ '$WS' = 403 ] && grep -q message '$WORK/ws.out'"
 
 if [ "$FORK_CHECKS" = 1 ]; then
   # The public URL scopes the session cookie to the sub-path for requests that came through it
@@ -217,7 +220,9 @@ if [ "$FORK_CHECKS" = 1 ]; then
     "$(curl -s "$GATEWAY/portainer/api/oauth/.well-known/openid-configuration" | jq -r .issuer)" "$GATEWAY/portainer/api/oauth"
 fi
 
-echo "# server log: $(docker logs "$NAME-server" 2>&1 | grep -c -E 'ERR|FTL|"level":"(error|fatal)"') error lines"
+# Nothing above may have made the server log an error
+ERRORS=$(docker logs "$NAME-server" 2>&1 | grep -c -E 'ERR|FTL|"level":"(error|fatal)"' || true)
+check "the server logged no error" equals "$ERRORS" "0"
 
 if [ "$FAILED" -gt 0 ]; then
   echo "# $FAILED check(s) failed"
