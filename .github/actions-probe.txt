@@ -1,0 +1,1 @@
+probe: does CI start for a pull request (issue 21); to be closed
