@@ -343,11 +343,12 @@ these four cases the fork had only migrated the volume and nothing had been set 
 test, the move, the archive of the fork's state, and the restore. After the restore the official image
 had the data of before the move, and what had been changed under the fork was gone.
 
-**Going back on a volume the fork was used on** (official 2.45.6, then the fork): two providers backed
+**Going back on a volume the fork was used on** (run twice: with the official 2.45.4 and with the official
+2.45.6, before and after the fork, with the same results): two providers backed
 by a local stand-in for an identity provider, the first limited to one e-mail domain, password login
 for administrators only, a user created by a sign-in through the first provider, a public URL, the
 MCP endpoint with OAuth and one connected application, and three access tokens of the administrator
-(full, read-only, expired). Under the official 2.45.6 on that volume:
+(full, read-only, expired). Under the official image on that volume:
 
 |                                                   | Under the fork               | Under the official image           | Under the fork again                                                                      |
 | ------------------------------------------------- | ---------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------- |
