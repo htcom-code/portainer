@@ -59,6 +59,10 @@ jobs:
 
           if [ "$REF_TYPE" = tag ]; then
             version=${REF_NAME#v}
+            if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-htcom\.[0-9]+$'; then
+              echo "::error::tag $REF_NAME is not of the form v<API version>-htcom.<n>"
+              exit 1
+            fi
             # A tag for another API version would label the image with a version the server does not have.
             if [ "${version%-htcom.*}" != "$api" ]; then
               echo "::error::tag $REF_NAME does not match APIVersion $api in api/portainer.go"

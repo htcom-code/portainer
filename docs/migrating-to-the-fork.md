@@ -234,8 +234,9 @@ see "MCP clients that sign in with OAuth" in `docs/gateway.md`.
 
 ## What was tried
 
-On 2026-12-26, with the fork's server built from `main` (b61bb4fad) and run on the base image of the
-fork's Dockerfile, on Docker for macOS (linux/arm64):
+On 2026-12-26, twice: with the fork's server built from `main` (b61bb4fad) and run on the base image
+of the fork's Dockerfile, and with the `linux/arm64` image that the image workflow built for the pull
+request that added this guide. Both on Docker for macOS (linux/arm64), with the same results:
 
 | Data written by | Single OAuth configuration | Move to the fork         | Back on the changed volume | Back on the copy | Forth again |
 | --------------- | -------------------------- | ------------------------ | -------------------------- | ---------------- | ----------- |
