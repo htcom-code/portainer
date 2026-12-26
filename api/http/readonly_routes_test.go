@@ -158,7 +158,7 @@ func newRouteWalkHandler(t *testing.T) *handler.Handler {
 		SSLHandler:             sslhandler.NewHandler(bouncer),
 		StackHandler:           stacks.NewHandler(bouncer, nil),
 		StorybookHandler:       storybook.NewHandler(t.TempDir()),
-		SystemHandler:          system.NewHandler(bouncer, nil, store, nil, nil),
+		SystemHandler:          system.NewHandler(bouncer, nil, store, nil),
 		TagHandler:             tags.NewHandler(bouncer),
 		TeamMembershipHandler:  teammemberships.NewHandler(bouncer),
 		TeamHandler:            teams.NewHandler(bouncer),

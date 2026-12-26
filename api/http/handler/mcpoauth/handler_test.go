@@ -145,7 +145,7 @@ func newServerWithLimits(t *testing.T, subPath string, limits mcpoauthhandler.Li
 		MCPHandler:      mcp.NewHandler(bouncer, store, s.dispatcher, nil),
 		MCPOAuthHandler: mcpoauthhandler.NewHandler(bouncer, oauthService, limits),
 		SettingsHandler: settingsHandler,
-		SystemHandler:   system.NewHandler(bouncer, &portainer.Status{Version: portainer.APIVersion, InstanceID: "test-instance"}, store, nil, nil),
+		SystemHandler:   system.NewHandler(bouncer, &portainer.Status{Version: portainer.APIVersion, InstanceID: "test-instance"}, store, nil),
 		UserHandler:     userHandler,
 	}
 
