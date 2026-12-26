@@ -1,40 +1,26 @@
 name: Image
 
 # Builds the Docker image of the fork for linux/amd64 and linux/arm64, starts it and checks that it
-# serves. A pull request that touches the image build gets the build and the checks, and nothing is
-# published.
+# serves.
+#
+# No image is built automatically: neither a pull request nor a push to main starts this workflow. It
+# runs when someone starts it by hand (workflow_dispatch), which builds and checks the image of the
+# chosen branch and publishes nothing, or when someone pushes a version tag.
 #
 # Publishing is off until the owner of the repository chooses where images go: it needs the
 # repository variable IMAGE_DESTINATION (for example ghcr.io/htcom-code/portainer). While the variable
 # is not set, nothing is ever pushed. With it, an image is published for a version tag only
 # (v<API version>-htcom.<n>), only when the tagged commit is on main, and only when that version has
-# not been published before. A push to main never publishes.
-#
-# Pull requests that only change the server (api/**) or the front end (app/**) do not start this
-# workflow: it costs about six minutes, CI already tests that code, and an image is built and checked
-# from the tagged commit before anything is published. Start it by hand (workflow_dispatch) to check
-# the image of a branch.
+# not been published before.
 on:
-  pull_request:
-    paths:
-      - .github/workflows/image.yml
-      - build/**
-      - .dockerignore
-      - Makefile
-      - webpack/**
-      - package.json
-      - pnpm-lock.yaml
-      - go.mod
-      - go.sum
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+-htcom.[0-9]+'
-  # Builds and checks the image of any branch on request. It does not publish.
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 # Read-only everywhere. Only the publish job may write packages.
 permissions:
