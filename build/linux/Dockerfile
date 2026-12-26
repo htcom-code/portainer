@@ -1,4 +1,8 @@
-FROM portainer/base AS production
+# portainer/base is "scratch" plus the CA bundle (/etc/ssl/certs/ca-certificates.crt) and an empty /tmp.
+# It only has the tag "latest", which is rebuilt often, so it is pinned by digest: the image is then built
+# from the same bytes every time. Raise the digest now and then to pick up changes of the CA bundle
+# (docker buildx imagetools inspect portainer/base).
+FROM portainer/base@sha256:78fdd7280e25a820236e125ab03c26a031ffd30c39e939b029bdfdfa72791853 AS production
 
 LABEL org.opencontainers.image.title="Portainer" \
   org.opencontainers.image.description="Docker container management made simple, with the world’s most popular GUI-based container management platform." \
@@ -16,6 +20,9 @@ COPY dist/public /public/
 
 COPY build/docker-extension /
 
+# The licence asks that altered versions are marked as such and that its text stays with them
+COPY LICENSE ATTRIBUTIONS.md /licenses/
+
 # storybook exists only in portainerci builds
 COPY dist/storybook* /storybook/
 
@@ -28,14 +35,27 @@ EXPOSE 8000
 
 ARG GIT_COMMIT=unspecified
 ARG BUILD_DATE=unspecified
+ARG VERSION=unspecified
+# This image is built from a fork. The labels say so: it is a modified version of Portainer Community
+# Edition and not a release of Portainer.io (zlib licence, clause 2).
+# The labels of the Docker Desktop extension above that named Portainer.io as publisher and as support
+# contact are replaced as well; a later LABEL wins.
 LABEL git_commit=$GIT_COMMIT \
   org.opencontainers.image.revision=$GIT_COMMIT \
   org.opencontainers.image.created=$BUILD_DATE \
-  org.opencontainers.image.title="Portainer CE" \
-  org.opencontainers.image.description="Portainer Community Edition server." \
-  org.opencontainers.image.vendor="Portainer.io" \
-  org.opencontainers.image.url="https://www.portainer.io" \
-  org.opencontainers.image.documentation="https://docs.portainer.io" \
+  org.opencontainers.image.version=$VERSION \
+  org.opencontainers.image.title="Portainer CE (htcom-code fork)" \
+  org.opencontainers.image.description="A modified version of Portainer Community Edition, built from the fork htcom-code/portainer. Not an official Portainer.io release." \
+  org.opencontainers.image.vendor="htcom-code" \
+  org.opencontainers.image.url="https://github.com/htcom-code/portainer" \
+  org.opencontainers.image.source="https://github.com/htcom-code/portainer" \
+  org.opencontainers.image.documentation="https://github.com/htcom-code/portainer/blob/main/docs/migrating-to-the-fork.md" \
+  org.opencontainers.image.licenses="Zlib" \
+  org.opencontainers.image.base.name="docker.io/portainer/base" \
+  org.opencontainers.image.base.digest="sha256:78fdd7280e25a820236e125ab03c26a031ffd30c39e939b029bdfdfa72791853" \
+  com.docker.extension.publisher-url="https://github.com/htcom-code/portainer" \
+  com.docker.extension.additional-urls="[{\"title\":\"Source\",\"url\":\"https://github.com/htcom-code/portainer\"},{\"title\":\"Issues\",\"url\":\"https://github.com/htcom-code/portainer/issues\"}]" \
+  com.docker.extension.detailed-description="<p>A modified version of Portainer Community Edition, built from the fork htcom-code/portainer. It is not a release of Portainer.io and is not supported by Portainer.io.</p>" \
   io.portainer.server="true"
 
 ENTRYPOINT ["/portainer"]

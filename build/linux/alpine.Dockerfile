@@ -2,7 +2,7 @@ FROM alpine:latest AS production
 
 # Use the CA bundle from portainer/base instead of Alpine's. It leaves
 # out the eMudhra emSign roots (related to the CVE-2026-111943 incident).
-COPY --from=portainer/base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=portainer/base@sha256:78fdd7280e25a820236e125ab03c26a031ffd30c39e939b029bdfdfa72791853 /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 
 LABEL org.opencontainers.image.title="Portainer" \
     org.opencontainers.image.description="Docker container management made simple, with the world’s most popular GUI-based container management platform." \
