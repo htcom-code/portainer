@@ -48,7 +48,7 @@ export function AuthenticationLogsView() {
             value={range}
             onChange={fromFirstPage(setRange)}
             onExport={() => exportMutation.mutate({ ...query, offset: 0 })}
-            retentionText="Portainer user authentication logs are kept for 90 days."
+            retentionText="The application settings define for how long user authentication logs are kept."
             data-cy="authentication-logs-export-csv-button"
           />
         </div>

@@ -201,6 +201,8 @@ export interface Settings {
   AllowDeviceMappingForRegularUsers: boolean;
   AllowContainerCapabilitiesForRegularUsers: boolean;
   ForceSecureCookies: boolean;
+  /** For how many days authentication and activity logs are kept, 0 means 90 */
+  AuditLogRetentionDays?: number;
   /** Refuses webhook calls from public addresses */
   WebhooksFromPrivateNetworksOnly?: boolean;
   /** Exposes the Model Context Protocol endpoint at /api/mcp */

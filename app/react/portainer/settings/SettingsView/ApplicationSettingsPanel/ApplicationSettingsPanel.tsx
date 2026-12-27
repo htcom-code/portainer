@@ -36,6 +36,7 @@ export function ApplicationSettingsPanel({
     logo: settings.LogoURL,
     snapshotInterval: settings.SnapshotInterval,
     templatesUrl: settings.TemplatesURL,
+    auditLogRetentionDays: settings.AuditLogRetentionDays || 90,
     webhooksFromPrivateNetworksOnly:
       !!settings.WebhooksFromPrivateNetworksOnly,
   };
@@ -64,6 +65,7 @@ export function ApplicationSettingsPanel({
         CustomLoginBanner: values.loginBanner,
         TemplatesURL: values.templatesUrl,
         EdgeAgentCheckinInterval: values.edgeAgentCheckinInterval,
+        AuditLogRetentionDays: values.auditLogRetentionDays,
         WebhooksFromPrivateNetworksOnly: values.webhooksFromPrivateNetworksOnly,
       },
       {
@@ -107,6 +109,24 @@ function InnerForm({ isLoading }: { isLoading: boolean }) {
       <ScreenBannerFieldset />
 
       <TemplatesUrlSection />
+
+      <FormControl
+        label="Keep logs for (days)"
+        inputId="audit_log_retention"
+        errors={errors.auditLogRetentionDays}
+        tooltip="Authentication and activity logs that are older are removed for good."
+        required
+      >
+        <Field
+          as={Input}
+          id="audit_log_retention"
+          type="number"
+          min="1"
+          max="3650"
+          name="auditLogRetentionDays"
+          data-cy="settings-auditLogRetentionInput"
+        />
+      </FormControl>
 
       <div className="form-group">
         <div className="col-sm-12">

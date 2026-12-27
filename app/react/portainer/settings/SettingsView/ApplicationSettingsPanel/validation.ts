@@ -4,6 +4,8 @@ import { isValidUrl } from '@@/form-components/validate-url';
 
 import { Values } from './types';
 
+const retentionError = 'Must be a whole number from 1 to 3650';
+
 export function validation(): SchemaOf<Values> {
   return object({
     edgeAgentCheckinInterval: number().required(),
@@ -35,6 +37,12 @@ export function validation(): SchemaOf<Values> {
         'Must be a valid URL',
         (value) => !value || isValidUrl(value)
       ),
+    auditLogRetentionDays: number()
+      .typeError(retentionError)
+      .required(retentionError)
+      .integer(retentionError)
+      .min(1, retentionError)
+      .max(3650, retentionError),
     webhooksFromPrivateNetworksOnly: boolean().default(false),
   });
 }

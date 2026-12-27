@@ -9,6 +9,7 @@ import (
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/audit"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/handler/mcp"
@@ -71,6 +72,8 @@ type settingsUpdatePayload struct {
 	EdgePortainerURL *string `json:"EdgePortainerURL"`
 	// ForceSecureCookies forces the Secure attribute on auth cookies regardless of the detected scheme
 	ForceSecureCookies *bool `example:"false"`
+	// AuditLogRetentionDays is for how many days authentication and activity logs are kept, from 1 to 3650. Older records are removed for good
+	AuditLogRetentionDays *int `example:"90"`
 	// WebhooksFromPrivateNetworksOnly refuses webhook calls from public addresses. Behind a reverse proxy it needs --trusted-proxies, without which all calls through the proxy are refused
 	WebhooksFromPrivateNetworksOnly *bool `example:"false"`
 	// EnableMCPServer exposes the Model Context Protocol endpoint at /api/mcp
@@ -171,6 +174,10 @@ func (payload *settingsUpdatePayload) Validate(r *http.Request) error {
 
 	if payload.InternalAuthPolicy != nil && !oauth.ValidInternalAuthPolicy(portainer.InternalAuthPolicy(*payload.InternalAuthPolicy)) {
 		return errors.New("Invalid internal authentication policy. Value must be one of: everyone, admins, nobody")
+	}
+
+	if days := payload.AuditLogRetentionDays; days != nil && (*days < 1 || *days > audit.MaxRetentionDays) {
+		return errors.New("Invalid audit log retention. Value must be from 1 to " + strconv.Itoa(audit.MaxRetentionDays) + " days")
 	}
 
 	if payload.PublicURL != nil {
@@ -356,6 +363,7 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 	settings.TrustOnFirstConnect = *cmp.Or(payload.TrustOnFirstConnect, &settings.TrustOnFirstConnect)
 	settings.EnforceEdgeID = *cmp.Or(payload.EnforceEdgeID, &settings.EnforceEdgeID)
 	settings.EdgePortainerURL = *cmp.Or(payload.EdgePortainerURL, &settings.EdgePortainerURL)
+	settings.AuditLogRetentionDays = *cmp.Or(payload.AuditLogRetentionDays, &settings.AuditLogRetentionDays)
 	settings.WebhooksFromPrivateNetworksOnly = *cmp.Or(payload.WebhooksFromPrivateNetworksOnly, &settings.WebhooksFromPrivateNetworksOnly)
 	settings.ForceSecureCookies = *cmp.Or(payload.ForceSecureCookies, &settings.ForceSecureCookies)
 	settings.EnableMCPServer = *cmp.Or(payload.EnableMCPServer, &settings.EnableMCPServer)

@@ -3,8 +3,10 @@ package main
 import (
 	"os"
 	"testing"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/internal/testhelpers"
 
@@ -194,4 +196,32 @@ func TestDBSecretPath(t *testing.T) {
 	for _, test := range tests {
 		assert.Equal(t, test.expected, dbSecretPath(test.keyFilenameFlag))
 	}
+}
+
+func Test_auditRetention(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, true, false)
+
+	retention, err := auditRetention(store)
+	require.NoError(t, err)
+	require.Equal(t, 90*24*time.Hour, retention)
+
+	settings, err := store.Settings().Settings()
+	require.NoError(t, err)
+	settings.AuditLogRetentionDays = 365
+	require.NoError(t, store.Settings().UpdateSettings(settings))
+
+	retention, err = auditRetention(store)
+	require.NoError(t, err)
+	require.Equal(t, 365*24*time.Hour, retention)
+}
+
+func Test_auditRetention_FailsWithoutSettings(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, false, false)
+
+	_, err := auditRetention(store)
+	require.Error(t, err)
 }

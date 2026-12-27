@@ -1326,6 +1326,9 @@ type (
 		// Enable when Portainer runs behind a TLS-terminating proxy.
 		ForceSecureCookies bool `json:"ForceSecureCookies" example:"false"`
 
+		// AuditLogRetentionDays is for how many days authentication and activity logs are kept, 0 means 90 days.
+		AuditLogRetentionDays int `json:"AuditLogRetentionDays" example:"90"`
+
 		// WebhooksFromPrivateNetworksOnly refuses webhook calls from public addresses.
 		WebhooksFromPrivateNetworksOnly bool `json:"WebhooksFromPrivateNetworksOnly" example:"false"`
 

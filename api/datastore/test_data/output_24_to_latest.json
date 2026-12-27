@@ -585,6 +585,7 @@
     "AllowHostNamespaceForRegularUsers": true,
     "AllowPrivilegedModeForRegularUsers": true,
     "AllowStackManagementForRegularUsers": true,
+    "AuditLogRetentionDays": 0,
     "AuthenticationMethod": 1,
     "BlackListedLabels": [],
     "Edge": {
