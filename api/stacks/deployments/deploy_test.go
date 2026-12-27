@@ -411,6 +411,103 @@ func Test_redeployWhenChanged_InactiveStack(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 }
 
+type blockingDeployer struct {
+	noopDeployer
+	started chan struct{}
+	release chan struct{}
+}
+
+func (d blockingDeployer) DeployComposeStack(context.Context, *portainer.Stack, *portainer.Endpoint, []portainer.Registry, bool, bool, bool) error {
+	d.started <- struct{}{}
+	<-d.release
+
+	return nil
+}
+
+func enableForcedWebhook(t *testing.T, store dataservices.DataStore, stackID portainer.StackID) {
+	t.Helper()
+
+	require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stack, err := tx.Stack().Read(stackID)
+		if err != nil {
+			return err
+		}
+
+		stack.AutoUpdate = &portainer.AutoUpdateSettings{Webhook: "webhook-id", ForceUpdate: true}
+
+		return tx.Stack().Update(stackID, stack)
+	}))
+}
+
+func Test_RedeployWhenChangedFromWebhook_RefusesParallelDeployment(t *testing.T) {
+	t.Parallel()
+
+	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 201)
+	enableForcedWebhook(t, store, stackID)
+
+	const calls = 10
+	deployer := blockingDeployer{started: make(chan struct{}, calls), release: make(chan struct{})}
+	invoke := func() error {
+		return RedeployWhenChangedFromWebhook(t.Context(), stackID, deployer, store, testhelpers.NewGitService(nil, "newHash"), nil)
+	}
+
+	results := make(chan error, calls)
+	for range calls {
+		go func() { results <- invoke() }()
+	}
+
+	accepted := 0
+	for range calls {
+		if err := <-results; err == nil {
+			accepted++
+		} else {
+			require.ErrorIs(t, err, ErrDeploymentInProgress)
+		}
+	}
+	require.Equal(t, 1, accepted)
+
+	<-deployer.started
+	require.Empty(t, deployer.started)
+	close(deployer.release)
+
+	// The webhook works again once the deployment is done.
+	require.Eventually(t, func() bool { return invoke() == nil }, 5*time.Second, 10*time.Millisecond)
+	<-deployer.started
+	require.Eventually(t, func() bool {
+		_, running := webhookDeployments.Load(stackID)
+		return !running
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
+type failingRegistryStore struct {
+	dataservices.DataStore
+}
+
+type failingRegistryService struct {
+	dataservices.RegistryService
+}
+
+func (s failingRegistryStore) Registry() dataservices.RegistryService {
+	return failingRegistryService{s.DataStore.Registry()}
+}
+
+func (failingRegistryService) ReadAll(...func(portainer.Registry) bool) ([]portainer.Registry, error) {
+	return nil, errors.New("registries unavailable")
+}
+
+func Test_redeployWhenChanged_RegistryFailureDoesNotLeaveStackDeploying(t *testing.T) {
+	t.Parallel()
+
+	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 202)
+
+	err := RedeployWhenChanged(t.Context(), stackID, noopDeployer{}, failingRegistryStore{store}, testhelpers.NewGitService(nil, "newHash"), nil)
+	require.ErrorContains(t, err, "registries unavailable")
+
+	stack, err := store.Stack().Read(stackID)
+	require.NoError(t, err)
+	require.NotEqual(t, portainer.StackStatusDeploying, stack.Status)
+}
+
 type failingDeployer struct {
 	noopDeployer
 	deployErr error
