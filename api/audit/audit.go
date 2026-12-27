@@ -21,8 +21,10 @@ import (
 )
 
 const (
-	// DefaultRetention is how long records are kept.
-	DefaultRetention = 90 * 24 * time.Hour
+	// DefaultRetentionDays is how long records are kept when the settings do not say it.
+	DefaultRetentionDays = 90
+	// MaxRetentionDays is the longest time that can be set.
+	MaxRetentionDays = 3650
 
 	directory      = "audit"
 	authLogsBucket = "auth_logs"

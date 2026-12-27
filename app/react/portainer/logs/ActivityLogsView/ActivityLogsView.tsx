@@ -47,7 +47,7 @@ export function ActivityLogsView() {
             value={range}
             onChange={fromFirstPage(setRange)}
             onExport={handleExport}
-            retentionText="Portainer user activity logs are kept for 90 days."
+            retentionText="The application settings define for how long user activity logs are kept."
             data-cy="activity-logs-export-csv-button"
           />
         </div>

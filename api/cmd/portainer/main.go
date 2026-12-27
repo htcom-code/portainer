@@ -171,7 +171,7 @@ func initDataStore(flags *portainer.CLIFlags, secretKey []byte, fileService port
 
 // initAuditService opens the audit database and removes old records for as long as ctx
 // is active. Portainer also works without it: then nothing is recorded.
-func initAuditService(ctx context.Context, dataPath string, encryptionKey []byte) *audit.Service {
+func initAuditService(ctx context.Context, dataStore dataservices.DataStore, dataPath string, encryptionKey []byte) *audit.Service {
 	service, err := audit.Open(dataPath, encryptionKey)
 	if err != nil {
 		log.Error().Err(err).Msg("failed to open the audit database, sign-ins are not recorded")
@@ -179,7 +179,14 @@ func initAuditService(ctx context.Context, dataPath string, encryptionKey []byte
 	}
 
 	removeOld := func() {
-		if err := service.DeleteOlderThan(audit.DefaultRetention); err != nil {
+		// Without the settings nothing is removed: the period may be longer than the default
+		retention, err := auditRetention(dataStore)
+		if err != nil {
+			log.Error().Err(err).Msg("failed to read for how long audit records are kept")
+			return
+		}
+
+		if err := service.DeleteOlderThan(retention); err != nil {
 			log.Error().Err(err).Msg("failed to remove old audit records")
 		}
 	}
@@ -190,6 +197,21 @@ func initAuditService(ctx context.Context, dataPath string, encryptionKey []byte
 	}()
 
 	return service
+}
+
+func auditRetention(dataStore dataservices.DataStore) (time.Duration, error) {
+	var days int
+
+	err := dataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		settings, err := tx.Settings().Settings()
+		if err == nil {
+			days = settings.AuditLogRetentionDays
+		}
+
+		return err
+	})
+
+	return time.Duration(cmp.Or(days, audit.DefaultRetentionDays)) * 24 * time.Hour, err
 }
 
 // checkDBSchemaServerVersionMatch checks if the server version matches the db scehma version
@@ -700,7 +722,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		TrustedOrigins:              trustedOrigins,
 		TrustedProxies:              trustedProxies,
 		SetupToken:                  setupToken,
-		AuditService:                initAuditService(shutdownCtx, *flags.Data, encryptionKey),
+		AuditService:                initAuditService(shutdownCtx, dataStore, *flags.Data, encryptionKey),
 	}
 }
 

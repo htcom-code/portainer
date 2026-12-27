@@ -4934,6 +4934,12 @@ definitions:
         type: boolean
       AllowVolumeBrowserForRegularUsers:
         type: boolean
+      AuditLogRetentionDays:
+        description: >-
+          AuditLogRetentionDays is for how many days authentication and
+          activity logs are kept, 0 means 90 days.
+        example: 90
+        type: integer
       AuthenticationMethod:
         allOf:
         - $ref: '#/definitions/portainer.AuthenticationMethod'
@@ -6555,6 +6561,13 @@ definitions:
     type: object
   settings.settingsUpdatePayload:
     properties:
+      AuditLogRetentionDays:
+        description: >-
+          AuditLogRetentionDays is for how many days authentication and
+          activity logs are kept, from 1 to 3650. Older records
+          are removed for good
+        example: 90
+        type: integer
       AuthenticationMethod:
         description: 'Active authentication method for the Portainer instance. Valid
           values are: 1 for internal, 2 for LDAP, or 3 for oauth'
