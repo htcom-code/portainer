@@ -1,32 +1,30 @@
+import { ColumnFiltersState } from '@tanstack/react-table';
 import { History } from 'lucide-react';
 
 import { Datatable } from '@@/datatables';
+import { withColumnFilters } from '@@/datatables/extend-options/withColumnFilters';
+import { BasicTableSettings } from '@@/datatables/types';
+import { TableState } from '@@/datatables/useTableState';
 
 import { AuthLog } from './types';
 import { columns } from './columns';
 
 export function AuthenticationLogsTable({
   dataset,
-  currentPage,
-  keyword,
-  limit,
-  onChangeKeyword,
-  onChangeLimit,
+  page,
   onChangePage,
-  onChangeSort,
-  sort,
-  totalItems,
+  totalCount,
+  tableState,
+  filters,
+  onChangeFilters,
 }: {
-  keyword: string;
-  onChangeKeyword(keyword: string): void;
-  sort: { key: string; desc: boolean };
-  onChangeSort(sort: { key: string; desc: boolean }): void;
-  limit: number;
-  onChangeLimit(limit: number): void;
-  currentPage: number;
-  onChangePage(page: number): void;
-  totalItems: number;
   dataset?: Array<AuthLog>;
+  page: number;
+  onChangePage(page: number): void;
+  totalCount: number;
+  tableState: TableState<BasicTableSettings>;
+  filters: ColumnFiltersState;
+  onChangeFilters(filters: ColumnFiltersState): void;
 }) {
   return (
     <Datatable<AuthLog>
@@ -35,22 +33,13 @@ export function AuthenticationLogsTable({
       columns={columns}
       dataset={dataset || []}
       isLoading={!dataset}
-      settingsManager={{
-        pageSize: limit,
-        search: keyword,
-        setPageSize: onChangeLimit,
-        setSearch: onChangeKeyword,
-        setSortBy: (key, desc) =>
-          onChangeSort({ key: key || 'timestamp', desc }),
-        sortBy: {
-          id: sort.key,
-          desc: sort.desc,
-        },
-      }}
-      page={currentPage}
+      settingsManager={tableState}
+      extendTableOptions={withColumnFilters(filters, onChangeFilters)}
+      page={page}
       onPageChange={onChangePage}
       isServerSidePagination
-      totalCount={totalItems}
+      totalCount={totalCount}
+      getRowId={(row) => String(row.id)}
       disableSelect
       data-cy="authentication-logs-datatable"
     />

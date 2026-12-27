@@ -91,16 +91,28 @@ func (handler *Handler) authenticate(rw http.ResponseWriter, r *http.Request) *h
 		}
 	}
 
+	attempt := attemptOf(r)
+	attempt.method = settings.AuthenticationMethod
+	// A name that no user has is not recorded: people type passwords in that field.
+	// The fake user has no ID.
+	if user != nil && user.ID != 0 {
+		attempt.setUser(user)
+	}
+
 	// Clear any existing user caches
 	if user != nil {
 		handler.KubernetesClientFactory.ClearUserClientCache(strconv.Itoa(int(user.ID)))
 	}
 
 	if user != nil && isUserInitialAdmin(user) || settings.AuthenticationMethod == portainer.AuthenticationInternal {
+		attempt.method = portainer.AuthenticationInternal
+
 		return handler.authenticateInternal(rw, r, user, payload.Password, settings)
 	}
 
 	if settings.AuthenticationMethod == portainer.AuthenticationOAuth {
+		attempt.method = portainer.AuthenticationInternal
+
 		if oauth.EffectiveInternalAuthPolicy(settings.InternalAuthPolicy) == portainer.InternalAuthPolicyNobody {
 			return httperror.NewError(http.StatusUnprocessableEntity, "Only initial admin is allowed to login without oauth", httperrors.ErrUnauthorized)
 		}
@@ -154,6 +166,8 @@ func (handler *Handler) authenticateLDAP(w http.ResponseWriter, r *http.Request,
 		if err := handler.DataStore.User().Create(user); err != nil {
 			return httperror.InternalServerError("Unable to persist user inside the database", err)
 		}
+
+		attemptOf(r).setUser(user)
 	}
 
 	if err := handler.syncUserTeamsWithLDAPGroups(user, ldapSettings); err != nil {

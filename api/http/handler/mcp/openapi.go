@@ -33,7 +33,8 @@ var (
 	// mcp_oauth: the consent and connected-application routes of the OAuth
 	// authorization server of this endpoint. A caller of the endpoint must not
 	// approve its own authorization request or manage grants.
-	excludedTags = []string{"websocket", "auth", "edge_agent", "mcp_oauth"}
+	// useractivity: the audit records are for administrators, not for a model.
+	excludedTags = []string{"websocket", "auth", "edge_agent", "mcp_oauth", "useractivity"}
 
 	excludedPathPrefixes = []string{"/websocket"}
 
