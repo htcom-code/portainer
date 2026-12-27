@@ -74,6 +74,8 @@ type settingsUpdatePayload struct {
 	ForceSecureCookies *bool `example:"false"`
 	// AuditLogRetentionDays is for how many days authentication and activity logs are kept, from 1 to 3650. Older records are removed for good
 	AuditLogRetentionDays *int `example:"90"`
+	// RecordActivityValues records the values of requests in the activity log. Text is masked, except for names, images and other descriptions
+	RecordActivityValues *bool `example:"false"`
 	// WebhooksFromPrivateNetworksOnly refuses webhook calls from public addresses. Behind a reverse proxy it needs --trusted-proxies, without which all calls through the proxy are refused
 	WebhooksFromPrivateNetworksOnly *bool `example:"false"`
 	// EnableMCPServer exposes the Model Context Protocol endpoint at /api/mcp
@@ -364,6 +366,7 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 	settings.EnforceEdgeID = *cmp.Or(payload.EnforceEdgeID, &settings.EnforceEdgeID)
 	settings.EdgePortainerURL = *cmp.Or(payload.EdgePortainerURL, &settings.EdgePortainerURL)
 	settings.AuditLogRetentionDays = *cmp.Or(payload.AuditLogRetentionDays, &settings.AuditLogRetentionDays)
+	settings.RecordActivityValues = *cmp.Or(payload.RecordActivityValues, &settings.RecordActivityValues)
 	settings.WebhooksFromPrivateNetworksOnly = *cmp.Or(payload.WebhooksFromPrivateNetworksOnly, &settings.WebhooksFromPrivateNetworksOnly)
 	settings.ForceSecureCookies = *cmp.Or(payload.ForceSecureCookies, &settings.ForceSecureCookies)
 	settings.EnableMCPServer = *cmp.Or(payload.EnableMCPServer, &settings.EnableMCPServer)

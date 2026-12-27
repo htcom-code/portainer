@@ -7,5 +7,6 @@ export interface Values {
   logoEnabled: boolean;
   templatesUrl: string;
   auditLogRetentionDays: number;
+  recordActivityValues: boolean;
   webhooksFromPrivateNetworksOnly: boolean;
 }

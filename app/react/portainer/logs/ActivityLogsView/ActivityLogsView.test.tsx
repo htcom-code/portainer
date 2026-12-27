@@ -20,6 +20,7 @@ describe('ActivityLogsView', () => {
               username: 'alice',
               context: 'production',
               action: 'POST /stacks/1/stop',
+              values: '{"Prune":true}',
               status: 200,
               channel: 'api',
               apiKeyName: 'ci',
@@ -39,6 +40,7 @@ describe('ActivityLogsView', () => {
     expect(await screen.findByText('alice')).toBeVisible();
     expect(screen.getByText('production')).toBeVisible();
     expect(screen.getByText('POST /stacks/1/stop')).toBeVisible();
+    expect(screen.getByText('{"Prune":true}')).toBeVisible();
     expect(screen.getByText('API key (ci)')).toBeVisible();
   });
 });

@@ -131,8 +131,9 @@ var ProtectedSettingsFields = []string{
 	"EnforceEdgeID",
 	"EdgePortainerURL",
 	"EnableEdgeComputeFeatures",
-	// A shorter period removes the record of what was done.
+	// The record of what was done: for how long, and in what detail.
 	"AuditLogRetentionDays",
+	"RecordActivityValues",
 	// From where the webhooks can be called.
 	"WebhooksFromPrivateNetworksOnly",
 }

@@ -43,6 +43,7 @@ export function validation(): SchemaOf<Values> {
       .integer(retentionError)
       .min(1, retentionError)
       .max(3650, retentionError),
+    recordActivityValues: boolean().default(false),
     webhooksFromPrivateNetworksOnly: boolean().default(false),
   });
 }

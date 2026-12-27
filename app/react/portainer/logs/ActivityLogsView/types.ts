@@ -8,6 +8,8 @@ export interface ActivityLog {
   context: string;
   /** Method and path of the request */
   action: string;
+  /** What was sent, with its text masked, if the settings say that it is recorded */
+  values?: string;
   status: number;
   channel: ActivityChannel;
   apiKeyName?: string;
