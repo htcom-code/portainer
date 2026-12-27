@@ -19,6 +19,7 @@ import (
 	dockerclient "github.com/portainer/portainer/api/docker/client"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/gitops/scheduling"
+	"github.com/portainer/portainer/api/http/activity"
 	"github.com/portainer/portainer/api/http/csrf"
 	"github.com/portainer/portainer/api/http/handler"
 	"github.com/portainer/portainer/api/http/handler/auth"
@@ -374,7 +375,7 @@ func (server *Server) Start(ctx context.Context) error {
 
 	errorLogger := NewHTTPLogger()
 
-	handler := adminMonitor.WithRedirect(offlineGate.WaitingMiddleware(time.Minute, server.Handler))
+	handler := adminMonitor.WithRedirect(offlineGate.WaitingMiddleware(time.Minute, activity.Record(server.Handler, server.AuditService, server.DataStore, server.TrustedProxies)))
 
 	handler = middlewares.WithPanicLogger(middlewares.WithSlowRequestsLogger(agentidentity.StripPrivilegedReason(handler)))
 

@@ -1,13 +1,11 @@
 import { createColumnHelper } from '@tanstack/react-table';
-import { History, Search } from 'lucide-react';
+import { History } from 'lucide-react';
 
 import { isoDateFromTimestamp } from '@/portainer/filters/filters';
 
-import { ExpandableDatatable } from '@@/datatables/ExpandableDatatable';
-import { Button } from '@@/buttons';
-import { JsonTree } from '@@/JsonTree';
+import { Datatable } from '@@/datatables';
 
-import { ActivityLog } from './types';
+import { ActivityChannel, ActivityLog } from './types';
 import { getSortType } from './useActivityLogs';
 
 const columnHelper = createColumnHelper<ActivityLog>();
@@ -33,20 +31,17 @@ const columns = [
     id: 'Action',
     header: 'Action',
   }),
-  columnHelper.accessor('payload', {
-    header: 'Payload',
-    enableSorting: false,
-    cell: ({ row, getValue }) =>
-      getValue() ? (
-        <Button
-          color="link"
-          onClick={() => row.toggleExpanded()}
-          icon={Search}
-          data-cy={`activity-logs-inspect_${row.index}`}
-        >
-          inspect
-        </Button>
-      ) : null,
+  columnHelper.accessor('status', {
+    id: 'Status',
+    header: 'Status',
+  }),
+  columnHelper.accessor(getSource, {
+    id: 'Source',
+    header: 'Source',
+  }),
+  columnHelper.accessor('origin', {
+    id: 'Origin',
+    header: 'Origin',
   }),
 ];
 
@@ -74,7 +69,7 @@ export function ActivityLogsTable({
   dataset?: Array<ActivityLog>;
 }) {
   return (
-    <ExpandableDatatable<ActivityLog>
+    <Datatable<ActivityLog>
       title="Activity logs"
       titleIcon={History}
       columns={columns}
@@ -99,18 +94,22 @@ export function ActivityLogsTable({
       isServerSidePagination
       totalCount={totalItems}
       disableSelect
-      renderSubRow={(row) => <SubRow item={row.original} />}
+      getRowId={(row) => String(row.id)}
       data-cy="activity-logs-datatable"
     />
   );
 }
 
-function SubRow({ item }: { item: ActivityLog }) {
-  return (
-    <tr>
-      <td colSpan={Number.MAX_SAFE_INTEGER}>
-        <JsonTree data={item.payload} />
-      </td>
-    </tr>
-  );
+const channelLabels: Record<ActivityChannel, string> = {
+  ui: 'UI',
+  api: 'API key',
+  mcp: 'MCP',
+  webhook: 'Webhook',
+  kubeconfig: 'Kubeconfig',
+};
+
+function getSource({ channel, apiKeyName }: ActivityLog) {
+  const label = channelLabels[channel] || channel;
+
+  return apiKeyName ? `${label} (${apiKeyName})` : label;
 }

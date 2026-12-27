@@ -1,4 +1,4 @@
-// Package audit records who signed in to Portainer. The records are kept in a
+// Package audit records who signed in to Portainer and what they did. The records are kept in a
 // database of their own: in the main one they would be part of every backup twice,
 // once in the database file and once in its JSON export.
 package audit
@@ -30,6 +30,8 @@ const (
 	// maxFieldLength limits what a client can make the server store.
 	maxFieldLength = 256
 )
+
+var buckets = []string{authLogsBucket, activityLogsBucket}
 
 // ErrUnavailable is returned when the audit database could not be opened.
 var ErrUnavailable = errors.New("the audit database is not available")
@@ -99,8 +101,10 @@ func Open(dataPath string, encryptionKey []byte) (*Service, error) {
 		return nil, fmt.Errorf("failed to open the audit database: %w", err)
 	}
 
-	if err := connection.SetServiceName(authLogsBucket); err != nil {
-		return nil, errors.Join(err, connection.Close())
+	for _, bucket := range buckets {
+		if err := connection.SetServiceName(bucket); err != nil {
+			return nil, errors.Join(err, connection.Close())
+		}
 	}
 
 	return &Service{connection: connection, now: time.Now}, nil
@@ -123,8 +127,8 @@ func (s *Service) RecordAuth(entry AuthLog) {
 	}
 
 	entry.Timestamp = s.now().Unix()
-	entry.Username = truncate(entry.Username)
-	entry.Origin = truncate(entry.Origin)
+	entry.Username = truncate(entry.Username, maxFieldLength)
+	entry.Origin = truncate(entry.Origin, maxFieldLength)
 
 	if err := s.connection.CreateObject(authLogsBucket, func(id uint64) (int, any) {
 		entry.ID = int(id)
@@ -134,30 +138,34 @@ func (s *Service) RecordAuth(entry AuthLog) {
 	}
 }
 
-func truncate(value string) string {
-	if len(value) <= maxFieldLength {
+func truncate(value string, limit int) string {
+	if len(value) <= limit {
 		return value
 	}
 
-	return strings.ToValidUTF8(value[:maxFieldLength], "")
+	return strings.ToValidUTF8(value[:limit], "")
 }
 
 // AuthLogs returns the page of logs that query selects, and how many match in total.
 func (s *Service) AuthLogs(query AuthLogQuery) ([]AuthLog, int, error) {
+	return find(s, authLogsBucket, query.matches, query.compare, query.Offset, query.Limit)
+}
+
+func find[T any](s *Service, bucket string, matches func(*T) bool, compare func(a, b T) int, offset, limit int) ([]T, int, error) {
 	if s == nil {
 		return nil, 0, ErrUnavailable
 	}
 
-	logs := []AuthLog{}
+	logs := []T{}
 
 	if err := s.connection.View(func(tx *bolt.Tx) error {
-		return tx.Bucket([]byte(authLogsBucket)).ForEach(func(_, value []byte) error {
-			var entry AuthLog
+		return tx.Bucket([]byte(bucket)).ForEach(func(_, value []byte) error {
+			var entry T
 			if err := s.connection.UnmarshalObject(value, &entry); err != nil {
 				return err
 			}
 
-			if query.matches(&entry) {
+			if matches(&entry) {
 				logs = append(logs, entry)
 			}
 
@@ -167,13 +175,13 @@ func (s *Service) AuthLogs(query AuthLogQuery) ([]AuthLog, int, error) {
 		return nil, 0, err
 	}
 
-	slices.SortFunc(logs, query.compare)
+	slices.SortFunc(logs, compare)
 
 	total := len(logs)
-	start := min(max(query.Offset, 0), total)
+	start := min(max(offset, 0), total)
 	end := total
-	if query.Limit > 0 {
-		end = min(start+min(query.Limit, total), total)
+	if limit > 0 {
+		end = min(start+min(limit, total), total)
 	}
 
 	return logs[start:end], total, nil
@@ -229,32 +237,42 @@ func (s *Service) DeleteOlderThan(retention time.Duration) error {
 	limit := s.now().Add(-retention).Unix()
 
 	return s.connection.Update(func(tx *bolt.Tx) error {
-		bucket := tx.Bucket([]byte(authLogsBucket))
-
-		// Collected first: deleting while a cursor moves can skip records.
-		var expired [][]byte
-
-		cursor := bucket.Cursor()
-		for key, value := cursor.First(); key != nil; key, value = cursor.Next() {
-			var entry AuthLog
-			if err := s.connection.UnmarshalObject(value, &entry); err != nil {
-				return err
-			}
-
-			// Records are in the order of time
-			if entry.Timestamp >= limit {
-				break
-			}
-
-			expired = append(expired, slices.Clone(key))
-		}
-
-		for _, key := range expired {
-			if err := bucket.Delete(key); err != nil {
+		for _, bucket := range buckets {
+			if err := s.deleteBefore(tx.Bucket([]byte(bucket)), limit); err != nil {
 				return err
 			}
 		}
 
 		return nil
 	})
+}
+
+func (s *Service) deleteBefore(bucket *bolt.Bucket, limit int64) error {
+	// Collected first: deleting while a cursor moves can skip records.
+	var expired [][]byte
+
+	cursor := bucket.Cursor()
+	for key, value := cursor.First(); key != nil; key, value = cursor.Next() {
+		var entry struct {
+			Timestamp int64 `json:"timestamp"`
+		}
+		if err := s.connection.UnmarshalObject(value, &entry); err != nil {
+			return err
+		}
+
+		// Records are in the order of time
+		if entry.Timestamp >= limit {
+			break
+		}
+
+		expired = append(expired, slices.Clone(key))
+	}
+
+	for _, key := range expired {
+		if err := bucket.Delete(key); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

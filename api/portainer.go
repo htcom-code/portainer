@@ -1793,6 +1793,9 @@ type (
 		EndpointID EndpointID
 		// ReadOnly is set for a read-only API key: the identity may only read.
 		ReadOnly bool
+		// APIKeyID and APIKeyName tell which API key was used, if one was.
+		APIKeyID   APIKeyID
+		APIKeyName string
 	}
 
 	// TunnelDetails represents information associated to a tunnel
