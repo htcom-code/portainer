@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"sync"
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
@@ -32,7 +33,15 @@ func (e *StackAuthorMissingErr) Error() string {
 	return fmt.Sprintf("stack's %v author %s is missing", e.stackID, e.authorName)
 }
 
+// ErrDeploymentInProgress is returned when a webhook is called while the redeployment
+// that an earlier call started is still running.
+var ErrDeploymentInProgress = errors.New("stack deployment is already in progress")
+
 var singleflightGroup = &singleflight.Group{}
+
+// webhookDeployments holds the IDs of the stacks that a webhook is redeploying. The
+// status of the stack is not enough, it only changes after the git check.
+var webhookDeployments sync.Map
 
 // RedeployWhenChanged pull and redeploy the stack when git repo changed
 // Stack will always be redeployed if force deployment is set to true
@@ -111,7 +120,13 @@ func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer S
 	}
 
 	if webhook {
+		if _, running := webhookDeployments.LoadOrStore(stack.ID, struct{}{}); running {
+			return ErrDeploymentInProgress
+		}
+
 		go func() {
+			defer webhookDeployments.Delete(stack.ID)
+
 			if err := redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint); err != nil {
 				log.Error().Err(err).
 					Int("stack_id", int(stack.ID)).
@@ -208,6 +223,15 @@ func redeployWhenChangedSecondStage(
 		return nil
 	}
 
+	// Loaded before the status changes: every error after that has to record a result,
+	// or the stack stays in the deploying status and refuses later webhook calls.
+	registries, err := getUserRegistries(datastore, user, endpoint.ID)
+	if dataservices.IsErrObjectNotFound(err) {
+		return scheduler.NewPermanentError(err)
+	} else if err != nil {
+		return err
+	}
+
 	if err := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 		stackutils.PrepareStackStatusForDeployment(stack)
 		return tx.Stack().Update(stack.ID, stack)
@@ -224,13 +248,6 @@ func redeployWhenChangedSecondStage(
 		AdditionalFiles: stack.AdditionalFiles,
 		ConfigHash:      gitConfig.ConfigHash,
 		SourceID:        gitSrc.ID,
-	}
-
-	registries, err := getUserRegistries(datastore, user, endpoint.ID)
-	if dataservices.IsErrObjectNotFound(err) {
-		return scheduler.NewPermanentError(err)
-	} else if err != nil {
-		return err
 	}
 
 	redeployStack := func(stack *portainer.Stack) error {

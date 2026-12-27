@@ -50,6 +50,10 @@ func (handler *Handler) webhookInvoke(w http.ResponseWriter, r *http.Request) *h
 			return httperror.Conflict("Autoupdate for the stack isn't available", err)
 		}
 
+		if errors.Is(err, deployments.ErrDeploymentInProgress) {
+			return httperror.Conflict("Unable to update stack", err)
+		}
+
 		return httperror.InternalServerError("Failed to update the stack", err)
 	}
 

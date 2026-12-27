@@ -79,12 +79,19 @@ export function AutoUpdateSettings({
               </p>
             </>
           ) : (
-            <p>
-              If enabled, then when redeploy is triggered via the webhook or
-              polling, the stack will be always redeployed, even if Portainer
-              detects no difference between the git repo and what was stored
-              locally on last git pull.
-            </p>
+            <>
+              <p>
+                If enabled, then when redeploy is triggered via the webhook or
+                polling, the stack will be always redeployed, even if Portainer
+                detects no difference between the git repo and what was stored
+                locally on last git pull.
+              </p>
+              <p>
+                Images are pulled again on every redeployment, so this also
+                rolls out a new image behind an unchanged tag such as
+                &apos;latest&apos;.
+              </p>
+            </>
           )
         }
       />
