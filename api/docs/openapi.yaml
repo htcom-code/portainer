@@ -17715,6 +17715,12 @@ components:
             Empty when not configured. Read it through the publicurl package
           example: https://gateway.example.com/portainer
           type: string
+        RecordActivityValues:
+          description: >-
+            RecordActivityValues records the values of requests in the
+            activity log, with their text masked.
+          example: false
+          type: boolean
         SnapshotInterval:
           description: The interval in which environment(endpoint) snapshots are created
           example: 5m
@@ -19364,6 +19370,13 @@ components:
             path. An empty value removes it"
           example: https://gateway.example.com/portainer
           type: string
+        RecordActivityValues:
+          description: >-
+            RecordActivityValues records the values of requests in the
+            activity log. Text is masked, except for names, images and
+            other descriptions
+          example: false
+          type: boolean
         SnapshotInterval:
           description: The interval in which environment(endpoint) snapshots are created
           example: 5m

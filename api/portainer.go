@@ -1329,6 +1329,9 @@ type (
 		// AuditLogRetentionDays is for how many days authentication and activity logs are kept, 0 means 90 days.
 		AuditLogRetentionDays int `json:"AuditLogRetentionDays" example:"90"`
 
+		// RecordActivityValues records the values of requests in the activity log, with their text masked.
+		RecordActivityValues bool `json:"RecordActivityValues" example:"false"`
+
 		// WebhooksFromPrivateNetworksOnly refuses webhook calls from public addresses.
 		WebhooksFromPrivateNetworksOnly bool `json:"WebhooksFromPrivateNetworksOnly" example:"false"`
 

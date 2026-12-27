@@ -14,6 +14,7 @@ const (
 	activityLogsBucket = "activity_logs"
 
 	maxActionLength = 512
+	maxValuesLength = 4096
 )
 
 // Channel is the way a request came in.
@@ -43,6 +44,9 @@ type ActivityLog struct {
 	Context string `json:"context" example:"production"`
 	// Action is the method and the path of the request
 	Action string `json:"action" example:"POST /stacks/1/stop"`
+	// Values is the JSON body with its text masked, if the settings say that it is recorded.
+	// It is cut off when it is long.
+	Values string `json:"values,omitempty" example:"{\"Prune\":true}"`
 	// Status is the HTTP status of the response
 	Status  int     `json:"status" example:"200"`
 	Channel Channel `json:"channel" example:"ui" enums:"ui,api,mcp,webhook,kubeconfig"`
@@ -57,7 +61,7 @@ type ActivityLog struct {
 type ActivityLogQuery struct {
 	// After and Before are Unix times in seconds, 0 for no limit
 	After, Before int64
-	// Keyword is searched in the username, environment, action, API key name and origin
+	// Keyword is searched in the username, environment, action, values, API key name and origin
 	Keyword  string
 	SortBy   string
 	SortDesc bool
@@ -100,6 +104,7 @@ func (s *Service) RecordActivity(entry ActivityLog) {
 	entry.APIKeyName = truncate(entry.APIKeyName, maxFieldLength)
 	entry.Origin = truncate(entry.Origin, maxFieldLength)
 	entry.Action = truncate(entry.Action, maxActionLength)
+	entry.Values = truncate(entry.Values, maxValuesLength)
 
 	if err := s.connection.CreateObject(activityLogsBucket, func(id uint64) (int, any) {
 		entry.ID = int(id)
@@ -124,7 +129,7 @@ func (q *ActivityLogQuery) matches(entry *ActivityLog) bool {
 	}
 
 	keyword := strings.ToLower(q.Keyword)
-	for _, field := range []string{entry.Username, entry.Context, entry.Action, entry.APIKeyName, entry.Origin} {
+	for _, field := range []string{entry.Username, entry.Context, entry.Action, entry.Values, entry.APIKeyName, entry.Origin} {
 		if strings.Contains(strings.ToLower(field), keyword) {
 			return true
 		}

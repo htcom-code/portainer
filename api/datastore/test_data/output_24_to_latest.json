@@ -665,6 +665,7 @@
       "UserIdentifier": ""
     },
     "PublicURL": "",
+    "RecordActivityValues": false,
     "SnapshotInterval": "5m",
     "TemplatesURL": "",
     "TrustOnFirstConnect": false,

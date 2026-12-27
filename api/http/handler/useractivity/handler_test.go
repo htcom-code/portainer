@@ -24,7 +24,7 @@ func newTestHandler(t *testing.T) *Handler {
 	service.RecordAuth(audit.AuthLog{Type: audit.AuthSuccess, Context: portainer.AuthenticationInternal, Username: "admin", Origin: "192.0.2.1"})
 	service.RecordAuth(audit.AuthLog{Type: audit.AuthFailure, Context: portainer.AuthenticationOAuth, Username: "=cmd()", Origin: "192.0.2.2"})
 
-	service.RecordActivity(audit.ActivityLog{Username: "admin", Context: "=env", Action: "POST /stacks/1/stop", Status: 200, Channel: audit.ChannelAPI, APIKeyName: "ci", Origin: "192.0.2.1"})
+	service.RecordActivity(audit.ActivityLog{Username: "admin", Context: "=env", Action: "POST /stacks/1/stop", Values: `{"Prune":true}`, Status: 200, Channel: audit.ChannelAPI, APIKeyName: "ci", Origin: "192.0.2.1"})
 
 	return NewHandler(testhelpers.NewTestRequestBouncer(), service)
 }
@@ -97,5 +97,5 @@ func TestActivityLogs(t *testing.T) {
 
 	rows, err := csv.NewReader(w.Body).ReadAll()
 	require.NoError(t, err)
-	require.Equal(t, []string{"admin", "'=env", "POST /stacks/1/stop", "200", "api", "ci", "192.0.2.1"}, rows[1][1:])
+	require.Equal(t, []string{"admin", "'=env", "POST /stacks/1/stop", `{"Prune":true}`, "200", "api", "ci", "192.0.2.1"}, rows[1][1:])
 }

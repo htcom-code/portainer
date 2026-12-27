@@ -37,6 +37,7 @@ export function ApplicationSettingsPanel({
     snapshotInterval: settings.SnapshotInterval,
     templatesUrl: settings.TemplatesURL,
     auditLogRetentionDays: settings.AuditLogRetentionDays || 90,
+    recordActivityValues: !!settings.RecordActivityValues,
     webhooksFromPrivateNetworksOnly:
       !!settings.WebhooksFromPrivateNetworksOnly,
   };
@@ -66,6 +67,7 @@ export function ApplicationSettingsPanel({
         TemplatesURL: values.templatesUrl,
         EdgeAgentCheckinInterval: values.edgeAgentCheckinInterval,
         AuditLogRetentionDays: values.auditLogRetentionDays,
+        RecordActivityValues: values.recordActivityValues,
         WebhooksFromPrivateNetworksOnly: values.webhooksFromPrivateNetworksOnly,
       },
       {
@@ -127,6 +129,26 @@ function InnerForm({ isLoading }: { isLoading: boolean }) {
           data-cy="settings-auditLogRetentionInput"
         />
       </FormControl>
+
+      <div className="form-group">
+        <div className="col-sm-12">
+          <SwitchField
+            labelClass="col-sm-3 col-lg-2"
+            data-cy="settings-recordActivityValuesSwitch"
+            label="Record values in activity logs"
+            checked={values.recordActivityValues}
+            name="recordActivityValues"
+            onChange={(checked) =>
+              setFieldValue('recordActivityValues', checked)
+            }
+          />
+        </div>
+
+        <div className="col-sm-12 text-muted small mt-2">
+          Shows what a request changed. Numbers, switches, names and images are
+          recorded, all other text is masked.
+        </div>
+      </div>
 
       <div className="form-group">
         <div className="col-sm-12">

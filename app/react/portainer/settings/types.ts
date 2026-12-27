@@ -203,6 +203,8 @@ export interface Settings {
   ForceSecureCookies: boolean;
   /** For how many days authentication and activity logs are kept, 0 means 90 */
   AuditLogRetentionDays?: number;
+  /** Records the values of requests in the activity log, with their text masked */
+  RecordActivityValues?: boolean;
   /** Refuses webhook calls from public addresses */
   WebhooksFromPrivateNetworksOnly?: boolean;
   /** Exposes the Model Context Protocol endpoint at /api/mcp */

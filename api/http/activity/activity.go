@@ -31,8 +31,9 @@ var (
 	sensitiveRead = regexp.MustCompile(`^/websocket/|^/kubernetes/config|/docker(?:/.*)?(?:/archive|/export|/images/get|/images/.+/get)$`)
 )
 
-// Record returns a handler that records the requests to next. The body, the headers
-// and the query are never recorded: they can hold secrets.
+// Record returns a handler that records the requests to next. The headers and the query
+// are never recorded: they can hold secrets. The body is only recorded if the settings
+// say so, and with its text masked.
 func Record(next http.Handler, service *audit.Service, dataStore dataservices.DataStore, trustedProxies []*net.IPNet) http.Handler {
 	if service == nil {
 		return next
@@ -52,6 +53,12 @@ func Record(next http.Handler, service *audit.Service, dataStore dataservices.Da
 		entry := audit.ActivityLog{
 			Context: environmentName(r, path, dataStore),
 			Origin:  libhttp.ClientIP(r, trustedProxies),
+		}
+
+		// Also before the request, which may be the one that turns it off
+		var body []byte
+		if recordsValues(dataStore) {
+			body = readBody(r)
 		}
 
 		isWebhook := false
@@ -84,6 +91,7 @@ func Record(next http.Handler, service *audit.Service, dataStore dataservices.Da
 				return
 			}
 
+			entry.Values = describe(body)
 			service.RecordActivity(entry)
 		}
 
@@ -92,6 +100,22 @@ func Record(next http.Handler, service *audit.Service, dataStore dataservices.Da
 
 		next.ServeHTTP(recorder, r.WithContext(ctx))
 	})
+}
+
+func recordsValues(dataStore dataservices.DataStore) bool {
+	enabled := false
+	if err := dataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		settings, err := tx.Settings().Settings()
+		if err == nil {
+			enabled = settings.RecordActivityValues
+		}
+
+		return err
+	}); err != nil {
+		log.Warn().Err(err).Msg("failed to read whether the activity log records values")
+	}
+
+	return enabled
 }
 
 func isRecorded(method, path string) bool {

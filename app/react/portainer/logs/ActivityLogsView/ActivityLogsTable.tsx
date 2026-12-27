@@ -30,6 +30,16 @@ const columns = [
   columnHelper.accessor('action', {
     id: 'Action',
     header: 'Action',
+    cell: ({ getValue, row }) => (
+      <>
+        {getValue()}
+        {row.original.values && (
+          <div className="text-muted small break-all">
+            {row.original.values}
+          </div>
+        )}
+      </>
+    ),
   }),
   columnHelper.accessor('status', {
     id: 'Status',
