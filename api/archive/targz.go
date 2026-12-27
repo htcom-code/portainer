@@ -23,13 +23,9 @@ func TarGzDir(absolutePath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer logs.CloseAndLogErr(outFile)
 
 	zipWriter := gzip.NewWriter(outFile)
-	defer logs.CloseAndLogErr(zipWriter)
-
 	tarWriter := tar.NewWriter(zipWriter)
-	defer logs.CloseAndLogErr(tarWriter)
 
 	err = filepath.Walk(absolutePath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -48,7 +44,8 @@ func TarGzDir(absolutePath string) (string, error) {
 		return addToArchive(tarWriter, pathInArchive, path, info)
 	})
 
-	return targzPath, err
+	// Closing writes the last blocks, so an error here means a truncated archive.
+	return targzPath, errors.Join(err, tarWriter.Close(), zipWriter.Close(), outFile.Close())
 }
 
 func addToArchive(tarWriter *tar.Writer, pathInArchive string, path string, info os.FileInfo) error {
@@ -60,6 +57,8 @@ func addToArchive(tarWriter *tar.Writer, pathInArchive string, path string, info
 	if err != nil {
 		return err
 	}
+
+	defer logs.CloseAndLogErr(file)
 
 	stat, err := file.Stat()
 	if err != nil {

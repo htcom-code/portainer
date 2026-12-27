@@ -82,9 +82,8 @@ func TestGetRestoreSourcePath_NoDBFile(t *testing.T) {
 	err := os.WriteFile(filesystem.JoinPaths(dir, "other.file"), []byte("data"), 0o600)
 	require.NoError(t, err)
 
-	result, err := getRestoreSourcePath(dir)
-	require.NoError(t, err)
-	require.Equal(t, dir, result)
+	_, err = getRestoreSourcePath(dir)
+	require.ErrorIs(t, err, ErrDatabaseMissing)
 }
 
 func TestGetRestoreSourcePath_EmptyDir(t *testing.T) {
@@ -92,9 +91,8 @@ func TestGetRestoreSourcePath_EmptyDir(t *testing.T) {
 
 	dir := t.TempDir()
 
-	result, err := getRestoreSourcePath(dir)
-	require.NoError(t, err)
-	require.Equal(t, dir, result)
+	_, err := getRestoreSourcePath(dir)
+	require.ErrorIs(t, err, ErrDatabaseMissing)
 }
 
 func TestEncryptDecrypt_RoundTrip(t *testing.T) {

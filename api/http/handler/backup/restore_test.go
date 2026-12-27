@@ -7,19 +7,50 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/adminmonitor"
+	operations "github.com/portainer/portainer/api/backup"
+	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/offlinegate"
 	"github.com/portainer/portainer/api/http/security/setuptoken"
 	"github.com/portainer/portainer/api/internal/testhelpers"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	bolt "go.etcd.io/bbolt"
 )
+
+// databaseStore is a test datastore whose backup holds a real database, because
+// restore refuses an archive without one.
+type databaseStore struct {
+	dataservices.DataStore
+	database []byte
+}
+
+func (s databaseStore) BackupTo(w io.Writer) error {
+	_, err := w.Write(s.database)
+	return err
+}
+
+func withDatabase(t *testing.T, store dataservices.DataStore) dataservices.DataStore {
+	t.Helper()
+
+	path := filesystem.JoinPaths(t.TempDir(), "portainer.db")
+	db, err := bolt.Open(path, 0o600, nil)
+	require.NoError(t, err)
+	require.NoError(t, db.Close())
+
+	database, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	return databaseStore{DataStore: store, database: database}
+}
 
 func Test_restoreArchive_usingCombinationOfPasswords(t *testing.T) {
 	t.Parallel()
@@ -51,10 +82,10 @@ func Test_restoreArchive_usingCombinationOfPasswords(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			datastore := testhelpers.NewDatastore(
+			datastore := withDatabase(t, testhelpers.NewDatastore(
 				testhelpers.WithUsers([]portainer.User{}),
 				testhelpers.WithEdgeJobs([]portainer.EdgeJob{}),
-			)
+			))
 			adminMonitor := adminmonitor.New(time.Hour, datastore)
 
 			h := NewHandler(
@@ -129,10 +160,10 @@ func backup(t *testing.T, h *Handler, password string) []byte {
 
 func Test_restore_setupTokenGate(t *testing.T) {
 	t.Parallel()
-	datastore := testhelpers.NewDatastore(
+	datastore := withDatabase(t, testhelpers.NewDatastore(
 		testhelpers.WithUsers([]portainer.User{}),
 		testhelpers.WithEdgeJobs([]portainer.EdgeJob{}),
-	)
+	))
 	adminMonitor := adminmonitor.New(time.Hour, datastore)
 	h := NewHandler(
 		testhelpers.NewTestRequestBouncer(),
@@ -164,6 +195,42 @@ func Test_restore_setupTokenGate(t *testing.T) {
 		r.Header.Set(setuptoken.HeaderName, "secret-token")
 		require.Nil(t, h.restore(httptest.NewRecorder(), r))
 	})
+}
+
+func Test_restore_keepsInitializationTimeoutAfterFailure(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]func(t *testing.T) *http.Request{
+		"invalid payload": func(t *testing.T) *http.Request {
+			return httptest.NewRequest(http.MethodPost, "http://localhost/", strings.NewReader("x"))
+		},
+		"invalid archive": func(t *testing.T) *http.Request {
+			return prepareMultipartRequest(t, "", []byte("x"))
+		},
+	}
+
+	for name, newRequest := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			datastore := testhelpers.NewDatastore(testhelpers.WithUsers([]portainer.User{}))
+			adminMonitor := adminmonitor.New(200*time.Millisecond, datastore)
+			adminMonitor.Start(t.Context())
+
+			h := NewHandler(testhelpers.NewTestRequestBouncer(), datastore, offlinegate.NewOfflineGate(), t.TempDir(), func() {}, adminMonitor)
+
+			require.NotNil(t, h.restore(httptest.NewRecorder(), newRequest(t)))
+			require.Eventually(t, adminMonitor.WasInstanceDisabled, 5*time.Second, 10*time.Millisecond)
+		})
+	}
+}
+
+func Test_restore_archiveWithoutDatabaseIsABadRequest(t *testing.T) {
+	t.Parallel()
+
+	for _, err := range []error{operations.ErrDatabaseMissing, operations.ErrDatabaseInvalid, operations.ErrEncryptionKeyMissing} {
+		require.Equal(t, http.StatusBadRequest, restoreError(fmt.Errorf("restore: %w", err)).StatusCode)
+	}
 }
 
 func prepareMultipartRequest(t *testing.T, password string, file []byte) *http.Request {
