@@ -131,6 +131,8 @@ var ProtectedSettingsFields = []string{
 	"EnforceEdgeID",
 	"EdgePortainerURL",
 	"EnableEdgeComputeFeatures",
+	// From where the webhooks can be called.
+	"WebhooksFromPrivateNetworksOnly",
 }
 
 // argument is one tool argument and where its value goes in the request.

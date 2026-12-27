@@ -201,6 +201,8 @@ export interface Settings {
   AllowDeviceMappingForRegularUsers: boolean;
   AllowContainerCapabilitiesForRegularUsers: boolean;
   ForceSecureCookies: boolean;
+  /** Refuses webhook calls from public addresses */
+  WebhooksFromPrivateNetworksOnly?: boolean;
   /** Exposes the Model Context Protocol endpoint at /api/mcp */
   EnableMCPServer?: boolean;
   MCPSettings?: McpSettings;

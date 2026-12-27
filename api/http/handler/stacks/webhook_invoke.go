@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -21,10 +22,15 @@ import (
 // @param webhookID path string true "Stack identifier"
 // @success 200 "Success"
 // @failure 400 "Invalid request"
+// @failure 403 "The settings accept calls from private networks only"
 // @failure 409 "Autoupdate for the stack isn't available" or "Stack deployment is already in progress"
 // @failure 500 "Server error"
 // @router /stacks/webhooks/{webhookID} [post]
 func (handler *Handler) webhookInvoke(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
+	if httpErr := security.CheckWebhookOrigin(r, handler.DataStore, handler.TrustedProxies); httpErr != nil {
+		return httpErr
+	}
+
 	webhookID, err := retrieveUUIDRouteVariableValue(r, "webhookID")
 	if err != nil {
 		return httperror.BadRequest("Invalid webhook identifier route variable", err)

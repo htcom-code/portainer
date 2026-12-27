@@ -5056,6 +5056,11 @@ definitions:
         description: The duration of a user session
         example: 5m
         type: string
+      WebhooksFromPrivateNetworksOnly:
+        description: WebhooksFromPrivateNetworksOnly refuses webhook calls
+          from public addresses
+        example: false
+        type: boolean
     type: object
   portainer.Source:
     properties:
@@ -6655,6 +6660,12 @@ definitions:
         description: The duration of a user session
         example: 5m
         type: string
+      WebhooksFromPrivateNetworksOnly:
+        description: WebhooksFromPrivateNetworksOnly refuses webhook calls
+          from public addresses. Behind a reverse proxy it needs --trusted-proxies,
+          without which all calls through the proxy are refused
+        example: false
+        type: boolean
     type: object
   sources.ConnectionTestResult:
     properties:

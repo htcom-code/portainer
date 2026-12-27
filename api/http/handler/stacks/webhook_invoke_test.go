@@ -16,7 +16,7 @@ import (
 
 func TestHandler_webhookInvoke(t *testing.T) {
 	t.Parallel()
-	_, store := datastore.MustNewTestStore(t, false, true)
+	_, store := datastore.MustNewTestStore(t, true, true)
 
 	webhookID := newGuidString(t)
 	err := store.StackService.Create(&portainer.Stack{
@@ -50,6 +50,35 @@ func TestHandler_webhookInvoke(t *testing.T) {
 		h.ServeHTTP(w, req)
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
+}
+
+func TestHandler_webhookInvoke_PrivateNetworksOnly(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, true, true)
+
+	settings, err := store.SettingsService.Settings()
+	require.NoError(t, err)
+	settings.WebhooksFromPrivateNetworksOnly = true
+	require.NoError(t, store.SettingsService.UpdateSettings(settings))
+
+	webhookID := newGuidString(t)
+	require.NoError(t, store.StackService.Create(&portainer.Stack{ID: 1, AutoUpdate: &portainer.AutoUpdateSettings{Webhook: webhookID}}))
+
+	h := NewHandler(testhelpers.NewTestRequestBouncer(), nil)
+	h.DataStore = store
+
+	call := func(remoteAddr string) int {
+		r := newRequest(webhookID)
+		r.RemoteAddr = remoteAddr
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+
+		return w.Code
+	}
+
+	assert.Equal(t, http.StatusForbidden, call("203.0.113.5:1234"))
+	assert.Equal(t, http.StatusNoContent, call("192.168.1.20:1234"))
 }
 
 func newGuidString(t *testing.T) string {

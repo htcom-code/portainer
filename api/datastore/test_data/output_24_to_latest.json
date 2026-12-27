@@ -667,7 +667,8 @@
     "SnapshotInterval": "5m",
     "TemplatesURL": "",
     "TrustOnFirstConnect": false,
-    "UserSessionTimeout": "8h"
+    "UserSessionTimeout": "8h",
+    "WebhooksFromPrivateNetworksOnly": false
   },
   "snapshots": [
     {

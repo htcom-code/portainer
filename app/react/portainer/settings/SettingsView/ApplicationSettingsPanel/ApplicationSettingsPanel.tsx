@@ -9,6 +9,7 @@ import { Widget } from '@@/Widget';
 import { LoadingButton } from '@@/buttons';
 import { FormControl } from '@@/form-components/FormControl';
 import { Input } from '@@/form-components/Input';
+import { SwitchField } from '@@/form-components/SwitchField';
 
 import { type Settings } from '../../types';
 
@@ -35,6 +36,8 @@ export function ApplicationSettingsPanel({
     logo: settings.LogoURL,
     snapshotInterval: settings.SnapshotInterval,
     templatesUrl: settings.TemplatesURL,
+    webhooksFromPrivateNetworksOnly:
+      !!settings.WebhooksFromPrivateNetworksOnly,
   };
 
   return (
@@ -61,6 +64,7 @@ export function ApplicationSettingsPanel({
         CustomLoginBanner: values.loginBanner,
         TemplatesURL: values.templatesUrl,
         EdgeAgentCheckinInterval: values.edgeAgentCheckinInterval,
+        WebhooksFromPrivateNetworksOnly: values.webhooksFromPrivateNetworksOnly,
       },
       {
         onSuccess(settings) {
@@ -103,6 +107,27 @@ function InnerForm({ isLoading }: { isLoading: boolean }) {
       <ScreenBannerFieldset />
 
       <TemplatesUrlSection />
+
+      <div className="form-group">
+        <div className="col-sm-12">
+          <SwitchField
+            labelClass="col-sm-3 col-lg-2"
+            data-cy="settings-webhooksPrivateOnlySwitch"
+            label="Webhooks from private networks only"
+            checked={values.webhooksFromPrivateNetworksOnly}
+            name="webhooksFromPrivateNetworksOnly"
+            onChange={(checked) =>
+              setFieldValue('webhooksFromPrivateNetworksOnly', checked)
+            }
+          />
+        </div>
+
+        <div className="col-sm-12 text-muted small mt-2">
+          Refuses calls to stack and service webhooks from public addresses.
+          Behind a reverse proxy, declare it with the --trusted-proxies flag:
+          otherwise all calls through it are refused.
+        </div>
+      </div>
 
       <div className="form-group">
         <div className="col-sm-12">
