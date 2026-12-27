@@ -24,6 +24,8 @@ func newTestHandler(t *testing.T) *Handler {
 	service.RecordAuth(audit.AuthLog{Type: audit.AuthSuccess, Context: portainer.AuthenticationInternal, Username: "admin", Origin: "192.0.2.1"})
 	service.RecordAuth(audit.AuthLog{Type: audit.AuthFailure, Context: portainer.AuthenticationOAuth, Username: "=cmd()", Origin: "192.0.2.2"})
 
+	service.RecordActivity(audit.ActivityLog{Username: "admin", Context: "=env", Action: "POST /stacks/1/stop", Status: 200, Channel: audit.ChannelAPI, APIKeyName: "ci", Origin: "192.0.2.1"})
+
 	return NewHandler(testhelpers.NewTestRequestBouncer(), service)
 }
 
@@ -73,4 +75,27 @@ func TestAuthLogs_Unavailable(t *testing.T) {
 
 	h := NewHandler(testhelpers.NewTestRequestBouncer(), nil)
 	require.Equal(t, http.StatusInternalServerError, get(h, "/useractivity/authlogs").Code)
+}
+
+func TestActivityLogs(t *testing.T) {
+	t.Parallel()
+
+	h := newTestHandler(t)
+
+	w := get(h, "/useractivity/logs?limit=10&keyword=stacks")
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var result activityLogsResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &result))
+	require.Equal(t, 1, result.TotalCount)
+	require.Equal(t, "POST /stacks/1/stop", result.Logs[0].Action)
+
+	require.Equal(t, http.StatusBadRequest, get(h, "/useractivity/logs?limit=x").Code)
+
+	w = get(h, "/useractivity/logs.csv")
+	require.Equal(t, http.StatusOK, w.Code)
+
+	rows, err := csv.NewReader(w.Body).ReadAll()
+	require.NoError(t, err)
+	require.Equal(t, []string{"admin", "'=env", "POST /stacks/1/stop", "200", "api", "ci", "192.0.2.1"}, rows[1][1:])
 }

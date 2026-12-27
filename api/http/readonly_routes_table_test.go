@@ -192,6 +192,8 @@ var readOnlyRoutes = map[string]routeClass{
 	"/api/users":                        read,
 	"/api/useractivity/authlogs":        read,
 	"/api/useractivity/authlogs.csv":    read,
+	"/api/useractivity/logs":            read,
+	"/api/useractivity/logs.csv":        read,
 	"/api/users/admin/check":            public,
 	"/api/users/me":                     read,
 	"/api/users/{id}":                   read,

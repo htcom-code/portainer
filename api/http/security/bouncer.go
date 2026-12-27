@@ -11,6 +11,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/apikey"
+	"github.com/portainer/portainer/api/audit"
 	"github.com/portainer/portainer/api/dataservices"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/pkg/featureflags"
@@ -418,6 +419,9 @@ func (bouncer *RequestBouncer) mwAuthenticateFirst(tokenLookups []tokenLookup, n
 			return
 		}
 
+		// Before the checks below, so that a refused request is recorded with its user
+		audit.SetActor(r.Context(), token)
+
 		// The one place where a read-only API key is held to reading, for the
 		// whole API: every authenticated route passes here.
 		if token.ReadOnly {
@@ -548,8 +552,10 @@ func (bouncer *RequestBouncer) apiKeyLookup(r *http.Request) (*portainer.ScopedT
 			Username: user.Username,
 			Role:     user.Role,
 		},
-		Scope:    portainer.DefaultTokenScope,
-		ReadOnly: apiKey.ReadOnly,
+		Scope:      portainer.DefaultTokenScope,
+		ReadOnly:   apiKey.ReadOnly,
+		APIKeyID:   apiKey.ID,
+		APIKeyName: apiKey.Description,
 	}
 	if _, _, err := bouncer.jwtService.GenerateToken(tokenData.TokenData); err != nil {
 		log.Debug().Err(err).Msg("Failed to generate token")

@@ -42,6 +42,11 @@ func NewHandler(bouncer security.BouncerService, auditService *audit.Service) *H
 	h.Handle("/useractivity/authlogs.csv",
 		bouncer.AdminAccess(httperror.LoggerHandler(h.authLogsCSV))).Methods(http.MethodGet)
 
+	h.Handle("/useractivity/logs",
+		bouncer.AdminAccess(httperror.LoggerHandler(h.activityLogs))).Methods(http.MethodGet)
+	h.Handle("/useractivity/logs.csv",
+		bouncer.AdminAccess(httperror.LoggerHandler(h.activityLogsCSV))).Methods(http.MethodGet)
+
 	return h
 }
 
@@ -95,10 +100,6 @@ func (handler *Handler) authLogsCSV(w http.ResponseWriter, r *http.Request) *htt
 		return httpErr
 	}
 
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", "attachment; filename=authentication-logs.csv")
-
-	writer := csv.NewWriter(w)
 	rows := [][]string{{"Time", "Origin", "Context", "User", "Result"}}
 	for _, entry := range logs {
 		rows = append(rows, []string{
@@ -110,12 +111,19 @@ func (handler *Handler) authLogsCSV(w http.ResponseWriter, r *http.Request) *htt
 		})
 	}
 
-	// The status is already sent, so an error can only be logged
-	if err := writer.WriteAll(rows); err != nil {
-		log.Warn().Err(err).Msg("failed to send the authentication logs")
-	}
+	writeCSV(w, "authentication-logs.csv", rows)
 
 	return nil
+}
+
+func writeCSV(w http.ResponseWriter, filename string, rows [][]string) {
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename="+filename)
+
+	// The status is already sent, so an error can only be logged
+	if err := csv.NewWriter(w).WriteAll(rows); err != nil {
+		log.Warn().Err(err).Str("filename", filename).Msg("failed to send the logs")
+	}
 }
 
 func (handler *Handler) find(r *http.Request) ([]audit.AuthLog, int, *httperror.HandlerError) {
