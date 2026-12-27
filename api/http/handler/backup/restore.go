@@ -44,7 +44,6 @@ func (h *Handler) restore(w http.ResponseWriter, r *http.Request) *httperror.Han
 	if initialized {
 		return httperror.BadRequest("Cannot restore already initialized instance", errors.New("system already initialized"))
 	}
-	h.adminMonitor.Stop()
 
 	var payload restorePayload
 	err = decodeForm(r, &payload)
@@ -58,14 +57,21 @@ func (h *Handler) restore(w http.ResponseWriter, r *http.Request) *httperror.Han
 		return restoreError(err)
 	}
 
+	// Only stopped now: a rejected or failed restore must not lift the time limit
+	// for initializing the instance.
+	h.adminMonitor.Stop()
+
 	return nil
 }
 
 // restoreError maps a restore failure to the right status code. A backup that does
-// not match this server's fips mode is a bad request, not a server error.
+// this server cannot use is a bad request, not a server error.
 func restoreError(err error) *httperror.HandlerError {
 	switch {
 	case errors.Is(err, operations.ErrPasswordRequiredInFIPSMode),
+		errors.Is(err, operations.ErrDatabaseMissing),
+		errors.Is(err, operations.ErrDatabaseInvalid),
+		errors.Is(err, operations.ErrEncryptionKeyMissing),
 		errors.Is(err, crypto.ErrNonFIPSEncryptedFileInFIPSMode),
 		errors.Is(err, crypto.ErrFIPSEncryptedFileInNonFIPSMode),
 		errors.Is(err, crypto.ErrNonFIPSApprovedEncryptionInFIPSMode):

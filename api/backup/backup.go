@@ -1,6 +1,7 @@
 package backup
 
 import (
+	stderrors "errors"
 	"fmt"
 	"os"
 	"time"
@@ -46,6 +47,17 @@ func CreateBackupArchive(password string, gate *offlinegate.OfflineGate, datasto
 		return "", err
 	}
 
+	archivePath, err := archiveDir(backupDirPath, password)
+	if err != nil {
+		removeBackupDir(backupDirPath)
+
+		return "", err
+	}
+
+	return archivePath, nil
+}
+
+func archiveDir(backupDirPath string, password string) (string, error) {
 	archivePath, err := archive.TarGzDir(backupDirPath)
 	if err != nil {
 		return "", errors.Wrap(err, "Failed to make an archive")
@@ -61,7 +73,14 @@ func CreateBackupArchive(password string, gate *offlinegate.OfflineGate, datasto
 	return archivePath, nil
 }
 
-func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore dataservices.DataStore, filestorePath string) (string, error) {
+// removeBackupDir removes the files of a failed backup, which include the database and keys.
+func removeBackupDir(path string) {
+	if err := os.RemoveAll(path); err != nil {
+		log.Warn().Err(err).Str("path", path).Msg("failed to remove the files of a failed backup")
+	}
+}
+
+func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore dataservices.DataStore, filestorePath string) (_ string, err error) {
 	unlock := gate.Lock()
 	defer unlock()
 
@@ -69,6 +88,11 @@ func backupDatabaseAndFilesystem(gate *offlinegate.OfflineGate, datastore datase
 	if err := os.MkdirAll(backupDirPath, rwxr__r__); err != nil {
 		return "", errors.Wrap(err, "Failed to create backup dir")
 	}
+	defer func() {
+		if err != nil {
+			removeBackupDir(backupDirPath)
+		}
+	}()
 
 	// new export
 	exportFilename := filesystem.JoinPaths(backupDirPath, fmt.Sprintf("export-%d.json", time.Now().Unix()))
@@ -119,5 +143,9 @@ func encrypt(path string, passphrase string) (string, error) {
 		return "", err
 	}
 
-	return outFileName, crypto.AesEncrypt(in, out, []byte(passphrase))
+	if err := stderrors.Join(crypto.AesEncrypt(in, out, []byte(passphrase)), out.Close()); err != nil {
+		return "", err
+	}
+
+	return outFileName, nil
 }

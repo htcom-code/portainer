@@ -198,6 +198,17 @@ func (connection *DbConnection) Open() error {
 	return nil
 }
 
+// CheckFile verifies that the file at path is a database that can be opened.
+// It does not change the file.
+func CheckFile(path string) error {
+	db, err := bolt.Open(path, 0o600, &bolt.Options{Timeout: time.Second, ReadOnly: true})
+	if err != nil {
+		return err
+	}
+
+	return db.Close()
+}
+
 // Close closes the BoltDB database.
 // Safe to being called multiple times.
 func (connection *DbConnection) Close() error {
