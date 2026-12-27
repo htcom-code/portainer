@@ -109,6 +109,43 @@ func (c *ContainerService) Recreate(ctx context.Context, endpoint *portainer.End
 		}
 	}
 
+	restore := true
+	renamed := false
+	disconnected := make(map[string]*network.EndpointSettings)
+
+	// From here on the current container is down, so the rest has to finish even when
+	// the request is canceled, for example because the browser is closed.
+	ctx = context.WithoutCancel(ctx)
+
+	// Registered before the first change, because each of the steps can fail
+	defer func() {
+		if !restore {
+			return
+		}
+
+		log.Debug().Str("container_id", containerId).Str("container", container.Name).Msg("restoring the container")
+
+		if renamed {
+			if err := cli.ContainerRename(ctx, containerId, container.Name); err != nil {
+				log.Warn().Err(err).Msg("failure to rename container")
+			}
+		}
+
+		for _, network := range disconnected {
+			if err := cli.NetworkConnect(ctx, network.NetworkID, containerId, network); err != nil {
+				log.Warn().Err(err).Msg("failure to connect container to network")
+			}
+		}
+
+		if container.State != nil && !container.State.Running {
+			return
+		}
+
+		if err := cli.ContainerStart(ctx, containerId, dockercontainer.StartOptions{}); err != nil {
+			log.Warn().Err(err).Msg("failure to start container")
+		}
+	}()
+
 	// 2. stop the current container
 	log.Debug().Str("container_id", containerId).Msg("starting to stop the container")
 	if err := cli.ContainerStop(ctx, containerId, dockercontainer.StopOptions{}); err != nil {
@@ -120,6 +157,7 @@ func (c *ContainerService) Recreate(ctx context.Context, endpoint *portainer.End
 	if err := cli.ContainerRename(ctx, containerId, container.Name+"-old"); err != nil {
 		return nil, errors.Wrap(err, "rename container error")
 	}
+	renamed = true
 
 	initialNetwork := network.NetworkingConfig{
 		EndpointsConfig: make(map[string]*network.EndpointSettings),
@@ -131,6 +169,7 @@ func (c *ContainerService) Recreate(ctx context.Context, endpoint *portainer.End
 		if err := cli.NetworkDisconnect(ctx, network.NetworkID, containerId, true); err != nil {
 			return nil, errors.Wrap(err, "disconnect network from old container error")
 		}
+		disconnected[name] = network
 
 		// 5. get the first network attached to the current container
 		if len(initialNetwork.EndpointsConfig) == 0 {
@@ -139,29 +178,6 @@ func (c *ContainerService) Recreate(ctx context.Context, endpoint *portainer.End
 			initialNetwork.EndpointsConfig[name] = network
 		}
 	}
-
-	restore := true
-
-	defer func() {
-		if !restore {
-			return
-		}
-
-		log.Debug().Str("container_id", containerId).Str("container", container.Name).Msg("restoring the container")
-		if err := cli.ContainerRename(ctx, containerId, container.Name); err != nil {
-			log.Warn().Err(err).Msg("failure to rename container")
-		}
-
-		for _, network := range container.NetworkSettings.Networks {
-			if err := cli.NetworkConnect(ctx, network.NetworkID, containerId, network); err != nil {
-				log.Warn().Err(err).Msg("failure to connect container to network")
-			}
-		}
-
-		if err := cli.ContainerStart(ctx, containerId, dockercontainer.StartOptions{}); err != nil {
-			log.Warn().Err(err).Msg("failure to start container")
-		}
-	}()
 
 	log.Debug().Str("container", strings.Split(container.Name, "/")[1]).Msg("starting to create a new container")
 
