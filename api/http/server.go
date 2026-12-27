@@ -270,6 +270,7 @@ func (server *Server) Start(ctx context.Context) error {
 	stackHandler.SwarmStackManager = server.SwarmStackManager
 	stackHandler.ComposeStackManager = server.ComposeStackManager
 	stackHandler.StackDeployer = server.StackDeployer
+	stackHandler.TrustedProxies = server.TrustedProxies
 
 	var storybookHandler = storybook.NewHandler(server.AssetsPath)
 
@@ -316,6 +317,7 @@ func (server *Server) Start(ctx context.Context) error {
 	var webhookHandler = webhooks.NewHandler(requestBouncer)
 	webhookHandler.DataStore = server.DataStore
 	webhookHandler.DockerClientFactory = server.DockerClientFactory
+	webhookHandler.TrustedProxies = server.TrustedProxies
 
 	// MCP tools call the API through the complete handler chain, which only
 	// exists once every handler does: the dispatcher is bound to it below.

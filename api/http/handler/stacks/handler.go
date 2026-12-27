@@ -3,6 +3,7 @@ package stacks
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -46,6 +47,7 @@ type Handler struct {
 	KubernetesClientFactory *cli.ClientFactory
 	SourceScheduler         *scheduling.SourceScheduler
 	StackDeployer           deployments.StackDeployer
+	TrustedProxies          []*net.IPNet
 	teardownService         teardown.Service
 }
 

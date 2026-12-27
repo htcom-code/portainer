@@ -69,6 +69,13 @@ peer and `X-Forwarded-For` from none, which is what earlier versions did: existi
 proxy keep working without the flag. Set it whenever Portainer can also be reached without going through
 the gateway.
 
+**Webhooks from private networks only.** With this application setting, calls to stack and service webhooks
+from public addresses are refused with 403. Behind a gateway it needs `--trusted-proxies`: without it the
+address of the caller is not known and every call that the gateway forwards is refused. The gateway has to
+send `X-Forwarded-For` or `Forwarded`; a call through a declared gateway without them is refused as well. A
+gateway that is neither declared nor sends such a header cannot be recognized: its calls count as coming
+from the address of the gateway.
+
 **Trusted origins.** Needed when the gateway changes the `Host` header (see below): browsers send
 `Origin: https://gateway.example.com`, which then no longer matches the host Portainer sees, and
 state-changing requests are refused with 403.

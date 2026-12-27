@@ -1,6 +1,7 @@
 package webhooks
 
 import (
+	"net"
 	"net/http"
 
 	"github.com/portainer/portainer/api/dataservices"
@@ -17,6 +18,7 @@ type Handler struct {
 	requestBouncer      security.BouncerService
 	DataStore           dataservices.DataStore
 	DockerClientFactory *dockerclient.ClientFactory
+	TrustedProxies      []*net.IPNet
 }
 
 // NewHandler creates a handler to manage webhooks operations.

@@ -71,6 +71,8 @@ type settingsUpdatePayload struct {
 	EdgePortainerURL *string `json:"EdgePortainerURL"`
 	// ForceSecureCookies forces the Secure attribute on auth cookies regardless of the detected scheme
 	ForceSecureCookies *bool `example:"false"`
+	// WebhooksFromPrivateNetworksOnly refuses webhook calls from public addresses. Behind a reverse proxy it needs --trusted-proxies, without which all calls through the proxy are refused
+	WebhooksFromPrivateNetworksOnly *bool `example:"false"`
 	// EnableMCPServer exposes the Model Context Protocol endpoint at /api/mcp
 	EnableMCPServer *bool `example:"false"`
 	// MCPSettings configures what the MCP endpoint offers; only the fields that are present are changed
@@ -354,6 +356,7 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 	settings.TrustOnFirstConnect = *cmp.Or(payload.TrustOnFirstConnect, &settings.TrustOnFirstConnect)
 	settings.EnforceEdgeID = *cmp.Or(payload.EnforceEdgeID, &settings.EnforceEdgeID)
 	settings.EdgePortainerURL = *cmp.Or(payload.EdgePortainerURL, &settings.EdgePortainerURL)
+	settings.WebhooksFromPrivateNetworksOnly = *cmp.Or(payload.WebhooksFromPrivateNetworksOnly, &settings.WebhooksFromPrivateNetworksOnly)
 	settings.ForceSecureCookies = *cmp.Or(payload.ForceSecureCookies, &settings.ForceSecureCookies)
 	settings.EnableMCPServer = *cmp.Or(payload.EnableMCPServer, &settings.EnableMCPServer)
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/registryutils"
 	"github.com/portainer/portainer/api/logs"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -26,9 +27,14 @@ import (
 // @param id path string true "Webhook token"
 // @success 202 "Webhook executed"
 // @failure 400
+// @failure 403 "The settings accept calls from private networks only"
 // @failure 500
 // @router /webhooks/{id} [post]
 func (handler *Handler) webhookExecute(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
+	if httpErr := security.CheckWebhookOrigin(r, handler.DataStore, handler.TrustedProxies); httpErr != nil {
+		return httpErr
+	}
+
 	webhookToken, err := request.RetrieveRouteVariableValue(r, "token")
 	if err != nil {
 		return httperror.InternalServerError("Invalid service id parameter", err)

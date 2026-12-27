@@ -1326,6 +1326,9 @@ type (
 		// Enable when Portainer runs behind a TLS-terminating proxy.
 		ForceSecureCookies bool `json:"ForceSecureCookies" example:"false"`
 
+		// WebhooksFromPrivateNetworksOnly refuses webhook calls from public addresses.
+		WebhooksFromPrivateNetworksOnly bool `json:"WebhooksFromPrivateNetworksOnly" example:"false"`
+
 		// EnableMCPServer exposes the Model Context Protocol endpoint at /api/mcp.
 		EnableMCPServer bool `json:"EnableMCPServer" example:"false"`
 		// MCPSettings configures what the MCP endpoint offers.
