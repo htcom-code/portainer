@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/audit"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/http/proxy"
 	"github.com/portainer/portainer/api/http/proxy/factory/kubernetes"
@@ -26,7 +27,9 @@ type Handler struct {
 	OAuthService  portainer.OAuthService
 	OAuthStates   *oauth.StateStore
 	// TrustedProxies are the proxies whose X-Forwarded-Proto is believed. Empty: any peer, as before
-	TrustedProxies              []*net.IPNet
+	TrustedProxies []*net.IPNet
+	// AuditService records the logins. nil records nothing
+	AuditService                *audit.Service
 	ProxyManager                *proxy.Manager
 	KubernetesTokenCacheManager *kubernetes.TokenCacheManager
 	KubernetesClientFactory     *cli.ClientFactory
@@ -47,9 +50,9 @@ func NewHandler(bouncer security.BouncerService, rateLimiter *security.RateLimit
 	h.Handle("/auth/oauth/login",
 		rateLimiter.LimitAccess(bouncer.PublicAccess(httperror.LoggerHandler(h.oauthLogin)))).Methods(http.MethodGet)
 	h.Handle("/auth/oauth/validate",
-		rateLimiter.LimitAccess(bouncer.PublicAccess(httperror.LoggerHandler(h.validateOAuth)))).Methods(http.MethodPost)
+		rateLimiter.LimitAccess(bouncer.PublicAccess(h.recordLogin(h.validateOAuth)))).Methods(http.MethodPost)
 	h.Handle("/auth",
-		rateLimiter.LimitAccess(bouncer.PublicAccess(httperror.LoggerHandler(h.authenticate)))).Methods(http.MethodPost)
+		rateLimiter.LimitAccess(bouncer.PublicAccess(h.recordLogin(h.authenticate)))).Methods(http.MethodPost)
 	h.Handle("/auth/logout",
 		bouncer.PublicAccess(httperror.LoggerHandler(h.logout))).Methods(http.MethodPost)
 

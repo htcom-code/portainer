@@ -12,6 +12,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/apikey"
+	"github.com/portainer/portainer/api/audit"
 	"github.com/portainer/portainer/api/chisel"
 	"github.com/portainer/portainer/api/cli"
 	"github.com/portainer/portainer/api/crypto"
@@ -58,6 +59,7 @@ import (
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 	"github.com/portainer/portainer/pkg/libstack/compose"
 	libswarm "github.com/portainer/portainer/pkg/libstack/swarm"
+	"github.com/portainer/portainer/pkg/schedule"
 	"github.com/portainer/portainer/pkg/validate"
 
 	"github.com/google/uuid"
@@ -165,6 +167,29 @@ func initDataStore(flags *portainer.CLIFlags, secretKey []byte, fileService port
 	}()
 
 	return store
+}
+
+// initAuditService opens the audit database and removes old records for as long as ctx
+// is active. Portainer also works without it: then nothing is recorded.
+func initAuditService(ctx context.Context, dataPath string, encryptionKey []byte) *audit.Service {
+	service, err := audit.Open(dataPath, encryptionKey)
+	if err != nil {
+		log.Error().Err(err).Msg("failed to open the audit database, sign-ins are not recorded")
+		return nil
+	}
+
+	removeOld := func() {
+		if err := service.DeleteOlderThan(audit.DefaultRetention); err != nil {
+			log.Error().Err(err).Msg("failed to remove old audit records")
+		}
+	}
+
+	go func() {
+		removeOld()
+		schedule.RunOnInterval(ctx, time.Hour, removeOld, func() { logs.CloseAndLogErr(service) })
+	}()
+
+	return service
 }
 
 // checkDBSchemaServerVersionMatch checks if the server version matches the db scehma version
@@ -675,6 +700,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		TrustedOrigins:              trustedOrigins,
 		TrustedProxies:              trustedProxies,
 		SetupToken:                  setupToken,
+		AuditService:                initAuditService(shutdownCtx, *flags.Data, encryptionKey),
 	}
 }
 

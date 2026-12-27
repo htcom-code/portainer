@@ -12,6 +12,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/adminmonitor"
 	"github.com/portainer/portainer/api/apikey"
+	"github.com/portainer/portainer/api/audit"
 	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/docker"
@@ -52,6 +53,7 @@ import (
 	"github.com/portainer/portainer/api/http/handler/teams"
 	"github.com/portainer/portainer/api/http/handler/templates"
 	"github.com/portainer/portainer/api/http/handler/upload"
+	"github.com/portainer/portainer/api/http/handler/useractivity"
 	"github.com/portainer/portainer/api/http/handler/users"
 	"github.com/portainer/portainer/api/http/handler/webhooks"
 	"github.com/portainer/portainer/api/http/handler/websocket"
@@ -123,6 +125,7 @@ type Server struct {
 	TrustedOrigins              []string
 	TrustedProxies              []*net.IPNet
 	SetupToken                  string
+	AuditService                *audit.Service
 }
 
 // Start starts the HTTP server
@@ -149,6 +152,7 @@ func (server *Server) Start(ctx context.Context) error {
 	authHandler.KubernetesTokenCacheManager = kubernetesTokenCacheManager
 	authHandler.OAuthService = server.OAuthService
 	authHandler.TrustedProxies = server.TrustedProxies
+	authHandler.AuditService = server.AuditService
 
 	adminMonitor := adminmonitor.New(5*time.Minute, server.DataStore)
 	adminMonitor.Start(ctx)
@@ -362,6 +366,7 @@ func (server *Server) Start(ctx context.Context) error {
 		TeamMembershipHandler:  teamMembershipHandler,
 		TemplatesHandler:       templatesHandler,
 		UploadHandler:          uploadHandler,
+		UserActivityHandler:    useractivity.NewHandler(requestBouncer, server.AuditService),
 		UserHandler:            userHandler,
 		WebSocketHandler:       websocketHandler,
 		WebhookHandler:         webhookHandler,

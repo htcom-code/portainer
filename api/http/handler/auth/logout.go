@@ -5,9 +5,11 @@ import (
 	"strconv"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/audit"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/logoutcontext"
+	"github.com/portainer/portainer/pkg/libhttp"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/response"
 )
@@ -37,6 +39,13 @@ func (handler *Handler) logout(w http.ResponseWriter, r *http.Request) *httperro
 		handler.KubernetesClientFactory.ClearUserClientCache(strconv.Itoa(int(tokenData.ID)))
 		logoutcontext.Cancel(tokenData.Token)
 		handler.bouncer.RevokeJWT(tokenData.Token)
+
+		handler.AuditService.RecordAuth(audit.AuthLog{
+			Type:     audit.Logout,
+			UserID:   tokenData.ID,
+			Username: tokenData.Username,
+			Origin:   libhttp.ClientIP(r, handler.TrustedProxies),
+		})
 	}
 
 	var settings *portainer.Settings

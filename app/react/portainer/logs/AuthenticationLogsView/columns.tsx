@@ -23,10 +23,24 @@ const activityTypesProps = {
   [ActivityType.Logout]: { label: 'Logout', icon: undefined, mode: undefined },
 } as const;
 
+// The filters list every value and not only those on the page, because the server filters.
+export const contextOptions = [
+  AuthMethodType.Internal,
+  AuthMethodType.LDAP,
+  AuthMethodType.OAuth,
+].map((value) => ({ value, label: AuthMethodType[value] }));
+
+export const typeOptions = [
+  ActivityType.AuthSuccess,
+  ActivityType.AuthFailure,
+  ActivityType.Logout,
+].map((value) => ({ value, label: activityTypesProps[value].label }));
+
 const columnHelper = createColumnHelper<AuthLog>();
 
 export const columns = [
   columnHelper.accessor('timestamp', {
+    id: 'Timestamp',
     header: 'Time',
     cell: ({ getValue }) => {
       const value = getValue();
@@ -34,26 +48,36 @@ export const columns = [
     },
   }),
   columnHelper.accessor('origin', {
+    id: 'Origin',
     header: 'Origin',
   }),
   columnHelper.accessor(({ context }) => AuthMethodType[context] || '', {
+    id: 'Context',
     header: 'Context',
     enableColumnFilter: true,
     filterFn: multiple,
     meta: {
-      filter: filterHOC('Filter'),
+      filter: filterHOC('Filter by context', () =>
+        contextOptions.map(({ label }) => label)
+      ),
     },
   }),
   columnHelper.accessor('username', {
+    id: 'Username',
     header: 'User',
+    // The server does not record a name that no user has
+    cell: ({ getValue }) => getValue() || 'Unknown user',
   }),
 
   columnHelper.accessor((item) => activityTypesProps[item.type].label, {
+    id: 'Type',
     header: 'Result',
     enableColumnFilter: true,
     filterFn: multiple,
     meta: {
-      filter: filterHOC('Filter'),
+      filter: filterHOC('Filter by result', () =>
+        typeOptions.map(({ label }) => label)
+      ),
     },
     cell({ row: { original: item } }) {
       const props = activityTypesProps[item.type];

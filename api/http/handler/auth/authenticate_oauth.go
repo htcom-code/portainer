@@ -267,6 +267,9 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
+	attempt := attemptOf(r)
+	attempt.method = portainer.AuthenticationOAuth
+
 	settings, handlerErr := handler.oauthSettings()
 	if handlerErr != nil {
 		return handlerErr
@@ -319,6 +322,9 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 		return httperror.Forbidden("The identity returned by the OAuth provider was rejected", httperrors.ErrUnauthorized)
 	}
 
+	// The name that the provider vouches for, in case it is refused
+	attempt.username = info.Username
+
 	var user *portainer.User
 	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 		var err error
@@ -328,6 +334,8 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 	}); err != nil {
 		return response.TxErrorResponse(err)
 	}
+
+	attempt.setUser(user)
 
 	return handler.writeToken(w, r, user, false, settings)
 }

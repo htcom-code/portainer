@@ -49,6 +49,7 @@ import (
 	"github.com/portainer/portainer/api/http/handler/teams"
 	"github.com/portainer/portainer/api/http/handler/templates"
 	"github.com/portainer/portainer/api/http/handler/upload"
+	"github.com/portainer/portainer/api/http/handler/useractivity"
 	"github.com/portainer/portainer/api/http/handler/users"
 	"github.com/portainer/portainer/api/http/handler/webhooks"
 	"github.com/portainer/portainer/api/http/handler/websocket"
@@ -164,6 +165,7 @@ func newRouteWalkHandler(t *testing.T) *handler.Handler {
 		TeamHandler:            teams.NewHandler(bouncer),
 		TemplatesHandler:       templates.NewHandler(bouncer),
 		UploadHandler:          upload.NewHandler(bouncer),
+		UserActivityHandler:    useractivity.NewHandler(bouncer, nil),
 		UserHandler:            users.NewHandler(bouncer, rateLimiter, nil, nil),
 		WebSocketHandler:       websocket.NewHandler(nil, bouncer),
 		WebhookHandler:         webhooks.NewHandler(bouncer),

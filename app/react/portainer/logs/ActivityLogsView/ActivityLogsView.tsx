@@ -12,7 +12,7 @@ import { useExportMutation } from './useExportMutation';
 import { FilterBar } from './FilterBar';
 
 export function ActivityLogsView() {
-  const exportMutation = useExportMutation();
+  const exportMutation = useExportMutation('/useractivity/logs.csv');
   const [range, setRange] = useState<
     { start: Date; end: Date | null } | undefined
   >(undefined);
@@ -52,6 +52,8 @@ export function ActivityLogsView() {
                 value={range}
                 onChange={setRange}
                 onExport={handleExport}
+                retentionText="Portainer user activity logs have a maximum retention of 7 days."
+                data-cy="activity-logs-export-csv-button"
               />
             </div>
           </div>

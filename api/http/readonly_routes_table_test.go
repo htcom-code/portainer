@@ -190,6 +190,8 @@ var readOnlyRoutes = map[string]routeClass{
 	"/api/templates/helm":                                                         read, // fetches the index of the repository that the query names
 	"/api/templates/helm/{command:chart|values|readme}":                           read, // fetches a chart from the repository that the query names
 	"/api/users":                        read,
+	"/api/useractivity/authlogs":        read,
+	"/api/useractivity/authlogs.csv":    read,
 	"/api/users/admin/check":            public,
 	"/api/users/me":                     read,
 	"/api/users/{id}":                   read,

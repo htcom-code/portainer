@@ -3,17 +3,15 @@ import { saveAs } from 'file-saver';
 
 import axios, { parseAxiosError } from '@/portainer/services/axios/axios';
 
-import { Query } from './useActivityLogs';
-
-export function useExportMutation() {
+export function useExportMutation(path: string) {
   return useMutation({
-    mutationFn: exportActivityLogs,
+    mutationFn: (query: object) => exportLogs(path, query),
   });
 }
 
-async function exportActivityLogs(query: Omit<Query, 'limit'>) {
+async function exportLogs(path: string, query: object) {
   try {
-    const { data, headers } = await axios.get<Blob>('/useractivity/logs.csv', {
+    const { data, headers } = await axios.get<Blob>(path, {
       params: { ...query, limit: 0 },
       responseType: 'blob',
       headers: {
@@ -27,6 +25,6 @@ async function exportActivityLogs(query: Omit<Query, 'limit'>) {
       'logs.csv';
     saveAs(data, filename);
   } catch (err) {
-    throw parseAxiosError(err, 'Failed loading user activity logs csv');
+    throw parseAxiosError(err, 'Failed exporting logs');
   }
 }
