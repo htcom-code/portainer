@@ -26,6 +26,8 @@ export type User = {
   EndpointAuthorizations: {
     [endpointId: EnvironmentId]: AuthorizationMap;
   };
+  /** environments for which the user has the read-only role */
+  readOnlyEndpoints?: Array<EnvironmentId>;
   UseCache: boolean;
   ThemeSettings: {
     color: ThemeColor;

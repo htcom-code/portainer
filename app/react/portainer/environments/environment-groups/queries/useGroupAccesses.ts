@@ -5,6 +5,7 @@ import {
   TeamAccessViewModel,
   UserAccessViewModel,
 } from '@/portainer/models/access';
+import { enforcedRole } from '@/portainer/rbac/models/role';
 import { useUsers } from '@/portainer/users/queries';
 import { useTeams } from '@/react/portainer/users/teams/queries/useTeams';
 import { Access } from '@/react/portainer/access-control/AccessManagement/AccessDatatable/types';
@@ -36,7 +37,13 @@ export function useGroupAccesses(group?: EnvironmentGroup) {
     );
 
     return {
-      authorizedUsersAndTeams: authorized,
+      authorizedUsersAndTeams: authorized.map((access) => ({
+        ...access,
+        Role: enforcedRole(
+          (access.Type === 'user' ? userPolicies : teamPolicies)?.[access.Id]
+            ?.RoleId
+        ),
+      })),
       availableUsersAndTeams: _.orderBy(available, 'Name', 'asc'),
     };
   }, [users, teams, userPolicies, teamPolicies]);

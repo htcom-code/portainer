@@ -2,14 +2,12 @@ import _ from 'lodash-es';
 import angular from 'angular';
 
 import { RoleTypes } from '@/portainer/rbac/models/role';
-import { isLimitedToBE } from '@/react/portainer/feature-flags/feature-flags.service';
 
 class PorAccessManagementController {
   /* @ngInject */
   constructor($scope, $state, Notifications, AccessService, RoleService) {
     Object.assign(this, { $scope, $state, Notifications, AccessService, RoleService });
 
-    this.limitedToBE = false;
     this.$state = $state;
 
     this.unauthorizeAccess = this.unauthorizeAccess.bind(this);
@@ -38,7 +36,7 @@ class PorAccessManagementController {
     const entity = this.accessControlledEntity;
     const oldUserAccessPolicies = entity.UserAccessPolicies;
     const oldTeamAccessPolicies = entity.TeamAccessPolicies;
-    const selectedRoleId = this.formValues.selectedRole.Id;
+    const selectedRoleId = this.formValues.selectedRole.ID;
     const selectedUserAccesses = _.filter(this.formValues.multiselectOutput, (access) => access.Type === 'user');
     const selectedTeamAccesses = _.filter(this.formValues.multiselectOutput, (access) => access.Type === 'team');
 
@@ -60,43 +58,18 @@ class PorAccessManagementController {
     this.updateAccess();
   }
 
-  isRoleLimitedToBE(role) {
-    if (!this.limitedToBE) {
-      return false;
-    }
-
-    return role.ID !== RoleTypes.STANDARD;
-  }
-
-  roleLabel(role) {
-    if (!this.limitedToBE) {
-      return role.Name;
-    }
-
-    if (this.isRoleLimitedToBE(role)) {
-      return `${role.Name} (Business Feature)`;
-    }
-
-    return `${role.Name} (Default)`;
-  }
-
   async $onInit() {
     try {
-      if (this.limitedFeature) {
-        this.limitedToBE = isLimitedToBE(this.limitedFeature);
-      }
-
       const entity = this.accessControlledEntity;
       const parent = this.inheritFrom;
 
-      const roles = await this.RoleService.roles();
-      this.roles = _.orderBy(roles, 'Priority', 'asc');
+      this.roles = await this.RoleService.roles();
       this.formValues = {
         multiselectOutput: [],
-        selectedRole: this.roles.find((role) => !this.isRoleLimitedToBE(role)),
+        selectedRole: this.roles.find((role) => role.ID === RoleTypes.STANDARD),
       };
 
-      const data = await this.AccessService.accesses(entity, parent, this.roles);
+      const data = await this.AccessService.accesses(entity, parent);
 
       if (this.filterUsers) {
         data.availableUsersAndTeams = this.filterUsers(data.availableUsersAndTeams);
