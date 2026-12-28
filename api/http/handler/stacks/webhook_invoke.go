@@ -25,9 +25,14 @@ import (
 // @failure 400 "Invalid request, or a variable that the webhook may not set"
 // @failure 403 "The signature is missing or not valid, or the settings accept calls from private networks only"
 // @failure 409 "Autoupdate for the stack isn't available" or "Stack deployment is already in progress"
+// @failure 429 "Too many calls from this address"
 // @failure 500 "Server error"
 // @router /stacks/webhooks/{webhookID} [post]
 func (handler *Handler) webhookInvoke(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
+	if httpErr := security.CheckWebhookRate(w, r, handler.WebhookLimiter); httpErr != nil {
+		return httpErr
+	}
+
 	if httpErr := security.CheckWebhookOrigin(r, handler.DataStore, handler.TrustedProxies); httpErr != nil {
 		return httpErr
 	}

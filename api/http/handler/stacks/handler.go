@@ -15,6 +15,7 @@ import (
 	"github.com/portainer/portainer/api/gitops/scheduling"
 	"github.com/portainer/portainer/api/gitops/workflows"
 	httperrors "github.com/portainer/portainer/api/http/errors"
+	"github.com/portainer/portainer/api/http/ratelimit"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/authorization"
 	"github.com/portainer/portainer/api/internal/endpointutils"
@@ -48,6 +49,7 @@ type Handler struct {
 	SourceScheduler         *scheduling.SourceScheduler
 	StackDeployer           deployments.StackDeployer
 	TrustedProxies          []*net.IPNet
+	WebhookLimiter          *ratelimit.Limiter
 	SignatureService        portainer.DigitalSignatureService
 	teardownService         teardown.Service
 }

@@ -494,29 +494,34 @@ func (d fileStackDeployer) DeployComposeStack(ctx context.Context, _ *portainer.
 	return d.err
 }
 
-func Test_RedeployWhenChangedFromWebhook_FileStack(t *testing.T) {
+func Test_RedeployWhenChangedFromWebhook_PruneAndResult(t *testing.T) {
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
+		git       bool
 		prune     bool
 		deployErr error
 		status    portainer.StackStatus
 	}{
-		"success":            {status: portainer.StackStatusActive},
-		"success with prune": {prune: true, status: portainer.StackStatusActive},
-		"failure":            {deployErr: errors.New("no such image"), status: portainer.StackStatusError},
+		"success":              {status: portainer.StackStatusActive},
+		"success with prune":   {prune: true, status: portainer.StackStatusActive},
+		"git stack":            {git: true, status: portainer.StackStatusActive},
+		"git stack with prune": {git: true, prune: true, status: portainer.StackStatusActive},
+		"failed deployment":    {deployErr: errors.New("no such image"), status: portainer.StackStatusError},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 301)
+			store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, portainer.StackID(300+len(name)))
 			require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
 				stack, err := tx.Stack().Read(stackID)
 				if err != nil {
 					return err
 				}
 
-				stack.WorkflowID = 0
+				if !tc.git {
+					stack.WorkflowID = 0
+				}
 				stack.Option = &portainer.StackOption{Prune: tc.prune}
 				stack.AutoUpdate = &portainer.AutoUpdateSettings{Webhook: "webhook-id"}
 
@@ -525,7 +530,7 @@ func Test_RedeployWhenChangedFromWebhook_FileStack(t *testing.T) {
 
 			deployer := fileStackDeployer{err: tc.deployErr, prunes: make(chan bool, 1)}
 			require.Eventually(t, func() bool {
-				return RedeployWhenChangedFromWebhook(t.Context(), stackID, deployer, store, nil, nil, nil) == nil
+				return RedeployWhenChangedFromWebhook(t.Context(), stackID, deployer, store, testhelpers.NewGitService(nil, "newHash"), nil, nil) == nil
 			}, 5*time.Second, 10*time.Millisecond)
 			require.Equal(t, tc.prune, <-deployer.prunes)
 

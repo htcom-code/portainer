@@ -19,6 +19,7 @@ export function AutoUpdateSettings({
   webhookId,
   webhookDocs,
   webhookSignature,
+  onRegenerateWebhook,
 }: {
   value: AutoUpdateModel;
   onChange: (value: Partial<AutoUpdateModel>) => void;
@@ -28,6 +29,7 @@ export function AutoUpdateSettings({
   webhookId: string;
   webhookDocs?: string;
   webhookSignature?: { stackId?: StackId };
+  onRegenerateWebhook?(): void;
 }) {
   return (
     <>
@@ -35,6 +37,7 @@ export function AutoUpdateSettings({
         baseUrl={baseWebhookUrl}
         value={webhookId}
         docsLink={webhookDocs}
+        onRegenerate={onRegenerateWebhook}
       />
 
       {webhookSignature && (

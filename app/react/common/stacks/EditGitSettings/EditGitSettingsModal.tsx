@@ -20,7 +20,7 @@ interface Props {
 
 export function EditGitSettingsModal({ stack, onClose }: Props) {
   const validationSchema = useValidationSchema(stack.Type);
-  const [webhookId] = useState(
+  const [webhookId, setWebhookId] = useState(
     () => stack.AutoUpdate?.Webhook || createWebhookId()
   );
 
@@ -57,7 +57,10 @@ export function EditGitSettingsModal({ stack, onClose }: Props) {
         stackName={stack.Name}
         stackType={stack.Type}
         webhookId={webhookId}
-        savedWebhookStackId={stack.AutoUpdate?.Webhook ? stack.Id : undefined}
+        savedWebhookStackId={
+          stack.AutoUpdate?.Webhook === webhookId ? stack.Id : undefined
+        }
+        onRegenerateWebhook={() => setWebhookId(createWebhookId())}
         onDismiss={onClose}
         isSubmitting={mutation.isLoading}
         environmentId={stack.EndpointId}

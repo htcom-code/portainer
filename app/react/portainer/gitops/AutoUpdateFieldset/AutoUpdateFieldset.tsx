@@ -14,6 +14,7 @@ export function AutoUpdateFieldset({
   webhookId,
   webhooksDocs,
   webhookSignature,
+  onRegenerateWebhook,
 }: {
   value: AutoUpdateModel;
   onChange: (value: AutoUpdateModel) => void;
@@ -24,6 +25,7 @@ export function AutoUpdateFieldset({
   webhooksDocs?: string;
   /** Offers the signature check. stackId is set once the webhook is saved */
   webhookSignature?: { stackId?: StackId };
+  onRegenerateWebhook?(): void;
 }) {
   return (
     <>
@@ -53,6 +55,7 @@ export function AutoUpdateFieldset({
           showForcePullImage={isForcePullVisible}
           webhookDocs={webhooksDocs}
           webhookSignature={webhookSignature}
+          onRegenerateWebhook={onRegenerateWebhook}
         />
       )}
     </>

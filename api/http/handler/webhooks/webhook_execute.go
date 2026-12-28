@@ -28,9 +28,14 @@ import (
 // @success 202 "Webhook executed"
 // @failure 400
 // @failure 403 "The settings accept calls from private networks only"
+// @failure 429 "Too many calls from this address"
 // @failure 500
 // @router /webhooks/{id} [post]
 func (handler *Handler) webhookExecute(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
+	if httpErr := security.CheckWebhookRate(w, r, handler.WebhookLimiter); httpErr != nil {
+		return httpErr
+	}
+
 	if httpErr := security.CheckWebhookOrigin(r, handler.DataStore, handler.TrustedProxies); httpErr != nil {
 		return httpErr
 	}

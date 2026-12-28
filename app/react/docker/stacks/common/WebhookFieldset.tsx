@@ -16,12 +16,14 @@ export function WebhookFieldset({
   value,
   onChange,
   webhookId,
+  onRegenerate,
   signature,
   variables,
 }: {
   value: boolean;
   onChange(value: boolean): void;
   webhookId: string;
+  onRegenerate?(): void;
   /** Offers the signature check, for a stack that exists already */
   signature?: SignatureProps;
   /** Offers the variables that a call may set, for a stack that exists already */
@@ -46,6 +48,7 @@ export function WebhookFieldset({
         onChange={onChange}
         disabled={!authQuery.authorized}
         webhookId={webhookId}
+        onRegenerate={onRegenerate}
         signature={signature}
         variables={variables}
       />
@@ -58,6 +61,7 @@ export function AuthorizedWebhook({
   onChange,
   disabled,
   webhookId,
+  onRegenerate,
   signature,
   variables,
 }: {
@@ -65,6 +69,7 @@ export function AuthorizedWebhook({
   onChange(value: boolean): void;
   disabled?: boolean;
   webhookId: string;
+  onRegenerate?(): void;
   /** Offers the signature check, for a stack that exists already */
   signature?: SignatureProps;
   /** Offers the variables that a call may set, for a stack that exists already */
@@ -84,7 +89,11 @@ export function AuthorizedWebhook({
       />
       {value && (
         <>
-          <WebhookSettings baseUrl={baseStackWebhookUrl()} value={webhookId} />
+          <WebhookSettings
+            baseUrl={baseStackWebhookUrl()}
+            value={webhookId}
+            onRegenerate={onRegenerate}
+          />
           {signature && (
             <WebhookSignatureField
               checked={signature.checked}
