@@ -37,6 +37,9 @@ func (e *StackAuthorMissingErr) Error() string {
 // that an earlier call started is still running.
 var ErrDeploymentInProgress = errors.New("stack deployment is already in progress")
 
+// webhookDeploymentTimeout is the limit that deployments started by a user have too.
+const webhookDeploymentTimeout = 15 * time.Minute
+
 var singleflightGroup = &singleflight.Group{}
 
 // webhookDeployments holds the IDs of the stacks that a webhook is redeploying. The
@@ -84,8 +87,9 @@ func redeployStackWhenChanged(ctx context.Context, stackID portainer.StackID, de
 func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService, webhook bool) error {
 	log.Debug().Int("stack_id", int(stack.ID)).Msg("redeploying stack")
 
-	if stack.WorkflowID == 0 {
-		return nil // do nothing if it isn't a git-based stack
+	// Only a webhook redeploys a stack that isn't git-based
+	if stack.WorkflowID == 0 && !webhook {
+		return nil
 	}
 
 	endpoint, err := datastore.Endpoint().Endpoint(stack.EndpointID)
@@ -126,6 +130,9 @@ func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer S
 
 		go func() {
 			defer webhookDeployments.Delete(stack.ID)
+
+			ctx, cancel := context.WithTimeout(ctx, webhookDeploymentTimeout)
+			defer cancel()
 
 			if err := redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint); err != nil {
 				log.Error().Err(err).
@@ -173,6 +180,10 @@ func redeployWhenChangedSecondStage(
 		return err
 	}); err != nil {
 		return err
+	}
+
+	if stack.WorkflowID == 0 {
+		return redeployFileStack(ctx, stack, deployer, datastore, fileService, user, endpoint, networkAccess)
 	}
 
 	userContext := source.NewUserContext(user, teamMemberships)
@@ -250,46 +261,7 @@ func redeployWhenChangedSecondStage(
 		SourceID:        gitSrc.ID,
 	}
 
-	redeployStack := func(stack *portainer.Stack) error {
-		var err error
-
-		if err := ValidateStackForUser(ctx, stack, endpoint, user, networkAccess, deployer, fileService); err != nil {
-			return err
-		}
-		switch stack.Type {
-		case portainer.DockerComposeStack:
-			if stackutils.IsRelativePathStack(stack) {
-				err = deployer.DeployRemoteComposeStack(ctx, user.ID, stack, endpoint, registries, true, true, false)
-			} else {
-				err = deployer.DeployComposeStack(ctx, stack, endpoint, registries, true, true, false)
-			}
-
-			if err != nil {
-				return errors.WithMessagef(err, "failed to deploy a docker compose stack %v", stack.ID)
-			}
-		case portainer.DockerSwarmStack:
-			if stackutils.IsRelativePathStack(stack) {
-				err = deployer.DeployRemoteSwarmStack(ctx, user.ID, stack, endpoint, registries, true, true)
-			} else {
-				err = deployer.DeploySwarmStack(ctx, stack, endpoint, registries, true, true)
-			}
-			if err != nil {
-				return errors.WithMessagef(err, "failed to deploy a docker compose stack %v", stack.ID)
-			}
-		case portainer.KubernetesStack:
-			log.Debug().Int("stack_id", int(stack.ID)).Msg("deploying a kube app")
-
-			if err := deployer.DeployKubernetesStack(ctx, stack, endpoint, user); err != nil {
-				return errors.WithMessagef(err, "failed to deploy a kubernetes app stack %v", stack.ID)
-			}
-		default:
-			return errors.Errorf("cannot update stack, type %v is unsupported", stack.Type)
-		}
-
-		return nil
-	}
-
-	deployErr := redeployStack(stack)
+	deployErr := deployStackAs(ctx, stack, deployer, fileService, user, endpoint, networkAccess, registries, true)
 	if deployErr != nil {
 		stack.CurrentDeploymentInfo = previousDeploymentInfo
 	}
@@ -317,6 +289,115 @@ func redeployWhenChangedSecondStage(
 		})
 	}); err != nil {
 		return errors.WithMessagef(err, "failed to update the stack %v", stack.ID)
+	}
+
+	return nil
+}
+
+// redeployFileStack pulls the images of a stack that isn't git-based and deploys its
+// saved file again.
+func redeployFileStack(
+	ctx context.Context,
+	stack *portainer.Stack,
+	deployer StackDeployer,
+	datastore dataservices.DataStore,
+	fileService portainer.FileService,
+	user *portainer.User,
+	endpoint *portainer.Endpoint,
+	networkAccess *stackutils.NetworkAccess,
+) error {
+	if stack.Type != portainer.DockerComposeStack && stack.Type != portainer.DockerSwarmStack {
+		return errors.Errorf("cannot redeploy the file of stack %v, type %v is unsupported", stack.ID, stack.Type)
+	}
+
+	registries, err := getUserRegistries(datastore, user, endpoint.ID)
+	if err != nil {
+		return err
+	}
+
+	// Read again, as the stack may have been edited since the call came in
+	if err := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		stack, err = tx.Stack().Read(stack.ID)
+		if err != nil {
+			return err
+		}
+
+		if stack.Status == portainer.StackStatusDeploying {
+			return ErrDeploymentInProgress
+		}
+
+		stackutils.PrepareStackStatusForDeployment(stack)
+
+		return tx.Stack().Update(stack.ID, stack)
+	}); err != nil {
+		return errors.WithMessage(err, "failed to set the deploying status")
+	}
+
+	prune := stack.Option != nil && stack.Option.Prune
+	deployErr := deployStackAs(ctx, stack, deployer, fileService, user, endpoint, networkAccess, registries, prune)
+
+	if err := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		current, err := tx.Stack().Read(stack.ID)
+		if err != nil {
+			return err
+		}
+
+		current.UpdateDate = time.Now().Unix()
+		stackutils.UpdateStackStatusFromDeploymentResult(current, deployErr)
+
+		return tx.Stack().Update(current.ID, current)
+	}); err != nil {
+		return errors.WithMessagef(err, "failed to update the stack %v", stack.ID)
+	}
+
+	return deployErr
+}
+
+// deployStackAs deploys stack with the permissions of user, and always pulls the images.
+func deployStackAs(
+	ctx context.Context,
+	stack *portainer.Stack,
+	deployer StackDeployer,
+	fileService portainer.FileService,
+	user *portainer.User,
+	endpoint *portainer.Endpoint,
+	networkAccess *stackutils.NetworkAccess,
+	registries []portainer.Registry,
+	prune bool,
+) error {
+	var err error
+
+	if err := ValidateStackForUser(ctx, stack, endpoint, user, networkAccess, deployer, fileService); err != nil {
+		return err
+	}
+	switch stack.Type {
+	case portainer.DockerComposeStack:
+		if stackutils.IsRelativePathStack(stack) {
+			err = deployer.DeployRemoteComposeStack(ctx, user.ID, stack, endpoint, registries, prune, true, false)
+		} else {
+			err = deployer.DeployComposeStack(ctx, stack, endpoint, registries, prune, true, false)
+		}
+
+		if err != nil {
+			return errors.WithMessagef(err, "failed to deploy a docker compose stack %v", stack.ID)
+		}
+	case portainer.DockerSwarmStack:
+		if stackutils.IsRelativePathStack(stack) {
+			err = deployer.DeployRemoteSwarmStack(ctx, user.ID, stack, endpoint, registries, prune, true)
+		} else {
+			err = deployer.DeploySwarmStack(ctx, stack, endpoint, registries, prune, true)
+		}
+		if err != nil {
+			return errors.WithMessagef(err, "failed to deploy a docker compose stack %v", stack.ID)
+		}
+	case portainer.KubernetesStack:
+		log.Debug().Int("stack_id", int(stack.ID)).Msg("deploying a kube app")
+
+		if err := deployer.DeployKubernetesStack(ctx, stack, endpoint, user); err != nil {
+			return errors.WithMessagef(err, "failed to deploy a kubernetes app stack %v", stack.ID)
+		}
+	default:
+		return errors.Errorf("cannot update stack, type %v is unsupported", stack.Type)
 	}
 
 	return nil

@@ -35,7 +35,6 @@ export async function init(edition: Edition) {
     [FeatureId.HIDE_AUTO_UPDATE_WINDOW]: Edition.BE,
     [FeatureId.IMAGE_UP_TO_DATE_INDICATOR]: Edition.BE,
     [FeatureId.STACK_PULL_IMAGE]: Edition.BE,
-    [FeatureId.STACK_WEBHOOK]: Edition.BE,
     [FeatureId.CONTAINER_WEBHOOK]: Edition.BE,
     [FeatureId.POD_SECURITY_POLICY_CONSTRAINT]: Edition.BE,
     [FeatureId.HIDE_DOCKER_HUB_ANONYMOUS]: Edition.BE,

@@ -6,4 +6,5 @@ export interface StackEditorFormValues {
   rollbackTo?: number;
   prune: boolean;
   enabledWebhook: boolean;
+  webhookSignature: boolean;
 }

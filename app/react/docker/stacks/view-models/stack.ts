@@ -55,7 +55,6 @@ export class StackViewModel implements IResource {
 
   AutoUpdate: AutoUpdateResponse | undefined;
 
-  Webhook: string | undefined;
 
   StackFileVersion: number;
 
@@ -93,7 +92,6 @@ export class StackViewModel implements IResource {
     this.FromAppTemplate = stack.FromAppTemplate;
     this.AdditionalFiles = stack.AdditionalFiles || undefined;
     this.AutoUpdate = stack.AutoUpdate || undefined;
-    this.Webhook = stack.Webhook;
     this.StackFileVersion = stack.StackFileVersion;
     this.PreviousDeploymentInfo = stack.PreviousDeploymentInfo;
 

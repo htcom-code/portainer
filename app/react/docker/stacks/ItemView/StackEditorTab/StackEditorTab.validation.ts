@@ -36,5 +36,6 @@ export function getValidationSchema(
     registries: array(number().required()).default([]),
     rollbackTo: number().notRequired(),
     enabledWebhook: boolean().default(false),
+    webhookSignature: boolean().default(false),
   });
 }

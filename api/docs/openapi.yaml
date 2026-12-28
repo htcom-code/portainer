@@ -10311,6 +10311,9 @@ paths:
                   description: "Environment variables passed during deployment, represented as a
                     JSON array [{'name': 'name', 'value': 'value'}]."
                   type: string
+                Webhook:
+                  description: A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+                  type: string
                 file:
                   description: Stack file
                   type: string
@@ -10445,6 +10448,9 @@ paths:
                 Env:
                   description: "Environment variables passed during deployment, represented as a
                     JSON array [{'name': 'name', 'value': 'value'}]. Optional"
+                  type: string
+                Webhook:
+                  description: A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
                   type: string
                 file:
                   description: Stack file
@@ -19653,6 +19659,10 @@ components:
              web:
              image:nginx
           type: string
+        Webhook:
+          description: A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+          example: 05de31a2-79fa-4644-9c12-faa67e5c49f0
+          type: string
       required:
         - Name
         - StackFileContent
@@ -20072,6 +20082,10 @@ components:
           description: Swarm cluster identifier
           example: jpofkc0i9uo9wtx1zesuk649w
           type: string
+        Webhook:
+          description: A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+          example: 05de31a2-79fa-4644-9c12-faa67e5c49f0
+          type: string
       required:
         - Name
         - StackFileContent
@@ -20184,6 +20198,14 @@ components:
              web:
              image:nginx
           type: string
+        Webhook:
+          description: A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack. An update without this field keeps the webhook, an empty value removes it
+          example: 05de31a2-79fa-4644-9c12-faa67e5c49f0
+          type: string
+        WebhookSignature:
+          description: Refuse webhook calls without a valid signature. An update without this field keeps the current value
+          example: false
+          type: boolean
       type: object
     stats.ContainerStats:
       properties:

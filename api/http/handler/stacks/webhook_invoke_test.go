@@ -8,6 +8,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/internal/testhelpers"
+	"github.com/portainer/portainer/pkg/fips"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -18,9 +19,13 @@ func TestHandler_webhookInvoke(t *testing.T) {
 	t.Parallel()
 	_, store := datastore.MustNewTestStore(t, true, true)
 
+	addOfflineEnvironment(t, store)
+
 	webhookID := newGuidString(t)
 	err := store.StackService.Create(&portainer.Stack{
-		ID: 1,
+		ID:         1,
+		EndpointID: 1,
+		CreatedBy:  "author",
 		AutoUpdate: &portainer.AutoUpdateSettings{
 			Webhook: webhookID,
 		},
@@ -62,8 +67,10 @@ func TestHandler_webhookInvoke_PrivateNetworksOnly(t *testing.T) {
 	settings.WebhooksFromPrivateNetworksOnly = true
 	require.NoError(t, store.SettingsService.UpdateSettings(settings))
 
+	addOfflineEnvironment(t, store)
+
 	webhookID := newGuidString(t)
-	require.NoError(t, store.StackService.Create(&portainer.Stack{ID: 1, AutoUpdate: &portainer.AutoUpdateSettings{Webhook: webhookID}}))
+	require.NoError(t, store.StackService.Create(&portainer.Stack{ID: 1, EndpointID: 1, CreatedBy: "author", AutoUpdate: &portainer.AutoUpdateSettings{Webhook: webhookID}}))
 
 	h := NewHandler(testhelpers.NewTestRequestBouncer(), nil)
 	h.DataStore = store
@@ -79,6 +86,16 @@ func TestHandler_webhookInvoke_PrivateNetworksOnly(t *testing.T) {
 
 	assert.Equal(t, http.StatusForbidden, call("203.0.113.5:1234"))
 	assert.Equal(t, http.StatusNoContent, call("192.168.1.20:1234"))
+}
+
+// addOfflineEnvironment lets webhook calls through without starting a deployment.
+func addOfflineEnvironment(t *testing.T, store *datastore.Store) {
+	t.Helper()
+
+	fips.InitFIPS(false)
+
+	require.NoError(t, store.Endpoint().Create(&portainer.Endpoint{ID: 1, Type: portainer.AgentOnDockerEnvironment, URL: "tcp://127.0.0.1:1"}))
+	require.NoError(t, store.User().Create(&portainer.User{ID: 1, Username: "author"}))
 }
 
 func newGuidString(t *testing.T) string {

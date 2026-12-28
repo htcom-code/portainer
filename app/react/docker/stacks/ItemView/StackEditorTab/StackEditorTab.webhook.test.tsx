@@ -60,7 +60,12 @@ describe('StackEditorTab - Webhook ID Handling', () => {
 
       const stack = createMockStack({
         Id: 1,
-        Webhook: existingWebhookId,
+        AutoUpdate: {
+          Interval: '',
+          Webhook: existingWebhookId,
+          ForceUpdate: false,
+          ForcePullImage: false,
+        },
       });
 
       renderComponent({ stack });
@@ -87,7 +92,6 @@ describe('StackEditorTab - Webhook ID Handling', () => {
 
       const stack = createMockStack({
         Id: 1,
-        Webhook: '',
       });
 
       renderComponent({ stack });
@@ -121,7 +125,12 @@ describe('StackEditorTab - Webhook ID Handling', () => {
 
       const stack = createMockStack({
         Id: 1,
-        Webhook: 'existing-webhook-123',
+        AutoUpdate: {
+          Interval: '',
+          Webhook: 'existing-webhook-123',
+          ForceUpdate: false,
+          ForcePullImage: false,
+        },
       });
 
       renderComponent({ stack });
@@ -152,6 +161,61 @@ describe('StackEditorTab - Webhook ID Handling', () => {
       restoreConsole();
     });
 
+    it('should send an empty webhook when the webhook is switched off', async () => {
+      const restoreConsole = suppressConsoleLogs();
+
+      const user = userEvent.setup();
+      let capturedRequestBody: DefaultBodyType;
+
+      server.use(
+        http.put('/api/stacks/:id', async ({ request }) => {
+          capturedRequestBody = await request.json();
+          return HttpResponse.json({ Id: 1, Name: 'test-stack' });
+        })
+      );
+
+      const stack = createMockStack({
+        Id: 1,
+        AutoUpdate: {
+          Interval: '',
+          Webhook: 'existing-webhook-123',
+          ForceUpdate: false,
+          ForcePullImage: false,
+        },
+      });
+
+      renderComponent({ stack });
+
+      await waitFor(() => {
+        expect(screen.getByTestId('stack-deploy-button')).toBeInTheDocument();
+      });
+
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      await user.click(
+        screen.getByRole('checkbox', { name: /create a stack webhook/i })
+      );
+
+      const deployButton = screen.getByTestId('stack-deploy-button');
+      await waitFor(() => {
+        expect(deployButton).toBeEnabled();
+      });
+
+      await user.click(deployButton);
+
+      await waitFor(
+        () => {
+          expect(capturedRequestBody).toBeDefined();
+        },
+        { timeout: 3000 }
+      );
+
+      assert(capturedRequestBody && typeof capturedRequestBody === 'object');
+      expect(capturedRequestBody?.webhook).toBe('');
+
+      restoreConsole();
+    });
+
     it('should not send webhook ID in API request when stack has no webhook', async () => {
       const restoreConsole = suppressConsoleLogs();
       const user = userEvent.setup();
@@ -166,7 +230,6 @@ describe('StackEditorTab - Webhook ID Handling', () => {
 
       const stack = createMockStack({
         Id: 1,
-        Webhook: '',
       });
 
       renderComponent({ stack });

@@ -43,7 +43,8 @@ export function StackEditorTab({
   const mutation = useUpdateStackMutation();
   const envQuery = useCurrentEnvironment();
   const schemaQuery = useDockerComposeSchema();
-  const [webhookId] = useState(() => stack.Webhook || uuidv4());
+  const savedWebhookId = stack.AutoUpdate?.Webhook;
+  const [webhookId] = useState(() => savedWebhookId || uuidv4());
 
   if (!envQuery.data || !schemaQuery.data) {
     return null;
@@ -58,7 +59,8 @@ export function StackEditorTab({
     environmentVariables: stack.Env || [],
     prune: !!(stack.Option && stack.Option.Prune),
     stackFileContent: originalFileContent,
-    enabledWebhook: !!stack.Webhook,
+    enabledWebhook: !!savedWebhookId,
+    webhookSignature: !!stack.AutoUpdate?.WebhookSignature,
   };
 
   return (
@@ -86,7 +88,7 @@ export function StackEditorTab({
               stackFileContent: values.stackFileContent,
               env: values.environmentVariables,
               prune: values.prune,
-              webhook: values.enabledWebhook ? webhookId : undefined,
+              ...getWebhookPayload(values, webhookId, savedWebhookId),
               repullImageAndRedeploy: response.repullImageAndRedeploy,
               rollbackTo: values.rollbackTo,
             },
@@ -117,8 +119,22 @@ export function StackEditorTab({
         isSubmitting={mutation.isLoading}
         isSaved={mutation.isSuccess}
         webhookId={webhookId}
+        hasSavedWebhook={!!savedWebhookId}
         environmentId={envQuery.data.Id}
       />
     </Formik>
   );
+}
+
+/** The server keeps the webhook if the update does not mention it, and removes it if it is empty */
+function getWebhookPayload(
+  values: StackEditorFormValues,
+  webhookId: string,
+  savedWebhookId?: string
+) {
+  if (values.enabledWebhook) {
+    return { webhook: webhookId, webhookSignature: values.webhookSignature };
+  }
+
+  return savedWebhookId ? { webhook: '' } : {};
 }

@@ -326,7 +326,7 @@ type updateStackInTxTestSetup struct {
 }
 
 type testUpdateStackPayload interface {
-	*updateComposeStackPayload | *updateSwarmStackPayload
+	*updateComposeStackPayload | *updateSwarmStackPayload | map[string]any
 }
 
 func setupUpdateStackInTxTest[T testUpdateStackPayload](t *testing.T, stack *portainer.Stack, payload T) *updateStackInTxTestSetup {

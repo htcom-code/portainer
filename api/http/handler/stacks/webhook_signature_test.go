@@ -22,10 +22,12 @@ func TestWebhookInvoke_Signature(t *testing.T) {
 
 	_, store := datastore.MustNewTestStore(t, true, true)
 
+	addOfflineEnvironment(t, store)
+
 	signed, unsigned := newGuidString(t), newGuidString(t)
 	required := true
-	require.NoError(t, store.StackService.Create(&portainer.Stack{ID: 1, AutoUpdate: &portainer.AutoUpdateSettings{Webhook: signed, WebhookSignature: &required}}))
-	require.NoError(t, store.StackService.Create(&portainer.Stack{ID: 2, AutoUpdate: &portainer.AutoUpdateSettings{Webhook: unsigned}}))
+	require.NoError(t, store.StackService.Create(&portainer.Stack{ID: 1, EndpointID: 1, CreatedBy: "author", AutoUpdate: &portainer.AutoUpdateSettings{Webhook: signed, WebhookSignature: &required}}))
+	require.NoError(t, store.StackService.Create(&portainer.Stack{ID: 2, EndpointID: 1, CreatedBy: "author", AutoUpdate: &portainer.AutoUpdateSettings{Webhook: unsigned}}))
 
 	h := NewHandler(testhelpers.NewTestRequestBouncer(), nil)
 	h.DataStore = store

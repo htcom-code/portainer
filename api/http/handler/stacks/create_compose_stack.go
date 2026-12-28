@@ -32,6 +32,8 @@ type composeStackFromFileContentPayload struct {
 	Env []portainer.Pair
 	// Whether the stack is from a app template
 	FromAppTemplate bool `example:"false"`
+	// A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+	Webhook string `example:"05de31a2-79fa-4644-9c12-faa67e5c49f0"`
 }
 
 func (payload *composeStackFromFileContentPayload) Validate(r *http.Request) error {
@@ -42,15 +44,17 @@ func (payload *composeStackFromFileContentPayload) Validate(r *http.Request) err
 	if len(payload.StackFileContent) == 0 {
 		return errors.New("Invalid stack file content")
 	}
-	return nil
+
+	return validateWebhookID(payload.Webhook)
 }
 
-func createStackPayloadFromComposeFileContentPayload(name string, fileContent string, env []portainer.Pair, fromAppTemplate bool) stackbuilders.StackPayload {
+func createStackPayloadFromComposeFileContentPayload(name string, fileContent string, env []portainer.Pair, fromAppTemplate bool, webhook string) stackbuilders.StackPayload {
 	return stackbuilders.StackPayload{
 		Name:             name,
 		StackFileContent: []byte(fileContent),
 		Env:              env,
 		FromAppTemplate:  fromAppTemplate,
+		Webhook:          webhook,
 	}
 }
 
@@ -160,12 +164,16 @@ func (handler *Handler) createComposeStackFromFileContent(w http.ResponseWriter,
 		return err
 	}
 
+	if httpErr := handler.ensureUniqueWebhookID(handler.DataStore, payload.Webhook); httpErr != nil {
+		return httpErr
+	}
+
 	securityContext, err := security.RetrieveRestrictedRequestContext(r)
 	if err != nil {
 		return httperror.InternalServerError("Unable to retrieve info from request context", err)
 	}
 
-	stackPayload := createStackPayloadFromComposeFileContentPayload(payload.Name, payload.StackFileContent, payload.Env, payload.FromAppTemplate)
+	stackPayload := createStackPayloadFromComposeFileContentPayload(payload.Name, payload.StackFileContent, payload.Env, payload.FromAppTemplate, payload.Webhook)
 
 	composeStackBuilder := stackbuilders.CreateComposeStackFileBuilder(securityContext,
 		handler.DataStore,
@@ -336,13 +344,15 @@ type composeStackFromFileUploadPayload struct {
 	Name             string
 	StackFileContent []byte
 	Env              []portainer.Pair
+	Webhook          string
 }
 
-func createStackPayloadFromComposeFileUploadPayload(name string, fileContentBytes []byte, env []portainer.Pair) stackbuilders.StackPayload {
+func createStackPayloadFromComposeFileUploadPayload(name string, fileContentBytes []byte, env []portainer.Pair, webhook string) stackbuilders.StackPayload {
 	return stackbuilders.StackPayload{
 		Name:             name,
 		StackFileContent: fileContentBytes,
 		Env:              env,
+		Webhook:          webhook,
 	}
 }
 
@@ -366,6 +376,16 @@ func decodeRequestForm(r *http.Request) (*composeStackFromFileUploadPayload, err
 		return nil, errors.New("Invalid Env parameter")
 	}
 	payload.Env = env
+
+	payload.Webhook, err = request.RetrieveMultiPartFormValue(r, "Webhook", true)
+	if err != nil {
+		return nil, errors.New("Invalid Webhook parameter")
+	}
+
+	if err := validateWebhookID(payload.Webhook); err != nil {
+		return nil, err
+	}
+
 	return payload, nil
 }
 
@@ -380,6 +400,7 @@ func decodeRequestForm(r *http.Request) (*composeStackFromFileUploadPayload, err
 // @produce json
 // @param Name formData string true "Name of the stack"
 // @param Env formData string false "Environment variables passed during deployment, represented as a JSON array [{'name': 'name', 'value': 'value'}]."
+// @param Webhook formData string false "A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack"
 // @param file formData file false "Stack file"
 // @param endpointId query int true "Identifier of the environment that will be used to deploy the stack"
 // @success 200 {object} portainer.Stack
@@ -398,12 +419,16 @@ func (handler *Handler) createComposeStackFromFileUpload(w http.ResponseWriter, 
 		return err
 	}
 
+	if httpErr := handler.ensureUniqueWebhookID(handler.DataStore, payload.Webhook); httpErr != nil {
+		return httpErr
+	}
+
 	securityContext, err := security.RetrieveRestrictedRequestContext(r)
 	if err != nil {
 		return httperror.InternalServerError("Unable to retrieve info from request context", err)
 	}
 
-	stackPayload := createStackPayloadFromComposeFileUploadPayload(payload.Name, payload.StackFileContent, payload.Env)
+	stackPayload := createStackPayloadFromComposeFileUploadPayload(payload.Name, payload.StackFileContent, payload.Env, payload.Webhook)
 
 	composeStackBuilder := stackbuilders.CreateComposeStackFileBuilder(securityContext,
 		handler.DataStore,
