@@ -61,6 +61,7 @@ export function StackEditorTab({
     stackFileContent: originalFileContent,
     enabledWebhook: !!savedWebhookId,
     webhookSignature: !!stack.AutoUpdate?.WebhookSignature,
+    webhookVariables: stack.AutoUpdate?.WebhookVariables || [],
   };
 
   return (
@@ -133,7 +134,11 @@ function getWebhookPayload(
   savedWebhookId?: string
 ) {
   if (values.enabledWebhook) {
-    return { webhook: webhookId, webhookSignature: values.webhookSignature };
+    return {
+      webhook: webhookId,
+      webhookSignature: values.webhookSignature,
+      webhookVariables: values.webhookVariables,
+    };
   }
 
   return savedWebhookId ? { webhook: '' } : {};

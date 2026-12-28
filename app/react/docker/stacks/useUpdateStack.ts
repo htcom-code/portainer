@@ -20,6 +20,7 @@ type Payload = {
   /** Omit to keep the webhook, empty to remove it */
   webhook?: string;
   webhookSignature?: boolean;
+  webhookVariables?: string[];
   repullImageAndRedeploy?: boolean;
   rollbackTo?: number;
   registries?: Array<Registry['Id']>;

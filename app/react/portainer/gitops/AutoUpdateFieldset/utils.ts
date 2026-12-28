@@ -18,6 +18,9 @@ export interface AutoUpdateResponse {
 
   /* Refuse webhook calls without a valid signature */
   WebhookSignature?: boolean;
+
+  /* Environment variables that a webhook call may set to an image tag */
+  WebhookVariables?: string[];
 }
 
 export type AutoUpdateModel = {
@@ -25,6 +28,7 @@ export type AutoUpdateModel = {
   ForcePullImage: boolean;
   RepositoryAutomaticUpdatesForce: boolean;
   WebhookSignature?: boolean;
+  WebhookVariables?: string[];
 };
 
 export function getDefaultAutoUpdateValues(): AutoUpdateModel {
@@ -47,6 +51,7 @@ export function parseAutoUpdateResponse(
     RepositoryAutomaticUpdatesForce: response.ForceUpdate,
     ForcePullImage: response.ForcePullImage,
     WebhookSignature: response.WebhookSignature,
+    WebhookVariables: response.WebhookVariables,
   };
 }
 
@@ -68,5 +73,6 @@ export function transformAutoUpdateViewModel(
     ForceUpdate: viewModel.RepositoryAutomaticUpdatesForce,
     ForcePullImage: viewModel.ForcePullImage,
     WebhookSignature: viewModel.WebhookSignature,
+    WebhookVariables: viewModel.WebhookVariables,
   };
 }

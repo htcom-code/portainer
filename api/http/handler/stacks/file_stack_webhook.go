@@ -6,6 +6,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/git/update"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 
@@ -50,6 +51,18 @@ type fileStackWebhookPayload struct {
 	Webhook *string `example:"05de31a2-79fa-4644-9c12-faa67e5c49f0"`
 	// Refuse webhook calls without a valid signature. An update without this field keeps the current value
 	WebhookSignature *bool `example:"false"`
+	// Environment variables that a webhook call may set to an image tag, as in ?IMAGE_TAG=1.2.3. An update without this field keeps the current value
+	WebhookVariables []string `example:"IMAGE_TAG"`
+}
+
+func (payload *fileStackWebhookPayload) validateWebhook() error {
+	if payload.Webhook != nil {
+		if err := validateWebhookID(*payload.Webhook); err != nil {
+			return err
+		}
+	}
+
+	return update.ValidateWebhookVariables(payload.WebhookVariables)
 }
 
 // updateFileStackWebhook applies the webhook settings of an update to stack. The
@@ -77,8 +90,12 @@ func (handler *Handler) updateFileStackWebhook(tx dataservices.DataStoreTx, stac
 		}
 	}
 
-	updated := &portainer.AutoUpdateSettings{Webhook: webhookID, WebhookSignature: payload.WebhookSignature}
-	keepWebhookSignature(current, updated)
+	updated := &portainer.AutoUpdateSettings{
+		Webhook:          webhookID,
+		WebhookSignature: payload.WebhookSignature,
+		WebhookVariables: payload.WebhookVariables,
+	}
+	keepWebhookOptions(current, updated)
 	stack.AutoUpdate = updated
 
 	return nil

@@ -1,12 +1,26 @@
 package update
 
 import (
+	"regexp"
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/pkg/validate"
 )
+
+var variableNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// ValidateWebhookVariables checks the names of the variables that a webhook call may set.
+func ValidateWebhookVariables(names []string) error {
+	for _, name := range names {
+		if !variableNamePattern.MatchString(name) {
+			return httperrors.NewInvalidPayloadError("invalid name in WebhookVariables")
+		}
+	}
+
+	return nil
+}
 
 func ValidateAutoUpdateSettings(autoUpdate *portainer.AutoUpdateSettings) error {
 	if autoUpdate == nil {
@@ -19,6 +33,10 @@ func ValidateAutoUpdateSettings(autoUpdate *portainer.AutoUpdateSettings) error 
 
 	if autoUpdate.Webhook != "" && !validate.IsUUID(autoUpdate.Webhook) {
 		return httperrors.NewInvalidPayloadError("invalid Webhook format")
+	}
+
+	if err := ValidateWebhookVariables(autoUpdate.WebhookVariables); err != nil {
+		return err
 	}
 
 	if autoUpdate.Interval == "" {

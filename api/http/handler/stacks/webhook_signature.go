@@ -118,10 +118,18 @@ func requiresWebhookSignature(autoUpdate *portainer.AutoUpdateSettings) bool {
 	return autoUpdate != nil && autoUpdate.WebhookSignature != nil && *autoUpdate.WebhookSignature
 }
 
-// keepWebhookSignature makes an update that does not mention the signature keep it. A
-// client that does not know the option would turn the check off otherwise.
-func keepWebhookSignature(current, updated *portainer.AutoUpdateSettings) {
-	if current != nil && updated != nil && updated.WebhookSignature == nil {
+// keepWebhookOptions makes an update keep the options of the webhook that it does not
+// mention. A client that does not know them would turn the signature off otherwise.
+func keepWebhookOptions(current, updated *portainer.AutoUpdateSettings) {
+	if current == nil || updated == nil {
+		return
+	}
+
+	if updated.WebhookSignature == nil {
 		updated.WebhookSignature = current.WebhookSignature
+	}
+
+	if updated.WebhookVariables == nil {
+		updated.WebhookVariables = current.WebhookVariables
 	}
 }

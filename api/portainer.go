@@ -66,6 +66,8 @@ type (
 		ForcePullImage bool `example:"false"`
 		// Refuse webhook calls without a valid signature. An update without this field keeps the current value
 		WebhookSignature *bool `json:"WebhookSignature,omitempty" example:"false"`
+		// Environment variables that a webhook call may set to an image tag, as in ?IMAGE_TAG=1.2.3. An update without this field keeps the current value
+		WebhookVariables []string `json:"WebhookVariables,omitempty" example:"IMAGE_TAG"`
 	}
 
 	// AzureCredentials represents the credentials used to connect to an Azure

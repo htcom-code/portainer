@@ -46,11 +46,7 @@ func (payload *updateComposeStackPayload) Validate(r *http.Request) error {
 		return errors.New("Invalid stack file content")
 	}
 
-	if payload.Webhook != nil {
-		return validateWebhookID(*payload.Webhook)
-	}
-
-	return nil
+	return payload.validateWebhook()
 }
 
 type updateSwarmStackPayload struct {
@@ -75,11 +71,7 @@ func (payload *updateSwarmStackPayload) Validate(r *http.Request) error {
 		return errors.New("Invalid stack file content")
 	}
 
-	if payload.Webhook != nil {
-		return validateWebhookID(*payload.Webhook)
-	}
-
-	return nil
+	return payload.validateWebhook()
 }
 
 // @id StackUpdate

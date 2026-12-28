@@ -149,6 +149,10 @@ export function StackEditorTabInner({
             onChange: (value) => setFieldValue('webhookSignature', value),
             stackId: hasSavedWebhook ? stackId : undefined,
           }}
+          variables={{
+            value: values.webhookVariables,
+            onChange: (value) => setFieldValue('webhookVariables', value),
+          }}
         />
       )}
 

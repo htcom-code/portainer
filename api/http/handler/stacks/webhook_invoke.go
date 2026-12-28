@@ -18,10 +18,11 @@ import (
 // @id WebhookInvoke
 // @summary Webhook for triggering stack updates from git
 // @description **Access policy**: public
+// @description A variable that the webhook of the stack may set is given in the query, as in ?IMAGE_TAG=1.2.3
 // @tags stacks
 // @param webhookID path string true "Stack identifier"
 // @success 200 "Success"
-// @failure 400 "Invalid request"
+// @failure 400 "Invalid request, or a variable that the webhook may not set"
 // @failure 403 "The signature is missing or not valid, or the settings accept calls from private networks only"
 // @failure 409 "Autoupdate for the stack isn't available" or "Stack deployment is already in progress"
 // @failure 500 "Server error"
@@ -50,11 +51,16 @@ func (handler *Handler) webhookInvoke(w http.ResponseWriter, r *http.Request) *h
 		return httpErr
 	}
 
+	variables, httpErr := webhookVariables(r, stack)
+	if httpErr != nil {
+		return httpErr
+	}
+
 	if stack.Status == portainer.StackStatusDeploying {
 		return httperror.Conflict("Unable to update stack", errors.New("Stack deployment is already in progress"))
 	}
 
-	if err = deployments.RedeployWhenChangedFromWebhook(context.TODO(), stack.ID, handler.StackDeployer, handler.DataStore, handler.GitService, handler.FileService); err != nil {
+	if err = deployments.RedeployWhenChangedFromWebhook(context.TODO(), stack.ID, handler.StackDeployer, handler.DataStore, handler.GitService, handler.FileService, variables); err != nil {
 		var StackAuthorMissingErr *deployments.StackAuthorMissingErr
 		if errors.As(err, &StackAuthorMissingErr) {
 			return httperror.Conflict("Autoupdate for the stack isn't available", err)

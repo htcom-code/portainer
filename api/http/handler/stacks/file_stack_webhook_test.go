@@ -60,11 +60,11 @@ func TestUpdateFileStackWebhook(t *testing.T) {
 
 	signed := true
 	current := func() *portainer.AutoUpdateSettings {
-		return &portainer.AutoUpdateSettings{Webhook: testWebhookID, WebhookSignature: &signed}
+		return &portainer.AutoUpdateSettings{Webhook: testWebhookID, WebhookSignature: &signed, WebhookVariables: []string{"IMAGE_TAG"}}
 	}
 
 	t.Run("adds a webhook", func(t *testing.T) {
-		stack, httpErr := updateFileStack(t, nil, map[string]any{"webhook": testWebhookID, "webhookSignature": true})
+		stack, httpErr := updateFileStack(t, nil, map[string]any{"webhook": testWebhookID, "webhookSignature": true, "webhookVariables": []string{"IMAGE_TAG"}})
 		require.Nil(t, httpErr)
 		require.Equal(t, current(), stack.AutoUpdate)
 	})
@@ -85,6 +85,12 @@ func TestUpdateFileStackWebhook(t *testing.T) {
 		_, httpErr := updateFileStack(t, current(), map[string]any{"webhook": otherWebhookID})
 		require.NotNil(t, httpErr)
 		require.Equal(t, http.StatusConflict, httpErr.StatusCode)
+	})
+
+	t.Run("refuses a variable name that is not valid", func(t *testing.T) {
+		_, httpErr := updateFileStack(t, current(), map[string]any{"webhookVariables": []string{"IMAGE_TAG=x"}})
+		require.NotNil(t, httpErr)
+		require.Equal(t, http.StatusBadRequest, httpErr.StatusCode)
 	})
 
 	t.Run("refuses an ID that is not a UUID", func(t *testing.T) {

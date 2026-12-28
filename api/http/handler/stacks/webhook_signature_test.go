@@ -82,7 +82,7 @@ func TestWebhookInvoke_Signature(t *testing.T) {
 	f(signed, "X-Gitlab-Token", secret, http.StatusInternalServerError)
 }
 
-func TestKeepWebhookSignature(t *testing.T) {
+func TestKeepWebhookOptions(t *testing.T) {
 	t.Parallel()
 
 	on, off := true, false
@@ -90,7 +90,7 @@ func TestKeepWebhookSignature(t *testing.T) {
 	f := func(current, updated *portainer.AutoUpdateSettings, expected bool) {
 		t.Helper()
 
-		keepWebhookSignature(current, updated)
+		keepWebhookOptions(current, updated)
 		require.Equal(t, expected, requiresWebhookSignature(updated))
 	}
 
@@ -99,4 +99,15 @@ func TestKeepWebhookSignature(t *testing.T) {
 	f(&portainer.AutoUpdateSettings{}, &portainer.AutoUpdateSettings{}, false)
 	f(nil, &portainer.AutoUpdateSettings{WebhookSignature: &on}, true)
 	f(&portainer.AutoUpdateSettings{WebhookSignature: &on}, nil, false)
+
+	variables := []string{"IMAGE_TAG"}
+	current := &portainer.AutoUpdateSettings{WebhookVariables: variables}
+
+	updated := &portainer.AutoUpdateSettings{}
+	keepWebhookOptions(current, updated)
+	require.Equal(t, variables, updated.WebhookVariables)
+
+	updated = &portainer.AutoUpdateSettings{WebhookVariables: []string{}}
+	keepWebhookOptions(current, updated)
+	require.Empty(t, updated.WebhookVariables)
 }
