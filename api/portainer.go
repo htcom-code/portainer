@@ -1474,6 +1474,45 @@ type (
 		Wilds []string // stored as ".foo.com" ("*." prefix stripped)
 	}
 
+	// S3BackupSettings represents the settings of the backups to AWS S3 or a compatible service
+	S3BackupSettings struct {
+		// When a backup is created, as a cron rule in the time zone of the server. Empty for no schedule
+		CronRule string `json:"cronRule" example:"0 2 * * *"`
+		// Access key ID
+		AccessKeyID string `json:"accessKeyID" example:"AKIAIOSFODNN7EXAMPLE"`
+		// Secret access key. It is never returned, and an update without it keeps it
+		SecretAccessKey string `json:"secretAccessKey"`
+		// Region, us-east-1 if it is empty
+		Region string `json:"region" example:"us-east-1"`
+		// Bucket name
+		BucketName string `json:"bucketName" example:"backups"`
+		// Folder in the bucket
+		Prefix string `json:"prefix" example:"portainer"`
+		// Address of a compatible service. Empty for AWS S3
+		S3CompatibleHost string `json:"s3CompatibleHost" example:"https://s3.example.com"`
+		// Password that encrypts the backups. It is never returned, and an update without it keeps it
+		Password string `json:"password"`
+		// How many backups are kept
+		Retention int `json:"retention" example:"14"`
+	}
+
+	// S3BackupStatus represents the result of the last backup to S3
+	S3BackupStatus struct {
+		Failed bool `example:"false"`
+		// When the backup started. Empty if there was none yet
+		TimestampUTC string `example:"2024-01-31T02:00:00Z"`
+		// Why the backup failed
+		Error string `json:",omitempty"`
+		// What went wrong after the backup was stored
+		Warning string `json:",omitempty"`
+		// Name of the object in the bucket
+		ObjectName string `json:",omitempty" example:"portainer-backup_299ab403_20240131T020000Z.tar.gz.encrypted"`
+		// Size in bytes
+		Size int64 `json:",omitempty" example:"1048576"`
+		// SHA-256 of the object
+		SHA256 string `json:",omitempty"`
+	}
+
 	// SSLSettings represents a pair of SSL certificate and key
 	SSLSettings struct {
 		CertPath    string `json:"certPath"`

@@ -90,6 +90,10 @@ func (tx *StoreTx) Source() dataservices.SourceService {
 	return tx.store.SourceService.Tx(tx.tx)
 }
 
+func (tx *StoreTx) S3Backup() dataservices.S3BackupService {
+	return tx.store.S3BackupService.Tx(tx.tx)
+}
+
 func (tx *StoreTx) SSLSettings() dataservices.SSLSettingsService {
 	return tx.store.SSLSettingsService.Tx(tx.tx)
 }

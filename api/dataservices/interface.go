@@ -26,6 +26,7 @@ type (
 		APIKeyRepository() APIKeyRepository
 		Settings() SettingsService
 		Snapshot() SnapshotService
+		S3Backup() S3BackupService
 		SSLSettings() SSLSettingsService
 		Source() SourceService
 		Stack() StackService
@@ -208,6 +209,15 @@ type (
 	SnapshotService interface {
 		BaseCRUD[portainer.Snapshot, portainer.EndpointID]
 		ReadWithoutSnapshotRaw(ID portainer.EndpointID) (*portainer.Snapshot, error)
+	}
+
+	// S3BackupService stores the settings and the last result of the backups to S3
+	S3BackupService interface {
+		Settings() (*portainer.S3BackupSettings, error)
+		UpdateSettings(settings *portainer.S3BackupSettings) error
+		Status() (*portainer.S3BackupStatus, error)
+		UpdateStatus(status *portainer.S3BackupStatus) error
+		BucketName() string
 	}
 
 	// SSLSettingsService represents a service for managing application settings

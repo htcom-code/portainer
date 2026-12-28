@@ -15,7 +15,7 @@ test('when backup failed, should show message', async () => {
 
   await expect(
     findByText(
-      `The latest automated backup has failed at ${isoDate(
+      `The latest backup to S3 has failed at ${isoDate(
         timestamp
       )}. For details please see the log files and have a look at the`,
       { exact: false }
@@ -27,7 +27,7 @@ test("when user is using less nodes then allowed he shouldn't see message", asyn
   const { findByText } = renderComponent({ failed: false });
 
   await expect(
-    findByText('The latest automated backup has failed at', { exact: false })
+    findByText('The latest backup to S3 has failed at', { exact: false })
   ).rejects.toBeTruthy();
 });
 

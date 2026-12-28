@@ -26,6 +26,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/registry"
 	"github.com/portainer/portainer/api/dataservices/resourcecontrol"
 	"github.com/portainer/portainer/api/dataservices/role"
+	"github.com/portainer/portainer/api/dataservices/s3backup"
 	"github.com/portainer/portainer/api/dataservices/schedule"
 	"github.com/portainer/portainer/api/dataservices/settings"
 	"github.com/portainer/portainer/api/dataservices/snapshot"
@@ -74,6 +75,7 @@ type Store struct {
 	SettingsService           *settings.Service
 	SnapshotService           *snapshot.Service
 	SourceService             *source.Service
+	S3BackupService           *s3backup.Service
 	SSLSettingsService        *ssl.Service
 	StackService              *stack.Service
 	TagService                *tag.Service
@@ -212,6 +214,12 @@ func (store *Store) initServices() error {
 		return err
 	}
 	store.StackService = stackService
+
+	s3BackupService, err := s3backup.NewService(store.connection)
+	if err != nil {
+		return err
+	}
+	store.S3BackupService = s3BackupService
 
 	tagService, err := tag.NewService(store.connection)
 	if err != nil {
@@ -392,6 +400,11 @@ func (store *Store) Source() dataservices.SourceService {
 	return store.SourceService
 }
 
+// S3Backup is only available within a transaction
+func (store *Store) S3Backup() dataservices.S3BackupService {
+	return nil
+}
+
 // SSLSettings gives access to the SSL Settings data management layer
 func (store *Store) SSLSettings() dataservices.SSLSettingsService {
 	return store.SSLSettingsService
@@ -456,6 +469,8 @@ type storeExport struct {
 	Registry           []portainer.Registry           `json:"registries,omitempty"`
 	ResourceControl    []portainer.ResourceControl    `json:"resource_control,omitempty"`
 	Role               []portainer.Role               `json:"roles,omitempty"`
+	S3BackupSettings   *portainer.S3BackupSettings    `json:"s3_backup_settings,omitempty"`
+	S3BackupStatus     *portainer.S3BackupStatus      `json:"s3_backup_status,omitempty"`
 	Schedules          []portainer.Schedule           `json:"schedules,omitempty"`
 	Settings           portainer.Settings             `json:"settings,omitzero"`
 	Snapshot           []portainer.Snapshot           `json:"snapshots,omitempty"`
@@ -652,6 +667,21 @@ func (store *Store) Export(filename string) (err error) {
 		backup.Team = t
 	}
 
+	if err := store.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		if backup.S3BackupSettings, err = tx.S3Backup().Settings(); err != nil && !tx.IsErrObjectNotFound(err) {
+			return err
+		}
+
+		if backup.S3BackupStatus, err = tx.S3Backup().Status(); err != nil && !tx.IsErrObjectNotFound(err) {
+			return err
+		}
+
+		return nil
+	}); err != nil {
+		log.Error().Err(err).Msg("exporting the S3 backup settings")
+	}
+
 	if info, err := store.TunnelServer().Info(); err != nil {
 		if !store.IsErrObjectNotFound(err) {
 			log.Error().Err(err).Msg("exporting Tunnel Server")
@@ -842,6 +872,22 @@ func (store *Store) Import(filename string) (err error) {
 		if err := store.Team().Update(v.ID, &v); err != nil {
 			log.Warn().Err(err).Msg("failed to update the team in the database")
 		}
+	}
+
+	if err := store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		if backup.S3BackupSettings != nil {
+			if err := tx.S3Backup().UpdateSettings(backup.S3BackupSettings); err != nil {
+				return err
+			}
+		}
+
+		if backup.S3BackupStatus != nil {
+			return tx.S3Backup().UpdateStatus(backup.S3BackupStatus)
+		}
+
+		return nil
+	}); err != nil {
+		log.Warn().Err(err).Msg("failed to update the S3 backup settings in the database")
 	}
 
 	if err := store.TunnelServer().UpdateInfo(&backup.TunnelServer); err != nil {

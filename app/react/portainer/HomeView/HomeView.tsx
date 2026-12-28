@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { environmentStore } from '@/react/hooks/current-environment-store';
 import { Environment } from '@/react/portainer/environments/types';
 import { isEdgeEnvironment } from '@/react/portainer/environments/utils';
+import { useIsPureAdmin } from '@/react/hooks/useUser';
 
 import { confirm } from '@@/modals/confirm';
 import { PageHeader } from '@@/PageHeader';
@@ -19,6 +20,7 @@ import { BackupFailedPanel } from './BackupFailedPanel';
 import { EnvironmentHeader } from './EnvironmentHeader/EnvironmentHeader';
 
 export function HomeView() {
+  const isPureAdmin = useIsPureAdmin();
   const { clear: clearStore } = useStore(environmentStore);
 
   const { params } = useCurrentStateAndParams();
@@ -69,7 +71,7 @@ export function HomeView() {
 
       <MotdPanel />
 
-      {process.env.PORTAINER_EDITION !== 'CE' && <BackupFailedPanel />}
+      {isPureAdmin && <BackupFailedPanel />}
 
       {connectingToEdgeEndpoint ? (
         <div className="mb-5 flex flex-1 flex-col items-center justify-center">

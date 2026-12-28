@@ -48,6 +48,51 @@ definitions:
       Password:
         type: string
     type: object
+  backup.s3SettingsResponse:
+    properties:
+      accessKeyID:
+        description: Access key ID
+        example: AKIAIOSFODNN7EXAMPLE
+        type: string
+      bucketName:
+        description: Bucket name
+        example: backups
+        type: string
+      cronRule:
+        description: When a backup is created, as a cron rule in the time zone of the server. Empty for no schedule
+        example: 0 2 * * *
+        type: string
+      hasPassword:
+        description: Whether a password is saved
+        example: true
+        type: boolean
+      hasSecretAccessKey:
+        description: Whether a secret access key is saved
+        example: true
+        type: boolean
+      password:
+        description: Password that encrypts the backups. It is never returned, and an update without it keeps it
+        type: string
+      prefix:
+        description: Folder in the bucket
+        example: portainer
+        type: string
+      region:
+        description: Region, us-east-1 if it is empty
+        example: us-east-1
+        type: string
+      retention:
+        description: How many backups are kept
+        example: 14
+        type: integer
+      s3CompatibleHost:
+        description: Address of a compatible service. Empty for AWS S3
+        example: https://s3.example.com
+        type: string
+      secretAccessKey:
+        description: Secret access key. It is never returned, and an update without it keeps it
+        type: string
+    type: object
   build.BuildInfo:
     properties:
       BuildNumber:
@@ -4916,6 +4961,70 @@ definitions:
         type: string
       Priority:
         type: integer
+    type: object
+  portainer.S3BackupSettings:
+    properties:
+      accessKeyID:
+        description: Access key ID
+        example: AKIAIOSFODNN7EXAMPLE
+        type: string
+      bucketName:
+        description: Bucket name
+        example: backups
+        type: string
+      cronRule:
+        description: When a backup is created, as a cron rule in the time zone of the server. Empty for no schedule
+        example: 0 2 * * *
+        type: string
+      password:
+        description: Password that encrypts the backups. It is never returned, and an update without it keeps it
+        type: string
+      prefix:
+        description: Folder in the bucket
+        example: portainer
+        type: string
+      region:
+        description: Region, us-east-1 if it is empty
+        example: us-east-1
+        type: string
+      retention:
+        description: How many backups are kept
+        example: 14
+        type: integer
+      s3CompatibleHost:
+        description: Address of a compatible service. Empty for AWS S3
+        example: https://s3.example.com
+        type: string
+      secretAccessKey:
+        description: Secret access key. It is never returned, and an update without it keeps it
+        type: string
+    type: object
+  portainer.S3BackupStatus:
+    properties:
+      Error:
+        description: Why the backup failed
+        type: string
+      Failed:
+        example: false
+        type: boolean
+      ObjectName:
+        description: Name of the object in the bucket
+        example: portainer-backup_299ab403_20240131T020000Z.tar.gz.encrypted
+        type: string
+      SHA256:
+        description: SHA-256 of the object
+        type: string
+      Size:
+        description: Size in bytes
+        example: 1048576
+        type: integer
+      TimestampUTC:
+        description: When the backup started. Empty if there was none yet
+        example: "2024-01-31T02:00:00Z"
+        type: string
+      Warning:
+        description: What went wrong after the backup was stored
+        type: string
     type: object
   portainer.SSLSettings:
     properties:
@@ -15674,6 +15783,117 @@ paths:
       - jwt: []
       summary: Creates an archive with a system data snapshot that could be used to
         restore the system.
+      tags:
+      - backup
+  /backup/s3/execute:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Create a backup with the given settings, which are not saved. An empty secret access key or password stands for the saved one. The response is sent when the backup is stored.
+        **Access policy**: administrator
+      operationId: BackupS3Execute
+      parameters:
+      - description: Settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/portainer.S3BackupSettings'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/portainer.S3BackupStatus'
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "409":
+          description: Another backup is running
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Create a backup in S3
+      tags:
+      - backup
+  /backup/s3/settings:
+    get:
+      description: |-
+        Get the settings of the backups to AWS S3 or a compatible service. The secret access key and the password are always empty.
+        **Access policy**: administrator
+      operationId: BackupS3SettingsInspect
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/backup.s3SettingsResponse'
+        "401":
+          description: Unauthorized
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Get the settings of the backups to S3
+      tags:
+      - backup
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Update the settings of the backups to AWS S3 or a compatible service. An empty secret access key or password keeps the saved one.
+        **Access policy**: administrator
+      operationId: BackupS3SettingsUpdate
+      parameters:
+      - description: Settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/portainer.S3BackupSettings'
+      responses:
+        "204":
+          description: Success
+        "400":
+          description: Invalid request
+        "401":
+          description: Unauthorized
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Update the settings of the backups to S3
+      tags:
+      - backup
+  /backup/s3/status:
+    get:
+      description: |-
+        Get the result of the last backup to S3, whether it was started by hand or on schedule. The time is empty if there was none.
+        **Access policy**: administrator
+      operationId: BackupS3Status
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/portainer.S3BackupStatus'
+        "401":
+          description: Unauthorized
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Get the result of the last backup to S3
       tags:
       - backup
   /custom_templates:

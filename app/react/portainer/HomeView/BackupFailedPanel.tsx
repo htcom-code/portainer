@@ -20,7 +20,7 @@ export function BackupFailedPanel() {
       <div className="col-sm-12">
         <InformationPanel title="Information">
           <TextTip>
-            The latest automated backup has failed at{' '}
+            The latest backup to S3 has failed at{' '}
             {isoDate(status.TimestampUTC)}. For details please see the log files
             and have a look at the{' '}
             <Link to="portainer.settings" data-cy="backup-failed-settings-link">
@@ -40,7 +40,7 @@ function useBackupStatus() {
     () => getBackupStatus(),
     {
       onError(error) {
-        notifyError('Failure', error as Error, 'Failed to get license info');
+        notifyError('Failure', error as Error, 'Failed to get the result of the last backup');
       },
     }
   );

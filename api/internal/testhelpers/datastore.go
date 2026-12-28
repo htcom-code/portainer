@@ -87,6 +87,7 @@ func (d *testDatastore) APIKeyRepository() dataservices.APIKeyRepository {
 }
 func (d *testDatastore) Settings() dataservices.SettingsService             { return d.settings }
 func (d *testDatastore) Snapshot() dataservices.SnapshotService             { return d.snapshot }
+func (d *testDatastore) S3Backup() dataservices.S3BackupService             { return nil }
 func (d *testDatastore) SSLSettings() dataservices.SSLSettingsService       { return d.sslSettings }
 func (d *testDatastore) Stack() dataservices.StackService                   { return d.stack }
 func (d *testDatastore) Tag() dataservices.TagService                       { return d.tag }
