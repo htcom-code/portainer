@@ -139,6 +139,7 @@ func TestRecord_MCPIncludesReads(t *testing.T) {
 		Path:       "/stacks",
 		Credential: inprocess.BearerCredential("token"),
 		RemoteAddr: "192.0.2.1:1234",
+		Tool:       "StackList",
 	})
 	require.NoError(t, err)
 
@@ -146,6 +147,7 @@ func TestRecord_MCPIncludesReads(t *testing.T) {
 	require.Len(t, recorded, 1)
 	require.Equal(t, audit.ChannelMCP, recorded[0].Channel)
 	require.Equal(t, "GET /stacks", recorded[0].Action)
+	require.Equal(t, "StackList", recorded[0].Tool)
 }
 
 func TestRecord_WithoutUser(t *testing.T) {

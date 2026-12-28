@@ -18,7 +18,7 @@ type activityLogsResponse struct {
 
 // @id ActivityLogsList
 // @summary List activity logs
-// @description List the requests that changed something, opened a console or handed out files, and all MCP tool calls.
+// @description List the requests that changed something, opened a console or handed out files, all MCP tool calls, and the automatic redeployments of stacks.
 // @description **Access policy**: administrator
 // @tags useractivity
 // @security ApiKeyAuth
@@ -28,7 +28,7 @@ type activityLogsResponse struct {
 // @param limit query int false "Size of a page, 0 for all"
 // @param sortBy query string false "Field to sort by" Enums(Timestamp, Username, Context, Action, Status, Source, Origin)
 // @param sortDesc query bool false "Sort in descending order"
-// @param keyword query string false "Text to search in the username, environment, action, values, API key name and origin"
+// @param keyword query string false "Text to search in the username, environment, action, values, API key name, tool and origin"
 // @param after query int false "Only logs from this Unix time on"
 // @param before query int false "Only logs up to this Unix time"
 // @success 200 {object} activityLogsResponse "Success"
@@ -64,7 +64,7 @@ func (handler *Handler) activityLogsCSV(w http.ResponseWriter, r *http.Request) 
 		return httpErr
 	}
 
-	rows := [][]string{{"Time", "User", "Environment", "Action", "Values", "Status", "Source", "API key", "Origin"}}
+	rows := [][]string{{"Time", "User", "Environment", "Action", "Values", "Status", "Source", "API key", "Tool", "Origin"}}
 	for _, entry := range logs {
 		rows = append(rows, []string{
 			time.Unix(entry.Timestamp, 0).UTC().Format(time.RFC3339),
@@ -75,6 +75,7 @@ func (handler *Handler) activityLogsCSV(w http.ResponseWriter, r *http.Request) 
 			strconv.Itoa(entry.Status),
 			string(entry.Channel),
 			csvText(entry.APIKeyName),
+			csvText(entry.Tool),
 			csvText(entry.Origin),
 		})
 	}

@@ -53,6 +53,7 @@ func Record(next http.Handler, service *audit.Service, dataStore dataservices.Da
 		entry := audit.ActivityLog{
 			Context: environmentName(r, path, dataStore),
 			Origin:  libhttp.ClientIP(r, trustedProxies),
+			Tool:    inprocess.Tool(r),
 		}
 
 		// Also before the request, which may be the one that turns it off
@@ -71,6 +72,11 @@ func Record(next http.Handler, service *audit.Service, dataStore dataservices.Da
 		entry.Action = r.Method + " " + path
 
 		ctx, actor := audit.WithActor(r.Context())
+		if isWebhook {
+			// The deployment that the call starts goes on after the response
+			ctx = audit.WithAutomation(ctx, service, audit.ChannelWebhook)
+		}
+
 		recorder := &statusRecorder{ResponseWriter: w}
 
 		recorder.done = func(status int) {

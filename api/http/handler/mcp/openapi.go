@@ -68,6 +68,8 @@ var (
 		// Public routes that act on a secret token in the URL, for CI systems.
 		"WebhookInvoke",
 		"WebhookExecute",
+		// Returns what the calls to a stack webhook are signed with.
+		"StackWebhookSecret",
 	}
 
 	// Body fields that are not offered as arguments. The settings handler

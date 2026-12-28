@@ -26,8 +26,29 @@ describe('ActivityLogsView', () => {
               apiKeyName: 'ci',
               origin: '192.0.2.1',
             },
+            {
+              id: 2,
+              timestamp: 1766824801,
+              username: 'bob',
+              context: 'production',
+              action: 'POST /stacks/2/stop',
+              status: 200,
+              channel: 'mcp',
+              tool: 'StackStop',
+              origin: '192.0.2.1',
+            },
+            {
+              id: 3,
+              timestamp: 1766824802,
+              username: 'carol',
+              context: 'staging',
+              action: 'Redeploy stack 3 (web)',
+              status: 200,
+              channel: 'gitops',
+              origin: '',
+            },
           ],
-          totalCount: 1,
+          totalCount: 3,
         })
       )
     );
@@ -38,9 +59,11 @@ describe('ActivityLogsView', () => {
     render(<Wrapped />);
 
     expect(await screen.findByText('alice')).toBeVisible();
-    expect(screen.getByText('production')).toBeVisible();
+    expect(screen.getAllByText('production')).toHaveLength(2);
     expect(screen.getByText('POST /stacks/1/stop')).toBeVisible();
     expect(screen.getByText('{"Prune":true}')).toBeVisible();
     expect(screen.getByText('API key (ci)')).toBeVisible();
+    expect(screen.getByText('MCP (StackStop)')).toBeVisible();
+    expect(screen.getByText('GitOps')).toBeVisible();
   });
 });

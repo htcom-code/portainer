@@ -71,6 +71,8 @@ var droppedHeaders = map[string]bool{
 
 type originContextKey struct{}
 
+type toolContextKey struct{}
+
 // IsInProcess reports whether the request was made through a Dispatcher, that
 // is on behalf of a caller that does not talk to the API itself, such as a
 // model driving the MCP endpoint. A handler uses it to refuse changes by which
@@ -80,6 +82,14 @@ func IsInProcess(r *http.Request) bool {
 	marked, _ := r.Context().Value(originContextKey{}).(bool)
 
 	return marked
+}
+
+// Tool returns the name of the tool for which the request was made through a
+// Dispatcher. It is empty for any other request.
+func Tool(r *http.Request) string {
+	tool, _ := r.Context().Value(toolContextKey{}).(string)
+
+	return tool
 }
 
 // Credential is the single authentication header forwarded with a call. The
@@ -139,6 +149,8 @@ type Request struct {
 	// made, so that per-client behaviour such as rate limiting keeps working.
 	RemoteAddr string
 	Host       string
+	// Tool is the name of the tool that makes the call, for the activity log.
+	Tool string
 }
 
 // Response is the buffered result of a call.
@@ -210,6 +222,8 @@ func (d *Dispatcher) Do(ctx context.Context, req *Request) (*Response, error) {
 
 	ctx, cancel := context.WithTimeout(context.WithValue(ctx, originContextKey{}, true), d.timeout)
 	defer cancel()
+
+	ctx = context.WithValue(ctx, toolContextKey{}, req.Tool)
 
 	r, err := newHTTPRequest(ctx, req)
 	if err != nil {

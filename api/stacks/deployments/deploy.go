@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/agent"
+	"github.com/portainer/portainer/api/audit"
 	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/dataservices/source"
@@ -393,7 +395,42 @@ func withVariables(env []portainer.Pair, variables map[string]string) []portaine
 }
 
 // deployStackAs deploys stack with the permissions of user, and always pulls the images.
+// The result goes to the activity log.
 func deployStackAs(
+	ctx context.Context,
+	stack *portainer.Stack,
+	deployer StackDeployer,
+	fileService portainer.FileService,
+	user *portainer.User,
+	endpoint *portainer.Endpoint,
+	networkAccess *stackutils.NetworkAccess,
+	registries []portainer.Registry,
+) error {
+	err := runDeployment(ctx, stack, deployer, fileService, user, endpoint, networkAccess, registries)
+
+	action := fmt.Sprintf("Redeploy stack %d (%s)", stack.ID, stack.Name)
+	if info := stack.CurrentDeploymentInfo; info != nil && info.ConfigHash != "" {
+		action += " at commit " + info.ConfigHash
+	}
+
+	// Without the error, which can contain what the stack is deployed with
+	status := http.StatusOK
+	if err != nil {
+		status = http.StatusInternalServerError
+	}
+
+	audit.RecordAutomation(ctx, audit.ActivityLog{
+		UserID:   user.ID,
+		Username: user.Username,
+		Context:  endpoint.Name,
+		Action:   action,
+		Status:   status,
+	})
+
+	return err
+}
+
+func runDeployment(
 	ctx context.Context,
 	stack *portainer.Stack,
 	deployer StackDeployer,
