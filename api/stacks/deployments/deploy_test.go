@@ -989,9 +989,9 @@ func Test_redeploy_isRecorded(t *testing.T) {
 	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 60)
 	ctx := audit.WithAutomation(t.Context(), service, audit.ChannelGitOps)
 
-	require.NoError(t, RedeployWhenChanged(ctx, stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "newHash"), nil))
+	require.NoError(t, RedeployWhenChanged(ctx, stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "0123456789abcdef"), nil))
 	// No change, nothing to record
-	require.NoError(t, RedeployWhenChanged(ctx, stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "newHash"), nil))
+	require.NoError(t, RedeployWhenChanged(ctx, stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "0123456789abcdef"), nil))
 
 	logs, _, err := service.ActivityLogs(audit.ActivityLogQuery{})
 	require.NoError(t, err)
@@ -1000,11 +1000,11 @@ func Test_redeploy_isRecorded(t *testing.T) {
 	require.Equal(t, http.StatusOK, logs[0].Status)
 	require.NotEmpty(t, logs[0].Username)
 	require.Contains(t, logs[0].Action, "Redeploy stack 60")
-	require.Contains(t, logs[0].Action, "at commit newHash")
+	require.True(t, strings.HasSuffix(logs[0].Action, " at commit 0123456789ab"))
 
 	kubeStore, stackID := setupRedeployStore(t, portainer.KubernetesStack, 61)
 	// The failure goes to the status of the stack, it is not returned
-	require.NoError(t, RedeployWhenChanged(ctx, stackID, failingDeployer{deployErr: errors.New("a secret detail")}, kubeStore, testhelpers.NewGitService(nil, "newHash"), nil))
+	require.NoError(t, RedeployWhenChanged(ctx, stackID, failingDeployer{deployErr: errors.New("a secret detail")}, kubeStore, testhelpers.NewGitService(nil, "0123456789abcdef"), nil))
 
 	logs, _, err = service.ActivityLogs(audit.ActivityLogQuery{})
 	require.NoError(t, err)
