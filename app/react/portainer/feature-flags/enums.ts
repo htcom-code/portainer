@@ -17,7 +17,6 @@ export enum FeatureId {
   KAAS_PROVISIONING = 'kaas-provisioning',
   REGISTRY_MANAGEMENT = 'registry-management',
   K8S_SETUP_DEFAULT = 'k8s-setup-default',
-  S3_RESTORE = 'restore-s3-form',
   HIDE_INTERNAL_AUTHENTICATION_PROMPT = 'hide-internal-authentication-prompt',
   TEAM_MEMBERSHIP = 'team-membership',
   HIDE_INTERNAL_AUTH = 'hide-internal-auth',

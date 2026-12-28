@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -231,6 +233,73 @@ func Test_restore_archiveWithoutDatabaseIsABadRequest(t *testing.T) {
 	for _, err := range []error{operations.ErrDatabaseMissing, operations.ErrDatabaseInvalid, operations.ErrEncryptionKeyMissing} {
 		require.Equal(t, http.StatusBadRequest, restoreError(fmt.Errorf("restore: %w", err)).StatusCode)
 	}
+}
+
+func Test_s3Restore(t *testing.T) {
+	t.Parallel()
+
+	var requests atomic.Int32
+	var archive []byte
+	bucket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		_, _ = w.Write(archive)
+	}))
+	t.Cleanup(bucket.Close)
+
+	newHandler := func(users []portainer.User, setupToken string) (*Handler, *bool) {
+		datastore := withDatabase(t, testhelpers.NewDatastore(
+			testhelpers.WithUsers(users),
+			testhelpers.WithEdgeJobs([]portainer.EdgeJob{}),
+		))
+
+		stopped := false
+		h := NewHandler(
+			testhelpers.NewTestRequestBouncer(),
+			datastore,
+			offlinegate.NewOfflineGate(),
+			prepareFilestorePath(t),
+			func() { stopped = true },
+			adminmonitor.New(time.Hour, datastore),
+		)
+		h.SetupToken = setupToken
+
+		return h, &stopped
+	}
+
+	call := func(h *Handler, setupToken, password string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"accessKeyID":"key","secretAccessKey":"secret","bucketName":"backups","s3CompatibleHost":%q,"filename":"backup","password":%q}`, bucket.URL, password)
+		r := httptest.NewRequest(http.MethodPost, "/backup/s3/restore", strings.NewReader(body))
+		r.Header.Set(setuptoken.HeaderName, setupToken)
+
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+
+		return w
+	}
+
+	h, stopped := newHandler([]portainer.User{}, "token")
+	archive = backup(t, h, "password")
+
+	assert.Equal(t, http.StatusForbidden, call(h, "wrong", "password").Code)
+
+	open, _ := newHandler([]portainer.User{}, "")
+	assert.Equal(t, http.StatusForbidden, call(open, "", "password").Code, "not without a setup token")
+
+	initialized, _ := newHandler([]portainer.User{{ID: 1, Role: portainer.AdministratorRole}}, "token")
+	assert.Equal(t, http.StatusBadRequest, call(initialized, "token", "password").Code)
+
+	assert.Zero(t, requests.Load(), "a refused request connects to nothing")
+
+	assert.Equal(t, http.StatusInternalServerError, call(h, "token", "wrong").Code)
+	assert.False(t, *stopped)
+
+	w := call(h, "token", "password")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.True(t, *stopped, "restarts with the restored data")
+
+	left, err := filepath.Glob(filesystem.JoinPaths(h.filestorePath, "s3-restore-*"))
+	require.NoError(t, err)
+	assert.Empty(t, left)
 }
 
 func prepareMultipartRequest(t *testing.T, password string, file []byte) *http.Request {

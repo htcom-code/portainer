@@ -16,7 +16,8 @@ angular.module('portainer.app').controller('InitAdminController', [
   function ($scope, $state, Notifications, Authentication, StateManager, SettingsService, UserService, BackupService, StatusService) {
     $scope.restoreOptions = restoreOptions;
 
-    $scope.uploadBackup = uploadBackup;
+    $scope.restoreBackup = restoreBackup;
+    $scope.canRestore = canRestore;
 
     $scope.logo = StateManager.getState().application.logo;
     $scope.RESTORE_FORM_TYPES = { S3: 's3', FILE: 'file' };
@@ -107,6 +108,10 @@ angular.module('portainer.app').controller('InitAdminController', [
         .then(function success(data) {
           $scope.requiredPasswordLength = data.RequiredPasswordLength;
           $scope.requiresSetupToken = data.RequiresSetupToken;
+          if (!data.RequiresSetupToken) {
+            // The server refuses to restore from S3 then
+            $scope.restoreOptions = restoreOptions.filter((option) => option.value !== $scope.RESTORE_FORM_TYPES.S3);
+          }
         })
         .catch(function error(err) {
           Notifications.error('Failure', err, 'Unable to retrieve application settings');
@@ -123,13 +128,37 @@ angular.module('portainer.app').controller('InitAdminController', [
         });
     }
 
-    async function uploadBackup() {
-      $scope.state.backupInProgress = true;
+    function canRestore() {
+      const { restoreFormType, SetupToken, BackupFile, AccessKeyId, SecretAccessKey, BucketName, Filename } = $scope.formValues;
+      if ($scope.state.backupInProgress || ($scope.requiresSetupToken && !SetupToken)) {
+        return false;
+      }
 
-      const file = $scope.formValues.BackupFile;
-      const password = $scope.formValues.Password;
+      if (restoreFormType === $scope.RESTORE_FORM_TYPES.S3) {
+        return !!(AccessKeyId && SecretAccessKey && BucketName && Filename);
+      }
 
-      restoreAndRefresh(() => BackupService.uploadBackup(file, password, $scope.formValues.SetupToken));
+      return !!BackupFile;
+    }
+
+    function restoreBackup() {
+      const { restoreFormType, SetupToken, BackupFile, Password, AccessKeyId, SecretAccessKey, Region, BucketName, S3CompatibleHost, Filename } = $scope.formValues;
+
+      if (restoreFormType === $scope.RESTORE_FORM_TYPES.S3) {
+        const payload = {
+          accessKeyID: AccessKeyId,
+          secretAccessKey: SecretAccessKey,
+          region: Region,
+          bucketName: BucketName,
+          s3CompatibleHost: S3CompatibleHost,
+          filename: Filename,
+          password: Password,
+        };
+
+        return restoreAndRefresh(() => BackupService.restoreFromS3(payload, SetupToken));
+      }
+
+      return restoreAndRefresh(() => BackupService.uploadBackup(BackupFile, Password, SetupToken));
     }
 
     async function restoreAndRefresh(restoreAsyncFn) {
