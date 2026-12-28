@@ -26,20 +26,14 @@ const mockHelmRelease: HelmRelease = {
 
 mockLocalizeDate();
 
-vi.mock('@uirouter/react', () => ({
+vi.mock('@uirouter/react', async (importOriginal: () => Promise<object>) => ({
+  ...(await importOriginal()),
   useCurrentStateAndParams: () => ({
     params: {
       namespace: 'default',
       name: 'my-release',
     },
   }),
-}));
-
-const mockUseCurrentStateAndParams = vi.fn();
-
-vi.mock('@uirouter/react', async (importOriginal: () => Promise<object>) => ({
-  ...(await importOriginal()),
-  useCurrentStateAndParams: () => mockUseCurrentStateAndParams(),
 }));
 
 function getTestComponent() {
