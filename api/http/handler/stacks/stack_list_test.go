@@ -11,6 +11,7 @@ import (
 	"github.com/portainer/portainer/api/internal/authorization"
 	"github.com/portainer/portainer/api/internal/testhelpers"
 	"github.com/portainer/portainer/api/stacks/stackutils"
+	roles "github.com/portainer/portainer/pkg/authorization"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -104,10 +105,12 @@ func TestStackList_RedactsWebhookWhenUserCannotManageStacks(t *testing.T) {
 		name                 string
 		userID               portainer.UserID
 		allowStackManagement bool
+		role                 portainer.RoleID
 		expectedWebhook      string
 	}{
 		{name: "standard user without stack management", userID: userID, allowStackManagement: false, expectedWebhook: ""},
 		{name: "standard user with stack management", userID: userID, allowStackManagement: true, expectedWebhook: webhook},
+		{name: "read-only user", userID: userID, allowStackManagement: true, role: roles.ReadOnlyRoleID, expectedWebhook: ""},
 		{name: "admin without stack management", userID: adminID, allowStackManagement: false, expectedWebhook: webhook},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,7 +129,7 @@ func TestStackList_RedactsWebhookWhenUserCannotManageStacks(t *testing.T) {
 				Name:               "docker",
 				Type:               portainer.DockerEnvironment,
 				GroupID:            group.ID,
-				UserAccessPolicies: portainer.UserAccessPolicies{userID: {}},
+				UserAccessPolicies: portainer.UserAccessPolicies{userID: {RoleID: tc.role}},
 				SecuritySettings: portainer.EndpointSecuritySettings{
 					AllowStackManagementForRegularUsers: tc.allowStackManagement,
 				},
@@ -158,6 +161,17 @@ func TestStackList_RedactsWebhookWhenUserCannotManageStacks(t *testing.T) {
 			require.Len(t, got, 1)
 			require.NotNil(t, got[0].AutoUpdate)
 			require.Equal(t, tc.expectedWebhook, got[0].AutoUpdate.Webhook)
+
+			if !tc.allowStackManagement && tc.userID != adminID {
+				return
+			}
+
+			rr = serveAsUser(handler, tc.userID, "/stacks/1")
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+			var inspected portainer.Stack
+			require.NoError(t, json.NewDecoder(rr.Body).Decode(&inspected))
+			require.Equal(t, tc.expectedWebhook, inspected.AutoUpdate.Webhook)
 		})
 	}
 }

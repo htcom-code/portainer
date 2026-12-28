@@ -89,6 +89,8 @@ func FilterDockerStacksByAccess(tx dataservices.DataStoreTx, stacks []portainer.
 		return stacks, nil
 	}
 
+	stacks = withoutWebhooks(stacks)
+
 	// do not try to check UAC on kube stacks
 	filtered, dockerStacks := slicesx.Partition(stacks, func(s portainer.Stack) bool { return s.Type == portainer.KubernetesStack })
 	if len(dockerStacks) == 0 {
@@ -123,6 +125,20 @@ func FilterDockerStacksByAccess(tx dataservices.DataStoreTx, stacks []portainer.
 	userTeamIDs := authorization.TeamIDs(sc.UserMemberships)
 	filtered = append(filtered, authorization.FilterAuthorizedStacks(dockerStacks, sc.UserID, userTeamIDs, accessibleEndpointIDs)...)
 	return filtered, nil
+}
+
+// withoutWebhooks returns the stacks without the identifiers of their webhooks, as anyone
+// holding one can redeploy the stack. Who may do so can get it from the stack itself.
+func withoutWebhooks(stacks []portainer.Stack) []portainer.Stack {
+	return slicesx.Map(stacks, func(s portainer.Stack) portainer.Stack {
+		if s.AutoUpdate != nil {
+			autoUpdate := *s.AutoUpdate
+			autoUpdate.Webhook = ""
+			s.AutoUpdate = &autoUpdate
+		}
+
+		return s
+	})
 }
 
 // ReadEndpointGroup returns the environment group or nil when it doesn't exist.

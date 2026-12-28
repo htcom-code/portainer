@@ -4,10 +4,12 @@ import (
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/dataservices/source"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/stacks/stackutils"
+	"github.com/portainer/portainer/pkg/authorization"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -36,6 +38,10 @@ func (handler *Handler) stackInspect(w http.ResponseWriter, r *http.Request) *ht
 		return httpErr
 	}
 
+	if err := handler.redactWebhookForReadOnly(securityContext, stack); err != nil {
+		return httperror.InternalServerError("Unable to verify the role of the user", err)
+	}
+
 	userContext := source.NewUserContext(securityContext.User, securityContext.UserMemberships)
 	resp, err := newStackResponse(handler.DataStore, userContext, stack)
 	if err != nil {
@@ -43,6 +49,32 @@ func (handler *Handler) stackInspect(w http.ResponseWriter, r *http.Request) *ht
 	}
 
 	return response.JSON(w, resp)
+}
+
+// redactWebhookForReadOnly clears the webhook of the stack for a user with the read-only
+// role, as anyone holding the webhook can redeploy the stack.
+func (handler *Handler) redactWebhookForReadOnly(securityContext *security.RestrictedRequestContext, stack *portainer.Stack) error {
+	if securityContext.IsAdmin || stack.AutoUpdate == nil || stack.AutoUpdate.Webhook == "" {
+		return nil
+	}
+
+	return handler.DataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		endpoint, err := tx.Endpoint().Endpoint(stack.EndpointID)
+		if err != nil {
+			return err
+		}
+
+		group, err := tx.EndpointGroup().Read(endpoint.GroupID)
+		if err != nil {
+			return err
+		}
+
+		if authorization.IsReadOnly(securityContext.UserID, securityContext.UserMemberships, endpoint, group) {
+			stack.AutoUpdate.Webhook = ""
+		}
+
+		return nil
+	})
 }
 
 // readManageableStack returns the stack that the request names, if the user can see and

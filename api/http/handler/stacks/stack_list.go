@@ -10,6 +10,7 @@ import (
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/authorization"
+	"github.com/portainer/portainer/api/set"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -102,7 +103,9 @@ func (handler *Handler) stackList(w http.ResponseWriter, r *http.Request) *httpe
 
 		stacks = authorization.FilterAuthorizedStacks(stacks, user.ID, userTeamIDs, accessibleEndpointIDs)
 
-		if err := handler.redactWebhooks(securityContext, stacks, endpoints); err != nil {
+		readOnlyIDs := security.ReadOnlyEndpointIDs(endpoints, endpointGroups, securityContext.UserID, securityContext.UserMemberships)
+
+		if err := handler.redactWebhooks(securityContext, stacks, endpoints, readOnlyIDs); err != nil {
 			return httperror.InternalServerError("Unable to verify user authorizations to manage stacks", err)
 		}
 	}
@@ -126,6 +129,7 @@ func (handler *Handler) redactWebhooks(
 	securityContext *security.RestrictedRequestContext,
 	stacks []portainer.Stack,
 	endpoints []portainer.Endpoint,
+	readOnlyIDs set.Set[portainer.EndpointID],
 ) error {
 	canManageByEndpoint := make(map[portainer.EndpointID]bool)
 
@@ -146,6 +150,7 @@ func (handler *Handler) redactWebhooks(
 				}
 			}
 
+			canManage = canManage && !readOnlyIDs.Contains(stack.EndpointID)
 			canManageByEndpoint[stack.EndpointID] = canManage
 		}
 

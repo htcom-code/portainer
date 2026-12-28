@@ -20,6 +20,7 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/scheduler"
 	"github.com/portainer/portainer/api/stacks/stackutils"
+	"github.com/portainer/portainer/pkg/authorization"
 
 	"github.com/pkg/errors"
 	"github.com/rs/zerolog/log"
@@ -121,6 +122,8 @@ func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer S
 
 		return &StackAuthorMissingErr{int(stack.ID), author}
 	}
+
+	warnReadOnlyAuthor(datastore, stack, user, endpoint)
 
 	if !isEnvironmentOnline(endpoint) {
 		return nil
@@ -542,4 +545,43 @@ func isEnvironmentOnline(endpoint *portainer.Endpoint) bool {
 
 	_, _, err = agent.GetAgentVersionAndPlatform(endpoint.URL, tlsConfig)
 	return err == nil
+}
+
+// warnReadOnlyAuthor reports that a stack is still redeployed in the name of a user who
+// can no longer change it. It was set up while they could, and stopping it would leave
+// the stack without updates.
+func warnReadOnlyAuthor(datastore dataservices.DataStore, stack *portainer.Stack, author *portainer.User, endpoint *portainer.Endpoint) {
+	if author.Role == portainer.AdministratorRole {
+		return
+	}
+
+	var readOnly bool
+	if err := datastore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		memberships, err := tx.TeamMembership().TeamMembershipsByUserID(author.ID)
+		if err != nil {
+			return err
+		}
+
+		group, err := tx.EndpointGroup().Read(endpoint.GroupID)
+		if err != nil {
+			return err
+		}
+
+		readOnly = authorization.IsReadOnly(author.ID, memberships, endpoint, group)
+
+		return nil
+	}); err != nil {
+		log.Debug().Err(err).Int("stack_id", int(stack.ID)).Msg("unable to resolve the role of the stack author")
+
+		return
+	}
+
+	if readOnly {
+		log.Warn().
+			Int("stack_id", int(stack.ID)).
+			Str("stack", stack.Name).
+			Str("author", author.Username).
+			Int("endpoint_id", int(endpoint.ID)).
+			Msg("updating a stack whose author now has the read-only role for the environment")
+	}
 }

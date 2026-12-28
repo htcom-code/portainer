@@ -186,6 +186,7 @@ did start on a volume the fork had been used on, and users, teams, settings and 
 password login were there. But the official server does not know what the fork added, and **several
 restrictions silently stop applying**:
 
+- **Read-only users can write again.** The official image ignores the role. Remove their access first.
 - **Access tokens lose their limits.** A read-only token can write, and an expired token works again:
   the official server knows neither field. After a token has been used there, the limits are also
   gone from the database, for good: back under the fork the token is a full token without an expiry.

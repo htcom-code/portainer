@@ -9,6 +9,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/internal/testhelpers"
+	"github.com/portainer/portainer/pkg/authorization"
 
 	"github.com/segmentio/encoding/json"
 	"github.com/stretchr/testify/assert"
@@ -22,15 +23,10 @@ func Test_userEffectiveAccess(t *testing.T) {
 	_, store := datastore.MustNewTestStore(t, true, true)
 
 	const (
-		standardRoleID portainer.RoleID = 1
-		helpdeskRoleID portainer.RoleID = 2
-		teamID         portainer.TeamID = 100
-		groupID                         = portainer.EndpointGroupID(10)
-		envID                           = portainer.EndpointID(200)
+		teamID  portainer.TeamID = 100
+		groupID                  = portainer.EndpointGroupID(10)
+		envID                    = portainer.EndpointID(200)
 	)
-
-	require.NoError(t, store.Role().Create(&portainer.Role{ID: standardRoleID, Name: "Standard user", Priority: 1}))
-	require.NoError(t, store.Role().Create(&portainer.Role{ID: helpdeskRoleID, Name: "Helpdesk", Priority: 5}))
 
 	require.NoError(t, store.EndpointGroup().Create(&portainer.EndpointGroup{ID: groupID, Name: "production"}))
 	require.NoError(t, store.Team().Create(&portainer.Team{ID: teamID, Name: "devs"}))
@@ -50,8 +46,8 @@ func Test_userEffectiveAccess(t *testing.T) {
 		ID:                 envID,
 		Name:               "env-1",
 		GroupID:            groupID,
-		UserAccessPolicies: portainer.UserAccessPolicies{targetUser.ID: {RoleID: standardRoleID}},
-		TeamAccessPolicies: portainer.TeamAccessPolicies{teamID: {RoleID: helpdeskRoleID}},
+		UserAccessPolicies: portainer.UserAccessPolicies{targetUser.ID: {RoleID: 0}},
+		TeamAccessPolicies: portainer.TeamAccessPolicies{teamID: {RoleID: authorization.ReadOnlyRoleID}},
 	}))
 
 	h, jwtService, _ := newTestHandler(t, store)
@@ -80,7 +76,7 @@ func Test_userEffectiveAccess(t *testing.T) {
 		require.NoError(t, json.Unmarshal(body, &resp))
 		is.Len(resp, 1)
 		is.Equal(envID, resp[0].EndpointID)
-		is.Equal(standardRoleID, resp[0].RoleID)
+		is.Equal(authorization.StandardRoleID, resp[0].RoleID)
 	})
 
 	t.Run("user can inspect themselves", func(t *testing.T) {
@@ -102,4 +98,32 @@ func Test_userEffectiveAccess(t *testing.T) {
 		rr := doRequest(t, adminJWT, "/users/not-a-number/effective-access")
 		is.Equal(http.StatusBadRequest, rr.Code)
 	})
+}
+
+func TestUserInspectMe_readOnlyEndpoints(t *testing.T) {
+	t.Parallel()
+
+	_, store := datastore.MustNewTestStore(t, true, true)
+
+	user := &portainer.User{ID: 2, Username: "alice", Role: portainer.StandardUserRole}
+	require.NoError(t, store.User().Create(user))
+	require.NoError(t, store.EndpointGroup().Create(&portainer.EndpointGroup{ID: 10, Name: "production"}))
+
+	for id, role := range map[portainer.EndpointID]portainer.RoleID{1: authorization.ReadOnlyRoleID, 2: 0, 3: authorization.ReadOnlyRoleID} {
+		require.NoError(t, store.Endpoint().Create(&portainer.Endpoint{ID: id, GroupID: 10, UserAccessPolicies: portainer.UserAccessPolicies{user.ID: {RoleID: role}}}))
+	}
+
+	h, jwtService, _ := newTestHandler(t, store)
+	jwt, _, err := jwtService.GenerateToken(&portainer.TokenData{ID: user.ID, Username: user.Username, Role: user.Role})
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodGet, "/users/me", nil)
+	testhelpers.AddTestSecurityCookie(req, jwt)
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	require.Equal(t, http.StatusOK, rr.Code)
+
+	var resp CurrentUserInspectResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	require.Equal(t, []portainer.EndpointID{1, 3}, resp.ReadOnlyEndpoints)
 }

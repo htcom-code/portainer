@@ -7768,6 +7768,18 @@ definitions:
           children.
         type: object
     type: object
+  users.CurrentUserInspectResponse:
+    allOf:
+    - $ref: '#/definitions/portainer.User'
+    - properties:
+        forceChangePassword:
+          type: boolean
+        readOnlyEndpoints:
+          description: Environments for which the user has the read-only role
+          items:
+            type: integer
+          type: array
+      type: object
   users.AccessLocation:
     enum:
     - environment
@@ -27098,7 +27110,7 @@ paths:
         "200":
           description: Success
           schema:
-            $ref: '#/definitions/portainer.User'
+            $ref: '#/definitions/users.CurrentUserInspectResponse'
         "400":
           description: Invalid request
         "403":
