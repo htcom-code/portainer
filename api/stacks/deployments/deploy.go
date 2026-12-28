@@ -410,7 +410,8 @@ func deployStackAs(
 
 	action := fmt.Sprintf("Redeploy stack %d (%s)", stack.ID, stack.Name)
 	if info := stack.CurrentDeploymentInfo; info != nil && info.ConfigHash != "" {
-		action += " at commit " + info.ConfigHash
+		// Shortened as in Git, so that it fits in the table
+		action += fmt.Sprintf(" at commit %.12s", info.ConfigHash)
 	}
 
 	// Without the error, which can contain what the stack is deployed with

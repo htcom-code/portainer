@@ -165,9 +165,9 @@ function InnerForm({ isLoading }: { isLoading: boolean }) {
         </div>
 
         <div className="col-sm-12 text-muted small mt-2">
-          Refuses calls to stack and service webhooks from public addresses.
-          Behind a reverse proxy, declare it with the --trusted-proxies flag:
-          otherwise all calls through it are refused.
+          Refuses calls to stack, service and container webhooks from public
+          addresses. Behind a reverse proxy, declare it with the
+          --trusted-proxies flag: otherwise all calls through it are refused.
         </div>
       </div>
 
