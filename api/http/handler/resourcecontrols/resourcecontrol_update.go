@@ -93,6 +93,10 @@ func updateResourceControlTx(tx dataservices.DataStoreTx, resourceControlID port
 		return nil, httperror.Forbidden("Permission denied to access the resource control", httperrors.ErrResourceAccessDenied)
 	}
 
+	if err := checkReadOnlyRole(tx, resourceControl, securityContext); err != nil {
+		return nil, err
+	}
+
 	if resourceControl.Public && !payload.Public && !securityContext.IsAdmin {
 		return nil, httperror.Forbidden("Permission denied to make the resource control non-public", httperrors.ErrResourceAccessDenied)
 	}

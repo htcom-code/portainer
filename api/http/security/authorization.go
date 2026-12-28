@@ -5,6 +5,8 @@ import (
 	"slices"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/set"
+	"github.com/portainer/portainer/pkg/authorization"
 )
 
 // IsAdmin returns true if the logged-in user is an admin
@@ -129,6 +131,24 @@ func AuthorizedEndpointAccess(endpoint *portainer.Endpoint, endpointGroup *porta
 		return AuthorizedAccess(userID, memberships, endpoint.UserAccessPolicies, endpoint.TeamAccessPolicies)
 	}
 	return true
+}
+
+// ReadOnlyEndpointIDs returns the environments of endpoints for which the user has the
+// read-only role. Environments that the user can't access are not among them.
+func ReadOnlyEndpointIDs(endpoints []portainer.Endpoint, groups []portainer.EndpointGroup, userID portainer.UserID, memberships []portainer.TeamMembership) set.Set[portainer.EndpointID] {
+	groupByID := make(map[portainer.EndpointGroupID]*portainer.EndpointGroup, len(groups))
+	for i := range groups {
+		groupByID[groups[i].ID] = &groups[i]
+	}
+
+	ids := set.Set[portainer.EndpointID]{}
+	for i := range endpoints {
+		if authorization.IsReadOnly(userID, memberships, &endpoints[i], groupByID[endpoints[i].GroupID]) {
+			ids.Add(endpoints[i].ID)
+		}
+	}
+
+	return ids
 }
 
 // authorizedEndpointGroupAccess ensure that the user can access the specified environment(endpoint) group.

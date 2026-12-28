@@ -9,15 +9,16 @@ import (
 	"strings"
 )
 
-// Why a request is refused for a read-only API key.
+// Why a request is refused for a read-only API key, or for a user with the read-only role.
 var (
-	ErrReadOnlyMethod     = errors.New("a read-only API key may only make GET and HEAD requests")
-	ErrReadOnlyUpgrade    = errors.New("a read-only API key may not open a session (connection upgrade)")
-	ErrReadOnlySession    = errors.New("a read-only API key may not open a console, exec, attach or port-forward session")
-	ErrReadOnlyCredential = errors.New("a read-only API key may not obtain a credential")
-	ErrReadOnlyWrites     = errors.New("a read-only API key may not call this route: it changes stored configuration although it is a GET")
-	ErrReadOnlyRelay      = errors.New("a read-only API key may not have requests relayed to another service: the Kubernetes proxy subresource and the GitLab proxy")
-	ErrReadOnlyPath       = errors.New("a read-only API key may only be used with a plain request path below /api/: no encoded slashes or dots, no empty or dot segments")
+	ErrReadOnlyMethod     = errors.New("read-only access is limited to GET and HEAD requests")
+	ErrReadOnlyUpgrade    = errors.New("read-only access does not allow to open a session (connection upgrade)")
+	ErrReadOnlySession    = errors.New("read-only access does not allow to open a console, exec, attach or port-forward session")
+	ErrReadOnlyCredential = errors.New("read-only access does not allow to obtain a credential")
+	ErrReadOnlyWrites     = errors.New("read-only access does not allow this route: it changes stored configuration although it is a GET")
+	ErrReadOnlyRelay      = errors.New("read-only access does not allow requests to be relayed to another service: the Kubernetes proxy subresource and the GitLab proxy")
+	ErrReadOnlyPath       = errors.New("read-only access is limited to a plain request path below /api/: no encoded slashes or dots, no empty or dot segments")
+	ErrReadOnlyContent    = errors.New("the read-only role does not allow to read Kubernetes secrets and the contents of containers, images and volumes")
 )
 
 // mcpEndpointPath is the one route a read-only key may POST to: the MCP
@@ -55,6 +56,9 @@ var (
 
 	// The secret with which the calls to the webhook of a stack are signed.
 	webhookSecretPath = regexp.MustCompile(`^/api/stacks/[^/]+/webhook_secret/?$`)
+
+	// Secrets in Portainer's own API. How many there are is not secret.
+	kubernetesSecretsPath = regexp.MustCompile(`^/api/kubernetes/[^/]+/(namespaces/[^/]+/)?secrets(/.*)?$`)
 
 	kubernetesSessionSuffix  = []string{"exec", "attach", "portforward"}
 	kubernetesRelayResources = []string{"pods", "services", "nodes"}
@@ -150,6 +154,51 @@ func CheckReadOnlyRequest(r *http.Request) error {
 		// what is left of "/agent/host" is sent to the agent as "/host/...".
 		// Neither has a GET that writes, mints a credential or opens a
 		// session without a connection upgrade.
+	}
+
+	return nil
+}
+
+// CheckReadOnlyRole reports why a user with the read-only role for the environment of the
+// request may not make it, or nil when they may.
+//
+// It is stricter than CheckReadOnlyRequest: an API key is limited by its owner, who may
+// see these contents, while the role is for users who are to look at the state only.
+func CheckReadOnlyRole(r *http.Request) error {
+	if err := CheckReadOnlyRequest(r); err != nil {
+		return err
+	}
+
+	path, err := apiPath(r)
+	if err != nil {
+		return err
+	}
+
+	path = strings.ToLower(path)
+
+	if kubernetesSecretsPath.MatchString(path) && !strings.HasSuffix(strings.TrimSuffix(path, "/"), "/secrets/count") {
+		return ErrReadOnlyContent
+	}
+
+	match := environmentProxyPath.FindStringSubmatch(path)
+	if match == nil {
+		return nil
+	}
+
+	segments := strings.Split(strings.Trim(match[2], "/"), "/")
+	last := segments[len(segments)-1]
+
+	switch match[1] {
+	case "docker", "agent/docker":
+		if (last == "archive" || last == "export") && slices.Contains(segments, "containers") ||
+			last == "get" && (slices.Contains(segments, "images") || slices.Contains(segments, "browse")) {
+			return ErrReadOnlyContent
+		}
+	case "kubernetes", "agent/kubernetes":
+		// Helm keeps its releases, with the values they were installed with, in secrets.
+		if segments[0] == "helm" || slices.Contains(segments, "secrets") {
+			return ErrReadOnlyContent
+		}
 	}
 
 	return nil

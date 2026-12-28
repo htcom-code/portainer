@@ -14,6 +14,7 @@ import (
 	"github.com/portainer/portainer/api/audit"
 	"github.com/portainer/portainer/api/dataservices"
 	httperrors "github.com/portainer/portainer/api/http/errors"
+	"github.com/portainer/portainer/pkg/authorization"
 	"github.com/portainer/portainer/pkg/featureflags"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/schedule"
@@ -225,6 +226,10 @@ func (bouncer *RequestBouncer) AuthorizedEndpointOperationTx(tx dataservices.Dat
 
 	if !AuthorizedEndpointAccess(endpoint, group, tokenData.ID, memberships) {
 		return httperrors.ErrEndpointAccessDenied
+	}
+
+	if authorization.IsReadOnly(tokenData.ID, memberships, endpoint, group) {
+		return CheckReadOnlyRole(r)
 	}
 
 	return nil

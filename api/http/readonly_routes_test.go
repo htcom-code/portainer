@@ -290,6 +290,13 @@ func routerOf(h any) (*mux.Router, bool) {
 func walkGETRoutes(t *testing.T, h *handler.Handler) []walkedRoute {
 	t.Helper()
 
+	return walkRoutes(t, h, http.MethodGet, http.MethodHead)
+}
+
+// walkRoutes lists the routes that accept one of the methods, as walkGETRoutes does.
+func walkRoutes(t *testing.T, h *handler.Handler, accepted ...string) []walkedRoute {
+	t.Helper()
+
 	var routes []walkedRoute
 
 	var walk func(name string, router *mux.Router, parent string)
@@ -300,7 +307,7 @@ func walkGETRoutes(t *testing.T, h *handler.Handler) []walkedRoute {
 				return nil
 			}
 
-			if methods, err := route.GetMethods(); err == nil && !slices.Contains(methods, http.MethodGet) && !slices.Contains(methods, http.MethodHead) {
+			if methods, err := route.GetMethods(); err == nil && !slices.ContainsFunc(accepted, func(method string) bool { return slices.Contains(methods, method) }) {
 				return nil
 			}
 
