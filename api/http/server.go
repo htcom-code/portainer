@@ -13,6 +13,7 @@ import (
 	"github.com/portainer/portainer/api/adminmonitor"
 	"github.com/portainer/portainer/api/apikey"
 	"github.com/portainer/portainer/api/audit"
+	"github.com/portainer/portainer/api/backup/s3"
 	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/docker"
@@ -75,6 +76,7 @@ import (
 	motdservice "github.com/portainer/portainer/api/motd"
 	"github.com/portainer/portainer/api/pendingactions"
 	"github.com/portainer/portainer/api/platform"
+	"github.com/portainer/portainer/api/scheduler"
 	"github.com/portainer/portainer/api/stacks/deployments"
 	"github.com/portainer/portainer/api/stacks/teardown"
 	"github.com/portainer/portainer/pkg/agentidentity"
@@ -116,6 +118,7 @@ type Server struct {
 	KubernetesClientFactory     *cli.ClientFactory
 	KubernetesDeployer          portainer.KubernetesDeployer
 	HelmPackageManager          libhelmtypes.HelmPackageManager
+	Scheduler                   *scheduler.Scheduler
 	SourceScheduler             *scheduling.SourceScheduler
 	ShutdownTrigger             context.CancelFunc
 	StackDeployer               deployments.StackDeployer
@@ -169,6 +172,11 @@ func (server *Server) Start(ctx context.Context) error {
 		adminMonitor,
 	)
 	backupHandler.SetupToken = server.SetupToken
+	backupHandler.S3BackupService = s3.NewService(ctx, server.DataStore, offlineGate, server.FileService.GetDatastorePath(), server.Scheduler)
+	if err := backupHandler.S3BackupService.Start(); err != nil {
+		// Backups can still be started by hand, and saving the settings schedules them again
+		log.Error().Err(err).Msg("failed to schedule the backups to S3")
+	}
 
 	var roleHandler = roles.NewHandler(requestBouncer)
 	roleHandler.DataStore = server.DataStore

@@ -2,7 +2,13 @@ import axios, { parseAxiosError } from '../axios/axios';
 
 interface StatusResponse {
   Failed: boolean;
+  /** Empty if there was no backup yet */
   TimestampUTC: string;
+  Error?: string;
+  Warning?: string;
+  ObjectName?: string;
+  Size?: number;
+  SHA256?: string;
 }
 
 export async function getBackupStatus() {

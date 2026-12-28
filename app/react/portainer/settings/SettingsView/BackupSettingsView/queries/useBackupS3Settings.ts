@@ -3,17 +3,17 @@ import { useQuery } from '@tanstack/react-query';
 import axios, { parseAxiosError } from '@/portainer/services/axios/axios';
 import { withError } from '@/react-tools/react-query';
 
-import { BackupS3Model } from '../types';
+import { BackupS3Response } from '../types';
 
 import { buildUrl } from './backupSettings.service';
 import { queryKeys } from './queryKeys';
 
-export function useBackupS3Settings<T = BackupS3Model>({
+export function useBackupS3Settings<T = BackupS3Response>({
   select,
   enabled,
   onSuccess,
 }: {
-  select?: (settings: BackupS3Model) => T;
+  select?: (settings: BackupS3Response) => T;
   enabled?: boolean;
   onSuccess?: (data: T) => void;
 } = {}) {
@@ -27,7 +27,9 @@ export function useBackupS3Settings<T = BackupS3Model>({
 
 async function getBackupS3Settings() {
   try {
-    const { data } = await axios.get<BackupS3Model>(buildUrl('s3', 'settings'));
+    const { data } = await axios.get<BackupS3Response>(
+      buildUrl('s3', 'settings')
+    );
 
     return data;
   } catch (e) {

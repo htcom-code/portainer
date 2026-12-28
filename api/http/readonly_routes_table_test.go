@@ -171,6 +171,8 @@ var readOnlyRoutes = map[string]routeClass{
 	"/api/registries/proxies/gitlab":                                              relay, // sends the request to the host that a header names
 	"/api/registries/{id}":                                                        read,
 	"/api/roles":                                                                  read,
+	"/api/backup/s3/settings":                                                     read, // says only whether the secrets are set
+	"/api/backup/s3/status":                                                       read,
 	"/api/settings":                                                               read,
 	"/api/settings/public":                                                        public,
 	"/api/ssl":                                                                    read,

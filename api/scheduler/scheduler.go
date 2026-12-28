@@ -102,6 +102,43 @@ func (s *Scheduler) StopJob(jobID string) error {
 // Returns job id that could be used to stop the given job.
 // When job run returns an error, that job won't be run again.
 func (s *Scheduler) StartJobEvery(duration time.Duration, job func() error) string {
+	return s.startJob(cron.Every(duration), job)
+}
+
+// StartJobAt schedules a job at the times of a cron rule.
+// Returns job id that could be used to stop the given job.
+func (s *Scheduler) StartJobAt(cronRule string, job func() error) (string, error) {
+	schedule, err := parseCronRule(cronRule)
+	if err != nil {
+		return "", err
+	}
+
+	return s.startJob(schedule, job), nil
+}
+
+// ValidateCronRule checks a rule for StartJobAt.
+func ValidateCronRule(cronRule string) error {
+	_, err := parseCronRule(cronRule)
+
+	return err
+}
+
+// parseCronRule accepts the five standard fields only, and not the shorthands of the
+// library, which allow a job to run every second.
+func parseCronRule(cronRule string) (cron.Schedule, error) {
+	schedule, err := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow).Parse(cronRule)
+	if err != nil {
+		return nil, err
+	}
+
+	if schedule.Next(time.Now()).IsZero() {
+		return nil, errors.New("the rule never applies")
+	}
+
+	return schedule, nil
+}
+
+func (s *Scheduler) startJob(schedule cron.Schedule, job func() error) string {
 	entryID := new(cron.EntryID)
 
 	cancelFn := func() {
@@ -134,7 +171,7 @@ func (s *Scheduler) StartJobEvery(duration time.Duration, job func() error) stri
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	*entryID = s.crontab.Schedule(cron.Every(duration), jobFn)
+	*entryID = s.crontab.Schedule(schedule, jobFn)
 	s.activeJobs[*entryID] = cancelFn
 
 	return strconv.Itoa(int(*entryID))

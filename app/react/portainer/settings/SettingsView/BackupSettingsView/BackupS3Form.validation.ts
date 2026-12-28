@@ -1,59 +1,58 @@
-import { SchemaOf, object, string, boolean } from 'yup';
+import { SchemaOf, object, string, boolean, number } from 'yup';
 
 import { BackupS3Settings } from './types';
 
-export function validationSchema(): SchemaOf<BackupS3Settings> {
+const REQUIRED = 'This field is required.';
+
+export function validationSchema({
+  hasSecretAccessKey,
+  hasPassword,
+}: {
+  hasSecretAccessKey: boolean;
+  hasPassword: boolean;
+}): SchemaOf<BackupS3Settings> {
   return object({
-    passwordProtect: boolean().default(false),
-    password: string()
-      .default('')
-      .when('passwordProtect', {
-        is: true,
-        then: (schema) => schema.required('This field is required.'),
-      }),
     scheduleAutomaticBackup: boolean().default(false),
+    // The server checks the rule itself
     cronRule: string()
       .default('')
       .when('scheduleAutomaticBackup', {
         is: true,
         then: (schema) =>
-          schema.required('This field is required.').when('cronRule', {
-            is: (val: string) => val !== '',
-            then: (schema) =>
-              schema.matches(
-                /^(\*(\/[1-9][0-9]*)?|([0-5]?[0-9]|6[0-9]|7[0-9])(-[0-5]?[0-9])?)(\s+(\*(\/[1-9][0-9]*)?|([0-5]?[0-9]|6[0-9]|7[0-9])(-[0-5]?[0-9])?)){4}$/,
-                'Please enter a valid cron rule.'
-              ),
-          }),
+          schema
+            .required(REQUIRED)
+            .matches(
+              /^\s*(\S+\s+){4}\S+\s*$/,
+              'Please enter a cron rule with five fields.'
+            ),
       }),
-    accessKeyID: string()
-      .default('')
-      .when('scheduleAutomaticBackup', {
-        is: true,
-        then: (schema) => schema.required('This field is required.'),
-      }),
-    secretAccessKey: string()
-      .default('')
-      .when('scheduleAutomaticBackup', {
-        is: true,
-        then: (schema) => schema.required('This field is required.'),
-      }),
-    region: string().default('').optional(),
-    bucketName: string()
-      .default('')
-      .when('scheduleAutomaticBackup', {
-        is: true,
-        then: (schema) => schema.required('This field is required.'),
-      }),
+    accessKeyID: string().default('').required(REQUIRED),
+    secretAccessKey: hasSecretAccessKey
+      ? string().default('')
+      : string().default('').required(REQUIRED),
+    region: string().default(''),
+    bucketName: string().default('').required(REQUIRED),
+    prefix: string().default(''),
     s3CompatibleHost: string()
       .default('')
-      .when({
-        is: (val: string) => val !== '',
-        then: (schema) =>
-          schema.matches(
-            /^https?:\/\//,
-            'S3 host must begin with http:// or https://.'
-          ),
-      }),
+      .matches(
+        /^(https?:\/\/.+)?$/,
+        'S3 host must begin with http:// or https://.'
+      ),
+    password: string()
+      .default('')
+      .test('required', REQUIRED, (value) => hasPassword || !!value)
+      .test(
+        'length',
+        'The password must have at least 12 characters.',
+        (value) => !value || value.length >= 12
+      ),
+    retention: number()
+      .default(14)
+      .typeError(REQUIRED)
+      .required(REQUIRED)
+      .integer('Please enter a whole number.')
+      .min(1, 'At least one backup has to be kept.')
+      .max(1000, 'At most 1000 backups can be kept.'),
   });
 }

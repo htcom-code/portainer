@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/portainer/portainer/api/adminmonitor"
+	"github.com/portainer/portainer/api/backup/s3"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/http/offlinegate"
 	"github.com/portainer/portainer/api/http/security"
@@ -23,6 +24,7 @@ type Handler struct {
 	shutdownTrigger context.CancelFunc
 	adminMonitor    *adminmonitor.Monitor
 	SetupToken      string
+	S3BackupService *s3.Service
 }
 
 // NewHandler creates an new instance of backup handler
@@ -45,6 +47,10 @@ func NewHandler(
 	}
 
 	h.Handle("/backup", bouncer.RestrictedAccess(adminAccess(httperror.LoggerHandler(h.backup)))).Methods(http.MethodPost)
+	h.Handle("/backup/s3/settings", bouncer.RestrictedAccess(adminAccess(httperror.LoggerHandler(h.s3Settings)))).Methods(http.MethodGet)
+	h.Handle("/backup/s3/settings", bouncer.RestrictedAccess(adminAccess(httperror.LoggerHandler(h.s3UpdateSettings)))).Methods(http.MethodPost)
+	h.Handle("/backup/s3/execute", bouncer.RestrictedAccess(adminAccess(httperror.LoggerHandler(h.s3Execute)))).Methods(http.MethodPost)
+	h.Handle("/backup/s3/status", bouncer.RestrictedAccess(adminAccess(httperror.LoggerHandler(h.s3Status)))).Methods(http.MethodGet)
 	h.Handle("/restore", bouncer.PublicAccess(httperror.LoggerHandler(h.restore))).Methods(http.MethodPost)
 
 	return h
