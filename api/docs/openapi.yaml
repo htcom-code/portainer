@@ -15977,6 +15977,13 @@ components:
             field keeps the current value
           example: false
           type: boolean
+        WebhookVariables:
+          description: Environment variables that a webhook call may set to an image tag, as in ?IMAGE_TAG=1.2.3. An update without this field keeps the current value
+          example:
+          - IMAGE_TAG
+          items:
+            type: string
+          type: array
       type: object
     portainer.AzureCredentials:
       properties:
@@ -20206,6 +20213,13 @@ components:
           description: Refuse webhook calls without a valid signature. An update without this field keeps the current value
           example: false
           type: boolean
+        WebhookVariables:
+          description: Environment variables that a webhook call may set to an image tag, as in ?IMAGE_TAG=1.2.3. An update without this field keeps the current value
+          example:
+          - IMAGE_TAG
+          items:
+            type: string
+          type: array
       type: object
     stats.ContainerStats:
       properties:

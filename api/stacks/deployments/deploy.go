@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -49,15 +51,16 @@ var webhookDeployments sync.Map
 // RedeployWhenChanged pull and redeploy the stack when git repo changed
 // Stack will always be redeployed if force deployment is set to true
 func RedeployWhenChanged(ctx context.Context, stackID portainer.StackID, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService) error {
-	return redeployStackWhenChanged(ctx, stackID, deployer, datastore, gitService, fileService, true)
+	return redeployStackWhenChanged(ctx, stackID, deployer, datastore, gitService, fileService, true, nil)
 }
 
-// RedeployWhenChangedFromWebhook pull and redeploy the stack when git repo changed, including inactive stacks
-func RedeployWhenChangedFromWebhook(ctx context.Context, stackID portainer.StackID, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService) error {
-	return redeployStackWhenChanged(ctx, stackID, deployer, datastore, gitService, fileService, false)
+// RedeployWhenChangedFromWebhook pull and redeploy the stack when git repo changed, including inactive stacks.
+// With variables it sets them in the environment of the stack and always redeploys.
+func RedeployWhenChangedFromWebhook(ctx context.Context, stackID portainer.StackID, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService, variables map[string]string) error {
+	return redeployStackWhenChanged(ctx, stackID, deployer, datastore, gitService, fileService, false, variables)
 }
 
-func redeployStackWhenChanged(ctx context.Context, stackID portainer.StackID, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService, skipInactive bool) error {
+func redeployStackWhenChanged(ctx context.Context, stackID portainer.StackID, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService, skipInactive bool, variables map[string]string) error {
 	stack, err := datastore.Stack().Read(stackID)
 	if dataservices.IsErrObjectNotFound(err) {
 		return scheduler.NewPermanentError(errors.WithMessagef(err, "failed to get the stack %v", stackID))
@@ -73,18 +76,18 @@ func redeployStackWhenChanged(ctx context.Context, stackID portainer.StackID, de
 
 	// Webhook
 	if stack.AutoUpdate != nil && stack.AutoUpdate.Webhook != "" {
-		return redeployWhenChanged(ctx, stack, deployer, datastore, gitService, fileService, true)
+		return redeployWhenChanged(ctx, stack, deployer, datastore, gitService, fileService, true, variables)
 	}
 
 	// Polling
 	_, err, _ = singleflightGroup.Do(strconv.Itoa(int(stackID)), func() (any, error) {
-		return nil, redeployWhenChanged(ctx, stack, deployer, datastore, gitService, fileService, false)
+		return nil, redeployWhenChanged(ctx, stack, deployer, datastore, gitService, fileService, false, nil)
 	})
 
 	return err
 }
 
-func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService, webhook bool) error {
+func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer StackDeployer, datastore dataservices.DataStore, gitService portainer.GitService, fileService portainer.FileService, webhook bool, variables map[string]string) error {
 	log.Debug().Int("stack_id", int(stack.ID)).Msg("redeploying stack")
 
 	// Only a webhook redeploys a stack that isn't git-based
@@ -134,7 +137,7 @@ func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer S
 			ctx, cancel := context.WithTimeout(ctx, webhookDeploymentTimeout)
 			defer cancel()
 
-			if err := redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint); err != nil {
+			if err := redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint, variables); err != nil {
 				log.Error().Err(err).
 					Int("stack_id", int(stack.ID)).
 					Str("stack", stack.Name).
@@ -147,7 +150,7 @@ func redeployWhenChanged(ctx context.Context, stack *portainer.Stack, deployer S
 		return nil
 	}
 
-	return redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint)
+	return redeployWhenChangedSecondStage(ctx, stack, deployer, datastore, gitService, fileService, user, endpoint, variables)
 }
 
 func redeployWhenChangedSecondStage(
@@ -159,6 +162,7 @@ func redeployWhenChangedSecondStage(
 	fileService portainer.FileService,
 	user *portainer.User,
 	endpoint *portainer.Endpoint,
+	variables map[string]string,
 ) error {
 	var (
 		teamMemberships []portainer.TeamMembership
@@ -183,7 +187,7 @@ func redeployWhenChangedSecondStage(
 	}
 
 	if stack.WorkflowID == 0 {
-		return redeployFileStack(ctx, stack, deployer, datastore, fileService, user, endpoint, networkAccess)
+		return redeployFileStack(ctx, stack, deployer, datastore, fileService, user, endpoint, networkAccess, variables)
 	}
 
 	userContext := source.NewUserContext(user, teamMemberships)
@@ -230,7 +234,7 @@ func redeployWhenChangedSecondStage(
 		}
 	}
 
-	if !gitCommitChangedOrForceUpdate {
+	if !gitCommitChangedOrForceUpdate && len(variables) == 0 {
 		return nil
 	}
 
@@ -242,6 +246,9 @@ func redeployWhenChangedSecondStage(
 	} else if err != nil {
 		return err
 	}
+
+	previousEnv := stack.Env
+	stack.Env = withVariables(stack.Env, variables)
 
 	if err := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 		stackutils.PrepareStackStatusForDeployment(stack)
@@ -264,6 +271,7 @@ func redeployWhenChangedSecondStage(
 	deployErr := deployStackAs(ctx, stack, deployer, fileService, user, endpoint, networkAccess, registries, true)
 	if deployErr != nil {
 		stack.CurrentDeploymentInfo = previousDeploymentInfo
+		stack.Env = previousEnv
 	}
 
 	if err := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
@@ -305,6 +313,7 @@ func redeployFileStack(
 	user *portainer.User,
 	endpoint *portainer.Endpoint,
 	networkAccess *stackutils.NetworkAccess,
+	variables map[string]string,
 ) error {
 	if stack.Type != portainer.DockerComposeStack && stack.Type != portainer.DockerSwarmStack {
 		return errors.Errorf("cannot redeploy the file of stack %v, type %v is unsupported", stack.ID, stack.Type)
@@ -314,6 +323,8 @@ func redeployFileStack(
 	if err != nil {
 		return err
 	}
+
+	var previousEnv []portainer.Pair
 
 	// Read again, as the stack may have been edited since the call came in
 	if err := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
@@ -326,6 +337,8 @@ func redeployFileStack(
 			return ErrDeploymentInProgress
 		}
 
+		previousEnv = stack.Env
+		stack.Env = withVariables(stack.Env, variables)
 		stackutils.PrepareStackStatusForDeployment(stack)
 
 		return tx.Stack().Update(stack.ID, stack)
@@ -342,6 +355,10 @@ func redeployFileStack(
 			return err
 		}
 
+		if deployErr != nil && len(variables) > 0 {
+			current.Env = previousEnv
+		}
+
 		current.UpdateDate = time.Now().Unix()
 		stackutils.UpdateStackStatusFromDeploymentResult(current, deployErr)
 
@@ -351,6 +368,26 @@ func redeployFileStack(
 	}
 
 	return deployErr
+}
+
+// withVariables returns a copy of env in which variables are set.
+func withVariables(env []portainer.Pair, variables map[string]string) []portainer.Pair {
+	if len(variables) == 0 {
+		return env
+	}
+
+	// Drops all entries of a variable, as the last one would win
+	updated := slices.DeleteFunc(slices.Clone(env), func(pair portainer.Pair) bool {
+		_, ok := variables[pair.Name]
+
+		return ok
+	})
+
+	for _, name := range slices.Sorted(maps.Keys(variables)) {
+		updated = append(updated, portainer.Pair{Name: name, Value: variables[name]})
+	}
+
+	return updated
 }
 
 // deployStackAs deploys stack with the permissions of user, and always pulls the images.

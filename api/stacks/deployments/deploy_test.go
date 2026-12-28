@@ -402,7 +402,7 @@ func Test_redeployWhenChanged_InactiveStack(t *testing.T) {
 	require.Equal(t, portainer.StackStatusInactive, status)
 
 	// Webhooks redeploy inactive stacks in the background
-	err = RedeployWhenChangedFromWebhook(t.Context(), stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "newHash"), nil)
+	err = RedeployWhenChangedFromWebhook(t.Context(), stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "newHash"), nil, nil)
 	require.NoError(t, err)
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		status, err := stackStatus()
@@ -448,7 +448,7 @@ func Test_RedeployWhenChangedFromWebhook_RefusesParallelDeployment(t *testing.T)
 	const calls = 10
 	deployer := blockingDeployer{started: make(chan struct{}, calls), release: make(chan struct{})}
 	invoke := func() error {
-		return RedeployWhenChangedFromWebhook(t.Context(), stackID, deployer, store, testhelpers.NewGitService(nil, "newHash"), nil)
+		return RedeployWhenChangedFromWebhook(t.Context(), stackID, deployer, store, testhelpers.NewGitService(nil, "newHash"), nil, nil)
 	}
 
 	results := make(chan error, calls)
@@ -525,7 +525,7 @@ func Test_RedeployWhenChangedFromWebhook_FileStack(t *testing.T) {
 
 			deployer := fileStackDeployer{err: tc.deployErr, prunes: make(chan bool, 1)}
 			require.Eventually(t, func() bool {
-				return RedeployWhenChangedFromWebhook(t.Context(), stackID, deployer, store, nil, nil) == nil
+				return RedeployWhenChangedFromWebhook(t.Context(), stackID, deployer, store, nil, nil, nil) == nil
 			}, 5*time.Second, 10*time.Millisecond)
 			require.Equal(t, tc.prune, <-deployer.prunes)
 
@@ -538,6 +538,63 @@ func Test_RedeployWhenChangedFromWebhook_FileStack(t *testing.T) {
 					return err
 				}))
 				assert.Equal(c, tc.status, stack.Status)
+			}, 5*time.Second, 10*time.Millisecond)
+		})
+	}
+}
+
+func Test_RedeployWhenChangedFromWebhook_Variables(t *testing.T) {
+	t.Parallel()
+
+	env := []portainer.Pair{{Name: "IMAGE_TAG", Value: "1"}, {Name: "OTHER", Value: "kept"}}
+	updated := []portainer.Pair{{Name: "OTHER", Value: "kept"}, {Name: "IMAGE_TAG", Value: "2"}}
+
+	for name, tc := range map[string]struct {
+		git       bool
+		deployErr error
+		env       []portainer.Pair
+	}{
+		"git stack without a new commit":    {git: true, env: updated},
+		"git stack, failed deployment":      {git: true, deployErr: errors.New("no such image"), env: env},
+		"file stack":                        {env: updated},
+		"file stack with failed deployment": {deployErr: errors.New("no such image"), env: env},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			stackID := portainer.StackID(400 + len(name))
+			store, _ := setupRedeployStore(t, portainer.DockerComposeStack, stackID)
+			require.NoError(t, store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+				stack, err := tx.Stack().Read(stackID)
+				if err != nil {
+					return err
+				}
+
+				if !tc.git {
+					stack.WorkflowID = 0
+				}
+				stack.Option = &portainer.StackOption{}
+				stack.Env = env
+				stack.AutoUpdate = &portainer.AutoUpdateSettings{Webhook: "webhook-id"}
+
+				return tx.Stack().Update(stackID, stack)
+			}))
+
+			deployer := fileStackDeployer{err: tc.deployErr, prunes: make(chan bool, 1)}
+			// The hash of a new source is empty: nothing changed in the repository
+			require.NoError(t, RedeployWhenChangedFromWebhook(t.Context(), stackID, deployer, store, testhelpers.NewGitService(nil, ""), nil, map[string]string{"IMAGE_TAG": "2"}))
+			<-deployer.prunes
+
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				var stack *portainer.Stack
+				require.NoError(c, store.ViewTx(func(tx dataservices.DataStoreTx) error {
+					var err error
+					stack, err = tx.Stack().Read(stackID)
+
+					return err
+				}))
+				require.NotEqual(c, portainer.StackStatusDeploying, stack.Status)
+				assert.Equal(c, tc.env, stack.Env)
 			}, 5*time.Second, 10*time.Millisecond)
 		})
 	}

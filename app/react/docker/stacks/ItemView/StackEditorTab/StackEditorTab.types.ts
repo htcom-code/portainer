@@ -7,4 +7,5 @@ export interface StackEditorFormValues {
   prune: boolean;
   enabledWebhook: boolean;
   webhookSignature: boolean;
+  webhookVariables: string[];
 }

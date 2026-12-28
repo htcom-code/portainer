@@ -79,7 +79,7 @@ func (handler *Handler) updateKubernetesStack(tx dataservices.DataStoreTx, r *ht
 
 		gitConfig.ReferenceName = payload.RepositoryReferenceName
 		gitConfig.TLSSkipVerify = payload.TLSSkipVerify
-		keepWebhookSignature(stack.AutoUpdate, payload.AutoUpdate)
+		keepWebhookOptions(stack.AutoUpdate, payload.AutoUpdate)
 		stack.AutoUpdate = payload.AutoUpdate
 
 		if payload.RepositoryAuthentication {

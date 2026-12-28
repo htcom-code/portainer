@@ -8,6 +8,7 @@ import { TextTip } from '@@/Tip/TextTip';
 import { ForceDeploymentSwitch } from './ForceDeploymentSwitch';
 import { WebhookSettings } from './WebhookSettings';
 import { WebhookSignatureField } from './WebhookSignatureField';
+import { WebhookVariablesField } from './WebhookVariablesField';
 
 export function AutoUpdateSettings({
   value,
@@ -41,6 +42,13 @@ export function AutoUpdateSettings({
           checked={value.WebhookSignature || false}
           onChange={(value) => onChange({ WebhookSignature: value })}
           stackId={webhookSignature.stackId}
+        />
+      )}
+
+      {webhookSignature && environmentType !== 'KUBERNETES' && (
+        <WebhookVariablesField
+          value={value.WebhookVariables || []}
+          onChange={(value) => onChange({ WebhookVariables: value })}
         />
       )}
 

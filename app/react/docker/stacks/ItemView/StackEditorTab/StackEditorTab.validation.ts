@@ -1,5 +1,7 @@
 import { object, string, boolean, SchemaOf, array, number } from 'yup';
 
+import { webhookVariablesValidation } from '@/react/portainer/gitops/AutoUpdateFieldset/validation';
+
 import { envVarValidation } from '@@/form-components/EnvironmentVariablesFieldset';
 
 import { validateYAML } from '../../common/stackYamlValidation';
@@ -37,5 +39,6 @@ export function getValidationSchema(
     rollbackTo: number().notRequired(),
     enabledWebhook: boolean().default(false),
     webhookSignature: boolean().default(false),
+    webhookVariables: webhookVariablesValidation().default([]),
   });
 }

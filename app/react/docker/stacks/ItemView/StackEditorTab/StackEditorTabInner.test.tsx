@@ -55,6 +55,7 @@ const defaultInitialValues: StackEditorFormValues = {
   environmentVariables: [],
   enabledWebhook: false,
   webhookSignature: false,
+  webhookVariables: [],
   prune: false,
 };
 
