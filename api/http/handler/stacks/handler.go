@@ -48,6 +48,7 @@ type Handler struct {
 	SourceScheduler         *scheduling.SourceScheduler
 	StackDeployer           deployments.StackDeployer
 	TrustedProxies          []*net.IPNet
+	SignatureService        portainer.DigitalSignatureService
 	teardownService         teardown.Service
 }
 
@@ -87,6 +88,8 @@ func NewHandler(bouncer security.BouncerService, teardownService teardown.Servic
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackGitRedeploy))).Methods(http.MethodPut)
 	h.Handle("/stacks/{id}/file",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackFile))).Methods(http.MethodGet)
+	h.Handle("/stacks/{id}/webhook_secret",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackWebhookSecret))).Methods(http.MethodGet)
 	h.Handle("/stacks/{id}/migrate",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.stackMigrate))).Methods(http.MethodPost)
 	h.Handle("/stacks/{id}/start",

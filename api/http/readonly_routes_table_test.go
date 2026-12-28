@@ -103,6 +103,7 @@ var readOnlyRoutes = map[string]routeClass{
 	"/api/gitops/workflows/summary":                                               read,
 	"/api/gitops/workflows/{id}":                                                  read,
 	"/api/kubernetes/config":                                                      credential, // a kubeconfig whose token is accepted for every method
+	"/api/stacks/{id}/webhook_secret":                                             credential, // signs calls to the webhook, which redeploy the stack
 	"/api/kubernetes/{id}/applications":                                           read,
 	"/api/kubernetes/{id}/applications/count":                                     read,
 	"/api/kubernetes/{id}/cluster_role_bindings":                                  read,

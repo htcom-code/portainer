@@ -195,6 +195,7 @@ func (handler *Handler) stackUpdateGit(w http.ResponseWriter, r *http.Request) *
 
 	stack.EntryPoint = cmp.Or(payload.ConfigFilePath, stack.EntryPoint)
 
+	keepWebhookSignature(stack.AutoUpdate, payload.AutoUpdate)
 	stack.AutoUpdate = payload.AutoUpdate
 	stack.Env = payload.Env
 	stack.UpdatedBy = user.Username

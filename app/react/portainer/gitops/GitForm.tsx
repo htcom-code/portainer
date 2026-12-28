@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { array, number, object, SchemaOf, string } from 'yup';
 import { FormikErrors } from 'formik';
 
+import { StackId } from '@/react/common/stacks/types';
 import { ComposePathField } from '@/react/portainer/gitops/ComposePathField';
 import { RefField } from '@/react/portainer/gitops/RefField';
 import { DeployMethod, GitFormModel } from '@/react/portainer/gitops/types';
@@ -28,6 +29,8 @@ interface Props {
   baseWebhookUrl?: string;
   webhookId?: string;
   webhooksDocs?: string;
+  /** Offers the signature check. stackId is set once the webhook is saved */
+  webhookSignature?: { stackId?: StackId };
   isAutoUpdateVisible?: boolean;
 }
 
@@ -43,6 +46,7 @@ export function GitForm({
   baseWebhookUrl,
   webhookId,
   webhooksDocs,
+  webhookSignature,
   isAutoUpdateVisible = true,
 }: Props) {
   const [value, setValue] = useState(initialValue); // TODO: remove this state when form is not inside angularjs
@@ -97,6 +101,7 @@ export function GitForm({
           onChange={(value) => handleChange({ AutoUpdate: value })}
           isForcePullVisible={isForcePullVisible}
           webhooksDocs={webhooksDocs}
+          webhookSignature={webhookSignature}
         />
       )}
 

@@ -272,6 +272,7 @@ func (server *Server) Start(ctx context.Context) error {
 	stackHandler.ComposeStackManager = server.ComposeStackManager
 	stackHandler.StackDeployer = server.StackDeployer
 	stackHandler.TrustedProxies = server.TrustedProxies
+	stackHandler.SignatureService = server.SignatureService
 
 	var storybookHandler = storybook.NewHandler(server.AssetsPath)
 

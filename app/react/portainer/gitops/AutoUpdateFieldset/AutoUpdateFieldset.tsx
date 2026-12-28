@@ -1,3 +1,4 @@
+import { StackId } from '@/react/common/stacks/types';
 import { AutoUpdateModel } from '@/react/portainer/gitops/types';
 
 import { SwitchField } from '@@/form-components/SwitchField';
@@ -12,6 +13,7 @@ export function AutoUpdateFieldset({
   baseWebhookUrl,
   webhookId,
   webhooksDocs,
+  webhookSignature,
 }: {
   value: AutoUpdateModel;
   onChange: (value: AutoUpdateModel) => void;
@@ -20,6 +22,8 @@ export function AutoUpdateFieldset({
   baseWebhookUrl: string;
   webhookId: string;
   webhooksDocs?: string;
+  /** Offers the signature check. stackId is set once the webhook is saved */
+  webhookSignature?: { stackId?: StackId };
 }) {
   return (
     <>
@@ -48,6 +52,7 @@ export function AutoUpdateFieldset({
           environmentType={environmentType}
           showForcePullImage={isForcePullVisible}
           webhookDocs={webhooksDocs}
+          webhookSignature={webhookSignature}
         />
       )}
     </>

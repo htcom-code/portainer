@@ -15965,6 +15965,12 @@ components:
           description: A UUID generated from client
           example: 05de31a2-79fa-4644-9c12-faa67e5c49f0
           type: string
+        WebhookSignature:
+          description: >-
+            Refuse webhook calls without a valid signature. An update without this
+            field keeps the current value
+          example: false
+          type: boolean
       type: object
     portainer.AzureCredentials:
       properties:

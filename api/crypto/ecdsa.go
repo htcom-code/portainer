@@ -3,10 +3,13 @@ package crypto
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"time"
 
@@ -122,6 +125,26 @@ func (service *ECDSAService) GenerateKeyPair() ([]byte, []byte, error) {
 	service.encodedPubKey = encodedKey
 
 	return private, public, nil
+}
+
+// DeriveSecret derives a secret for purpose from the private key. The key cannot be found
+// out from it, and neither can the secret for another purpose.
+func (service *ECDSAService) DeriveSecret(purpose string) (string, error) {
+	if service.privateKey == nil {
+		return "", errors.New("no key pair")
+	}
+
+	key, err := service.privateKey.Bytes()
+	if err != nil {
+		return "", err
+	}
+
+	secret, err := hkdf.Key(sha256.New, key, nil, "portainer:"+purpose, sha256.Size)
+	if err != nil {
+		return "", err
+	}
+
+	return hex.EncodeToString(secret), nil
 }
 
 // SignRequest signs r's method, path, query, body and reason for an agent

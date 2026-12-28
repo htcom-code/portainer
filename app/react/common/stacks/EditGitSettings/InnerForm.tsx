@@ -1,7 +1,7 @@
 import { Settings } from 'lucide-react';
 import { Form, useFormikContext } from 'formik';
 
-import { StackType } from '@/react/common/stacks/types';
+import { StackId, StackType } from '@/react/common/stacks/types';
 import { baseStackWebhookUrl } from '@/portainer/helpers/webhookHelper';
 import { GitForm } from '@/react/portainer/gitops/GitForm';
 import { useIsStandalone } from '@/react/docker/proxy/queries/useInfo';
@@ -30,6 +30,7 @@ export function InnerForm({
   onDismiss,
   isSubmitting,
   webhookId,
+  savedWebhookStackId,
   environmentId,
 }: {
   stackName: string;
@@ -37,6 +38,8 @@ export function InnerForm({
   onDismiss: () => void;
   isSubmitting: boolean;
   webhookId: string;
+  /** The stack, if its webhook is already saved */
+  savedWebhookStackId?: StackId;
   environmentId: EnvironmentId;
 }) {
   const environmentQuery = useEnvironment(environmentId);
@@ -102,6 +105,7 @@ export function InnerForm({
                 isForcePullVisible={stackType !== StackType.Kubernetes}
                 baseWebhookUrl={baseStackWebhookUrl()}
                 webhookId={webhookId}
+                webhookSignature={{ stackId: savedWebhookStackId }}
                 webhooksDocs="/user/docker/stacks/webhooks"
                 isAdditionalFilesFieldVisible
                 isAutoUpdateVisible

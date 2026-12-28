@@ -57,6 +57,7 @@ export function EditGitSettingsModal({ stack, onClose }: Props) {
         stackName={stack.Name}
         stackType={stack.Type}
         webhookId={webhookId}
+        savedWebhookStackId={stack.AutoUpdate?.Webhook ? stack.Id : undefined}
         onDismiss={onClose}
         isSubmitting={mutation.isLoading}
         environmentId={stack.EndpointId}
