@@ -83,7 +83,8 @@ func Record(next http.Handler, service *audit.Service, dataStore dataservices.Da
 				entry.APIKeyID = actor.Token.APIKeyID
 				entry.APIKeyName = actor.Token.APIKeyName
 				entry.Channel = channelOf(actor.Token, viaMCP)
-			case isWebhook && status != http.StatusNotFound:
+			// Refused for their number, they would fill the log
+			case isWebhook && status != http.StatusNotFound && status != http.StatusTooManyRequests:
 				entry.Channel = audit.ChannelWebhook
 			default:
 				// Nobody is signed in: a sign-in, which has its own log, an Edge

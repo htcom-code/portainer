@@ -268,7 +268,7 @@ func redeployWhenChangedSecondStage(
 		SourceID:        gitSrc.ID,
 	}
 
-	deployErr := deployStackAs(ctx, stack, deployer, fileService, user, endpoint, networkAccess, registries, true)
+	deployErr := deployStackAs(ctx, stack, deployer, fileService, user, endpoint, networkAccess, registries)
 	if deployErr != nil {
 		stack.CurrentDeploymentInfo = previousDeploymentInfo
 		stack.Env = previousEnv
@@ -346,8 +346,7 @@ func redeployFileStack(
 		return errors.WithMessage(err, "failed to set the deploying status")
 	}
 
-	prune := stack.Option != nil && stack.Option.Prune
-	deployErr := deployStackAs(ctx, stack, deployer, fileService, user, endpoint, networkAccess, registries, prune)
+	deployErr := deployStackAs(ctx, stack, deployer, fileService, user, endpoint, networkAccess, registries)
 
 	if err := datastore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 		current, err := tx.Stack().Read(stack.ID)
@@ -400,9 +399,10 @@ func deployStackAs(
 	endpoint *portainer.Endpoint,
 	networkAccess *stackutils.NetworkAccess,
 	registries []portainer.Registry,
-	prune bool,
 ) error {
 	var err error
+
+	prune := stack.Option != nil && stack.Option.Prune
 
 	if err := ValidateStackForUser(ctx, stack, endpoint, user, networkAccess, deployer, fileService); err != nil {
 		return err

@@ -23,6 +23,7 @@ export const gitFormModule = angular
       'webhookId',
       'webhooksDocs',
       'webhookSignature',
+      'onRegenerateWebhook',
       'isAutoUpdateVisible',
     ])
   ).name;

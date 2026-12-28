@@ -31,6 +31,7 @@ export function InnerForm({
   isSubmitting,
   webhookId,
   savedWebhookStackId,
+  onRegenerateWebhook,
   environmentId,
 }: {
   stackName: string;
@@ -40,6 +41,7 @@ export function InnerForm({
   webhookId: string;
   /** The stack, if its webhook is already saved */
   savedWebhookStackId?: StackId;
+  onRegenerateWebhook(): void;
   environmentId: EnvironmentId;
 }) {
   const environmentQuery = useEnvironment(environmentId);
@@ -106,6 +108,7 @@ export function InnerForm({
                 baseWebhookUrl={baseStackWebhookUrl()}
                 webhookId={webhookId}
                 webhookSignature={{ stackId: savedWebhookStackId }}
+                onRegenerateWebhook={onRegenerateWebhook}
                 webhooksDocs="/user/docker/stacks/webhooks"
                 isAdditionalFilesFieldVisible
                 isAutoUpdateVisible

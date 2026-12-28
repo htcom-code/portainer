@@ -44,7 +44,7 @@ export function StackEditorTab({
   const envQuery = useCurrentEnvironment();
   const schemaQuery = useDockerComposeSchema();
   const savedWebhookId = stack.AutoUpdate?.Webhook;
-  const [webhookId] = useState(() => savedWebhookId || uuidv4());
+  const [webhookId, setWebhookId] = useState(() => savedWebhookId || uuidv4());
 
   if (!envQuery.data || !schemaQuery.data) {
     return null;
@@ -120,7 +120,8 @@ export function StackEditorTab({
         isSubmitting={mutation.isLoading}
         isSaved={mutation.isSuccess}
         webhookId={webhookId}
-        hasSavedWebhook={!!savedWebhookId}
+        hasSavedWebhook={savedWebhookId === webhookId}
+        onRegenerateWebhook={() => setWebhookId(uuidv4())}
         environmentId={envQuery.data.Id}
       />
     </Formik>

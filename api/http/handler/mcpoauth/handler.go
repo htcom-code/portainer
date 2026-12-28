@@ -12,6 +12,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/inprocess"
+	"github.com/portainer/portainer/api/http/ratelimit"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/mcpoauth"
 	"github.com/portainer/portainer/api/publicurl"
@@ -52,19 +53,19 @@ func NewHandler(bouncer security.BouncerService, service *mcpoauth.Service, limi
 	}
 
 	limits = limits.withDefaults()
-	general := newRateLimiter(limits.PerSecond, limits.Burst, limits.TrustedProxies)
-	tokens := newRateLimiter(limits.TokenPerSecond, limits.TokenBurst, limits.TrustedProxies)
+	general := ratelimit.New(limits.PerSecond, limits.Burst, limits.TrustedProxies)
+	tokens := ratelimit.New(limits.TokenPerSecond, limits.TokenBurst, limits.TrustedProxies)
 
 	// Discovery and authorization share a budget per client address.
 	public := func(handler http.HandlerFunc) http.Handler {
-		return general.limit(bouncer.PublicAccess(handler))
+		return limitRate(general, bouncer.PublicAccess(handler))
 	}
 
 	// The token and revocation endpoints have a budget of their own: what a
 	// client needs to keep working, its refresh, must not be stopped by
 	// someone who floods the other endpoints from the same address.
 	token := func(handler http.HandlerFunc) http.Handler {
-		return tokens.limit(bouncer.PublicAccess(handler))
+		return limitRate(tokens, bouncer.PublicAccess(handler))
 	}
 
 	// The consent page and the lists belong to the signed-in user in the

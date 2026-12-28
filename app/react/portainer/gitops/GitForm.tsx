@@ -31,6 +31,7 @@ interface Props {
   webhooksDocs?: string;
   /** Offers the signature check. stackId is set once the webhook is saved */
   webhookSignature?: { stackId?: StackId };
+  onRegenerateWebhook?(): void;
   isAutoUpdateVisible?: boolean;
 }
 
@@ -47,6 +48,7 @@ export function GitForm({
   webhookId,
   webhooksDocs,
   webhookSignature,
+  onRegenerateWebhook,
   isAutoUpdateVisible = true,
 }: Props) {
   const [value, setValue] = useState(initialValue); // TODO: remove this state when form is not inside angularjs
@@ -102,6 +104,7 @@ export function GitForm({
           isForcePullVisible={isForcePullVisible}
           webhooksDocs={webhooksDocs}
           webhookSignature={webhookSignature}
+          onRegenerateWebhook={onRegenerateWebhook}
         />
       )}
 

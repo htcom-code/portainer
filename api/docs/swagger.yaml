@@ -25600,6 +25600,8 @@ paths:
         "409":
           description: Autoupdate for the stack isn't available" or "Stack deployment
             is already in progress
+        "429":
+          description: Too many calls from this address
         "500":
           description: Server error
       summary: Webhook for triggering stack updates from git
@@ -26992,6 +26994,8 @@ paths:
           description: Webhook executed
         "400":
           description: Bad Request
+        "429":
+          description: Too many calls from this address
         "500":
           description: Internal Server Error
       summary: Execute a webhook

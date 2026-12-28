@@ -33,6 +33,7 @@ interface StackEditorTabInnerProps {
   isSubmitting: boolean;
   webhookId: string;
   hasSavedWebhook?: boolean;
+  onRegenerateWebhook?(): void;
   environmentId: EnvironmentId;
 }
 
@@ -48,6 +49,7 @@ export function StackEditorTabInner({
   isSubmitting,
   webhookId,
   hasSavedWebhook,
+  onRegenerateWebhook,
   environmentId,
 }: StackEditorTabInnerProps) {
   const { authorized: isAuthorizedToUpdate } = useAuthorizations(
@@ -144,6 +146,7 @@ export function StackEditorTabInner({
           onChange={(value) => setFieldValue('enabledWebhook', value)}
           value={values.enabledWebhook}
           webhookId={webhookId}
+          onRegenerate={onRegenerateWebhook}
           signature={{
             checked: values.webhookSignature,
             onChange: (value) => setFieldValue('webhookSignature', value),

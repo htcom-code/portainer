@@ -63,6 +63,7 @@ import (
 	"github.com/portainer/portainer/api/http/offlinegate"
 	"github.com/portainer/portainer/api/http/proxy"
 	"github.com/portainer/portainer/api/http/proxy/factory/kubernetes"
+	"github.com/portainer/portainer/api/http/ratelimit"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/authorization"
 	edgestackservice "github.com/portainer/portainer/api/internal/edge/edgestacks"
@@ -139,6 +140,7 @@ func (server *Server) Start(ctx context.Context) error {
 	}
 
 	// With trusted proxies configured, the limiter counts per client behind them instead of per proxy
+	webhookLimiter := ratelimit.New(security.WebhookCallsPerSecond, security.WebhookCallBurst, server.TrustedProxies)
 	rateLimiter := security.NewRateLimiter(10, 1*time.Second, 1*time.Hour, server.TrustedProxies)
 	offlineGate := offlinegate.NewOfflineGate()
 
@@ -272,6 +274,7 @@ func (server *Server) Start(ctx context.Context) error {
 	stackHandler.ComposeStackManager = server.ComposeStackManager
 	stackHandler.StackDeployer = server.StackDeployer
 	stackHandler.TrustedProxies = server.TrustedProxies
+	stackHandler.WebhookLimiter = webhookLimiter
 	stackHandler.SignatureService = server.SignatureService
 
 	var storybookHandler = storybook.NewHandler(server.AssetsPath)
@@ -320,6 +323,7 @@ func (server *Server) Start(ctx context.Context) error {
 	webhookHandler.DataStore = server.DataStore
 	webhookHandler.DockerClientFactory = server.DockerClientFactory
 	webhookHandler.TrustedProxies = server.TrustedProxies
+	webhookHandler.WebhookLimiter = webhookLimiter
 
 	// MCP tools call the API through the complete handler chain, which only
 	// exists once every handler does: the dispatcher is bound to it below.

@@ -1,17 +1,19 @@
 import { truncateLeftRight } from '@/portainer/filters/filters';
 
 import { HelpLink } from '@@/HelpLink';
-import { CopyButton } from '@@/buttons';
+import { Button, CopyButton } from '@@/buttons';
 import { FormControl } from '@@/form-components/FormControl';
 
 export function WebhookSettings({
   value,
   baseUrl,
   docsLink,
+  onRegenerate,
 }: {
   docsLink?: string;
   value: string;
   baseUrl: string;
+  onRegenerate?(): void;
 }) {
   const url = `${baseUrl}/${value}`;
 
@@ -46,6 +48,16 @@ export function WebhookSettings({
         >
           Copy link
         </CopyButton>
+        {onRegenerate && (
+          <Button
+            color="light"
+            onClick={onRegenerate}
+            title="Replaces the URL, and the secret with it. The current URL stops working once the settings are saved."
+            data-cy="regenerate-webhook-button"
+          >
+            New URL
+          </Button>
+        )}
       </div>
     </FormControl>
   );
