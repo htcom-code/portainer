@@ -37,11 +37,17 @@ type updateComposeStackPayload struct {
 	// Deprecated(2.36): use RepullImageAndRedeploy instead for cleaner responsibility
 	// Force a pulling to current image with the original tag though the image is already the latest
 	PullImage bool `example:"false"`
+
+	fileStackWebhookPayload
 }
 
 func (payload *updateComposeStackPayload) Validate(r *http.Request) error {
 	if len(payload.StackFileContent) == 0 {
 		return errors.New("Invalid stack file content")
+	}
+
+	if payload.Webhook != nil {
+		return validateWebhookID(*payload.Webhook)
 	}
 
 	return nil
@@ -60,11 +66,17 @@ type updateSwarmStackPayload struct {
 	// Deprecated(2.36): use RepullImageAndRedeploy instead for cleaner responsibility
 	// Force a pulling to current image with the original tag though the image is already the latest
 	PullImage bool `example:"false"`
+
+	fileStackWebhookPayload
 }
 
 func (payload *updateSwarmStackPayload) Validate(r *http.Request) error {
 	if len(payload.StackFileContent) == 0 {
 		return errors.New("Invalid stack file content")
+	}
+
+	if payload.Webhook != nil {
+		return validateWebhookID(*payload.Webhook)
 	}
 
 	return nil
@@ -263,10 +275,6 @@ func (handler *Handler) updateAndDeployStack(tx dataservices.DataStoreTx, r *htt
 }
 
 func (handler *Handler) updateComposeStack(tx dataservices.DataStoreTx, r *http.Request, stack *portainer.Stack, endpoint *portainer.Endpoint) (deployments.StackDeploymentConfiger, postDeployFunc, *httperror.HandlerError) {
-	// Must not be git based stack. stop the auto update job if there is any
-	if stack.AutoUpdate != nil {
-		stack.AutoUpdate = nil
-	}
 	if stack.WorkflowID != 0 {
 		stack.FromAppTemplate = true
 	}
@@ -278,6 +286,10 @@ func (handler *Handler) updateComposeStack(tx dataservices.DataStoreTx, r *http.
 
 	payload.RepullImageAndRedeploy = payload.RepullImageAndRedeploy || payload.PullImage
 	stack.Env = payload.Env
+
+	if httpErr := handler.updateFileStackWebhook(tx, stack, payload.fileStackWebhookPayload); httpErr != nil {
+		return nil, nil, httpErr
+	}
 
 	if stack.WorkflowID != 0 {
 		oldWorkflowID := stack.WorkflowID
@@ -343,10 +355,6 @@ func (handler *Handler) updateComposeStack(tx dataservices.DataStoreTx, r *http.
 }
 
 func (handler *Handler) updateSwarmStack(tx dataservices.DataStoreTx, r *http.Request, stack *portainer.Stack, endpoint *portainer.Endpoint) (deployments.StackDeploymentConfiger, postDeployFunc, *httperror.HandlerError) {
-	// Must not be git based stack. stop the auto update job if there is any
-	if stack.AutoUpdate != nil {
-		stack.AutoUpdate = nil
-	}
 	if stack.WorkflowID != 0 {
 		stack.FromAppTemplate = true
 	}
@@ -357,6 +365,10 @@ func (handler *Handler) updateSwarmStack(tx dataservices.DataStoreTx, r *http.Re
 	}
 	payload.RepullImageAndRedeploy = payload.RepullImageAndRedeploy || payload.PullImage
 	stack.Env = payload.Env
+
+	if httpErr := handler.updateFileStackWebhook(tx, stack, payload.fileStackWebhookPayload); httpErr != nil {
+		return nil, nil, httpErr
+	}
 
 	if stack.WorkflowID != 0 {
 		oldWorkflowID := stack.WorkflowID

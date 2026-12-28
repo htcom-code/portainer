@@ -54,6 +54,7 @@ const defaultInitialValues: StackEditorFormValues = {
   stackFileContent: 'version: "3"\nservices:\n  web:\n    image: nginx',
   environmentVariables: [],
   enabledWebhook: false,
+  webhookSignature: false,
   prune: false,
 };
 

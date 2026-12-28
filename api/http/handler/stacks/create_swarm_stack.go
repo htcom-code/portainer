@@ -29,6 +29,8 @@ type swarmStackFromFileContentPayload struct {
 	Env []portainer.Pair
 	// Whether the stack is from a app template
 	FromAppTemplate bool `example:"false"`
+	// A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+	Webhook string `example:"05de31a2-79fa-4644-9c12-faa67e5c49f0"`
 }
 
 func (payload *swarmStackFromFileContentPayload) Validate(r *http.Request) error {
@@ -41,16 +43,18 @@ func (payload *swarmStackFromFileContentPayload) Validate(r *http.Request) error
 	if len(payload.StackFileContent) == 0 {
 		return errors.New("Invalid stack file content")
 	}
-	return nil
+
+	return validateWebhookID(payload.Webhook)
 }
 
-func createStackPayloadFromSwarmFileContentPayload(name string, swarmID string, fileContent string, env []portainer.Pair, fromAppTemplate bool) stackbuilders.StackPayload {
+func createStackPayloadFromSwarmFileContentPayload(name string, swarmID string, fileContent string, env []portainer.Pair, fromAppTemplate bool, webhook string) stackbuilders.StackPayload {
 	return stackbuilders.StackPayload{
 		Name:             name,
 		SwarmID:          swarmID,
 		StackFileContent: []byte(fileContent),
 		Env:              env,
 		FromAppTemplate:  fromAppTemplate,
+		Webhook:          webhook,
 	}
 }
 
@@ -86,12 +90,16 @@ func (handler *Handler) createSwarmStackFromFileContent(w http.ResponseWriter, r
 		return stackExistsError(payload.Name)
 	}
 
+	if httpErr := handler.ensureUniqueWebhookID(handler.DataStore, payload.Webhook); httpErr != nil {
+		return httpErr
+	}
+
 	securityContext, err := security.RetrieveRestrictedRequestContext(r)
 	if err != nil {
 		return httperror.InternalServerError("Unable to retrieve info from request context", err)
 	}
 
-	stackPayload := createStackPayloadFromSwarmFileContentPayload(payload.Name, payload.SwarmID, payload.StackFileContent, payload.Env, payload.FromAppTemplate)
+	stackPayload := createStackPayloadFromSwarmFileContentPayload(payload.Name, payload.SwarmID, payload.StackFileContent, payload.Env, payload.FromAppTemplate, payload.Webhook)
 
 	swarmStackBuilder := stackbuilders.CreateSwarmStackFileBuilder(securityContext,
 		handler.DataStore,
@@ -266,14 +274,16 @@ type swarmStackFromFileUploadPayload struct {
 	SwarmID          string
 	StackFileContent []byte
 	Env              []portainer.Pair
+	Webhook          string
 }
 
-func createStackPayloadFromSwarmFileUploadPayload(name, swarmID string, fileContentBytes []byte, env []portainer.Pair) stackbuilders.StackPayload {
+func createStackPayloadFromSwarmFileUploadPayload(name, swarmID string, fileContentBytes []byte, env []portainer.Pair, webhook string) stackbuilders.StackPayload {
 	return stackbuilders.StackPayload{
 		Name:             name,
 		SwarmID:          swarmID,
 		StackFileContent: fileContentBytes,
 		Env:              env,
+		Webhook:          webhook,
 	}
 }
 
@@ -302,6 +312,16 @@ func (payload *swarmStackFromFileUploadPayload) Validate(r *http.Request) error 
 		return errors.New("Invalid Env parameter")
 	}
 	payload.Env = env
+
+	payload.Webhook, err = request.RetrieveMultiPartFormValue(r, "Webhook", true)
+	if err != nil {
+		return errors.New("Invalid Webhook parameter")
+	}
+
+	if err := validateWebhookID(payload.Webhook); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -317,6 +337,7 @@ func (payload *swarmStackFromFileUploadPayload) Validate(r *http.Request) error 
 // @param Name formData string false "Name of the stack"
 // @param SwarmID formData string false "Swarm cluster identifier."
 // @param Env formData string false "Environment variables passed during deployment, represented as a JSON array [{'name': 'name', 'value': 'value'}]. Optional"
+// @param Webhook formData string false "A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack"
 // @param file formData file false "Stack file"
 // @param endpointId query int true "Identifier of the environment that will be used to deploy the stack"
 // @success 200 {object} portainer.Stack
@@ -341,12 +362,16 @@ func (handler *Handler) createSwarmStackFromFileUpload(w http.ResponseWriter, r 
 		return stackExistsError(payload.Name)
 	}
 
+	if httpErr := handler.ensureUniqueWebhookID(handler.DataStore, payload.Webhook); httpErr != nil {
+		return httpErr
+	}
+
 	securityContext, err := security.RetrieveRestrictedRequestContext(r)
 	if err != nil {
 		return httperror.InternalServerError("Unable to retrieve info from request context", err)
 	}
 
-	stackPayload := createStackPayloadFromSwarmFileUploadPayload(payload.Name, payload.SwarmID, payload.StackFileContent, payload.Env)
+	stackPayload := createStackPayloadFromSwarmFileUploadPayload(payload.Name, payload.SwarmID, payload.StackFileContent, payload.Env, payload.Webhook)
 
 	swarmStackBuilder := stackbuilders.CreateSwarmStackFileBuilder(securityContext,
 		handler.DataStore,

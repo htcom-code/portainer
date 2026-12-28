@@ -35,6 +35,10 @@ func (b *SwarmStackFileBuilder) prepare(_ context.Context, payload *StackPayload
 	b.stack.Env = payload.Env
 	b.stack.FromAppTemplate = payload.FromAppTemplate
 
+	if payload.Webhook != "" {
+		b.stack.AutoUpdate = &portainer.AutoUpdateSettings{Webhook: payload.Webhook}
+	}
+
 	if err := b.initCreatedBy(userID); err != nil {
 		return err
 	}

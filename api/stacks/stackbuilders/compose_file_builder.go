@@ -34,6 +34,10 @@ func (b *ComposeStackFileBuilder) prepare(_ context.Context, payload *StackPaylo
 	b.stack.Env = payload.Env
 	b.stack.FromAppTemplate = payload.FromAppTemplate
 
+	if payload.Webhook != "" {
+		b.stack.AutoUpdate = &portainer.AutoUpdateSettings{Webhook: payload.Webhook}
+	}
+
 	if err := b.initCreatedBy(userID); err != nil {
 		return err
 	}

@@ -17,7 +17,9 @@ type Payload = {
   stackFileContent: string;
   env?: EnvVarValues | null;
   prune?: boolean;
+  /** Omit to keep the webhook, empty to remove it */
   webhook?: string;
+  webhookSignature?: boolean;
   repullImageAndRedeploy?: boolean;
   rollbackTo?: number;
   registries?: Array<Registry['Id']>;
