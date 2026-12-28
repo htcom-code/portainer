@@ -8,5 +8,6 @@ export function autoUpdateValidation(): SchemaOf<AutoUpdateModel> {
     RepositoryAutomaticUpdatesForce: boolean().default(false),
     RepositoryWebhookId: string().default(''),
     ForcePullImage: boolean().default(false),
+    WebhookSignature: boolean(),
   });
 }
