@@ -371,6 +371,7 @@ func (h *Handler) dispatch(ctx context.Context, call callInfo, tool *Tool, apiRe
 	apiRequest.Credential = call.credential
 	apiRequest.RemoteAddr = call.remoteAddr
 	apiRequest.Host = call.host
+	apiRequest.Tool = tool.Name
 
 	resp, err := h.dispatcher.Do(ctx, apiRequest)
 

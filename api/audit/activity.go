@@ -31,25 +31,29 @@ const (
 	ChannelWebhook Channel = "webhook"
 	// ChannelKubeconfig is a kubeconfig that Portainer handed out.
 	ChannelKubeconfig Channel = "kubeconfig"
+	// ChannelGitOps is an update that Portainer starts itself, because a Git repository changed.
+	ChannelGitOps Channel = "gitops"
 )
 
 // ActivityLog is one request to the API.
 type ActivityLog struct {
 	ID        int   `json:"id" example:"1"`
 	Timestamp int64 `json:"timestamp" example:"1766824800"`
-	// UserID is 0 for a webhook
+	// UserID is 0 for the call of a webhook. An automatic redeployment has the user in whose name it runs
 	UserID   portainer.UserID `json:"userId" example:"1"`
 	Username string           `json:"username" example:"admin"`
 	// Context is the name of the environment, if the request is about one
 	Context string `json:"context" example:"production"`
-	// Action is the method and the path of the request
+	// Action is the method and the path of the request, or a text for an automatic redeployment
 	Action string `json:"action" example:"POST /stacks/1/stop"`
 	// Values is the JSON body with its text masked, if the settings say that it is recorded.
 	// It is cut off when it is long.
 	Values string `json:"values,omitempty" example:"{\"Prune\":true}"`
-	// Status is the HTTP status of the response
+	// Status is the HTTP status of the response. An automatic redeployment has 200 or 500
 	Status  int     `json:"status" example:"200"`
-	Channel Channel `json:"channel" example:"ui" enums:"ui,api,mcp,webhook,kubeconfig"`
+	Channel Channel `json:"channel" example:"ui" enums:"ui,api,mcp,webhook,kubeconfig,gitops"`
+	// Tool is the name of the MCP tool
+	Tool string `json:"tool,omitempty" example:"StackStop"`
 	// APIKeyID and APIKeyName are those of the API key that was used
 	APIKeyID   portainer.APIKeyID `json:"apiKeyId,omitempty" example:"1"`
 	APIKeyName string             `json:"apiKeyName,omitempty" example:"ci"`
@@ -61,7 +65,7 @@ type ActivityLog struct {
 type ActivityLogQuery struct {
 	// After and Before are Unix times in seconds, 0 for no limit
 	After, Before int64
-	// Keyword is searched in the username, environment, action, values, API key name and origin
+	// Keyword is searched in the username, environment, action, values, API key name, tool and origin
 	Keyword  string
 	SortBy   string
 	SortDesc bool
@@ -93,6 +97,27 @@ func SetActor(ctx context.Context, token *portainer.ScopedTokenData) {
 
 // RecordActivity stores an activity. The ID and the time are set here. A failure is
 // logged and not returned: the request is already done.
+type automationKey struct{}
+
+type automation struct {
+	service *Service
+	channel Channel
+}
+
+// WithAutomation lets RecordAutomation record what is done with the returned context,
+// after the request that started it has ended or without any request.
+func WithAutomation(ctx context.Context, service *Service, channel Channel) context.Context {
+	return context.WithValue(ctx, automationKey{}, automation{service: service, channel: channel})
+}
+
+// RecordAutomation records an activity if ctx comes from WithAutomation.
+func RecordAutomation(ctx context.Context, entry ActivityLog) {
+	if a, ok := ctx.Value(automationKey{}).(automation); ok {
+		entry.Channel = a.channel
+		a.service.RecordActivity(entry)
+	}
+}
+
 func (s *Service) RecordActivity(entry ActivityLog) {
 	if s == nil {
 		return
@@ -129,7 +154,7 @@ func (q *ActivityLogQuery) matches(entry *ActivityLog) bool {
 	}
 
 	keyword := strings.ToLower(q.Keyword)
-	for _, field := range []string{entry.Username, entry.Context, entry.Action, entry.Values, entry.APIKeyName, entry.Origin} {
+	for _, field := range []string{entry.Username, entry.Context, entry.Action, entry.Values, entry.APIKeyName, entry.Tool, entry.Origin} {
 		if strings.Contains(strings.ToLower(field), keyword) {
 			return true
 		}
@@ -151,7 +176,7 @@ func (q *ActivityLogQuery) compare(a, b ActivityLog) int {
 	case "status":
 		order = cmp.Compare(a.Status, b.Status)
 	case "source":
-		order = cmp.Or(strings.Compare(string(a.Channel), string(b.Channel)), strings.Compare(a.APIKeyName, b.APIKeyName))
+		order = cmp.Or(strings.Compare(string(a.Channel), string(b.Channel)), strings.Compare(a.APIKeyName, b.APIKeyName), strings.Compare(a.Tool, b.Tool))
 	case "origin":
 		order = strings.Compare(a.Origin, b.Origin)
 	}

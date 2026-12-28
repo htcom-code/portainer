@@ -13,6 +13,7 @@ import (
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/audit"
 	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/dataservices/source"
@@ -976,4 +977,38 @@ func Test_ValidateStackForUser_DockerClientCreationFails(t *testing.T) {
 	// A failure to create the Docker client must fail closed
 	err = ValidateStackForUser(t.Context(), stack, endpoint, user, nil, factoryDeployer{}, fileService)
 	require.ErrorContains(t, err, "environment not supported")
+}
+
+func Test_redeploy_isRecorded(t *testing.T) {
+	t.Parallel()
+
+	service, err := audit.Open(t.TempDir(), nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, service.Close()) })
+
+	store, stackID := setupRedeployStore(t, portainer.DockerComposeStack, 60)
+	ctx := audit.WithAutomation(t.Context(), service, audit.ChannelGitOps)
+
+	require.NoError(t, RedeployWhenChanged(ctx, stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "newHash"), nil))
+	// No change, nothing to record
+	require.NoError(t, RedeployWhenChanged(ctx, stackID, noopDeployer{}, store, testhelpers.NewGitService(nil, "newHash"), nil))
+
+	logs, _, err := service.ActivityLogs(audit.ActivityLogQuery{})
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+	require.Equal(t, audit.ChannelGitOps, logs[0].Channel)
+	require.Equal(t, http.StatusOK, logs[0].Status)
+	require.NotEmpty(t, logs[0].Username)
+	require.Contains(t, logs[0].Action, "Redeploy stack 60")
+	require.Contains(t, logs[0].Action, "at commit newHash")
+
+	kubeStore, stackID := setupRedeployStore(t, portainer.KubernetesStack, 61)
+	// The failure goes to the status of the stack, it is not returned
+	require.NoError(t, RedeployWhenChanged(ctx, stackID, failingDeployer{deployErr: errors.New("a secret detail")}, kubeStore, testhelpers.NewGitService(nil, "newHash"), nil))
+
+	logs, _, err = service.ActivityLogs(audit.ActivityLogQuery{})
+	require.NoError(t, err)
+	require.Len(t, logs, 2)
+	require.Equal(t, http.StatusInternalServerError, logs[1].Status)
+	require.NotContains(t, logs[1].Action, "secret")
 }

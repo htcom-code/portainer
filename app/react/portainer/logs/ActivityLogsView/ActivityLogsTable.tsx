@@ -116,10 +116,13 @@ const channelLabels: Record<ActivityChannel, string> = {
   mcp: 'MCP',
   webhook: 'Webhook',
   kubeconfig: 'Kubeconfig',
+  gitops: 'GitOps',
 };
 
-function getSource({ channel, apiKeyName }: ActivityLog) {
+function getSource({ channel, apiKeyName, tool }: ActivityLog) {
   const label = channelLabels[channel] || channel;
 
-  return apiKeyName ? `${label} (${apiKeyName})` : label;
+  const details = [apiKeyName, tool].filter(Boolean).join(', ');
+
+  return details ? `${label} (${details})` : label;
 }

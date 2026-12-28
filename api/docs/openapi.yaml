@@ -10310,6 +10310,41 @@ paths:
       summary: Stop a running Stack
       tags:
         - stacks
+  "/stacks/{id}/webhook_secret":
+    get:
+      description: |-
+        Get the secret with which calls to the webhook of the stack are signed. It changes with the webhook identifier. Not available through the MCP endpoint.
+
+        **Access policy**: restricted
+      operationId: StackWebhookSecret
+      parameters:
+        - description: Stack identifier
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/stacks.stackWebhookSecretResponse"
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Stack not found, or it has no webhook
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Get the secret of a stack webhook
+      tags:
+        - stacks
   /stacks/create/kubernetes/repository:
     post:
       description: >-
@@ -11496,6 +11531,206 @@ paths:
       summary: Upload TLS files
       tags:
         - upload
+  /useractivity/authlogs:
+    get:
+      description: |-
+        List sign-ins, failed sign-ins and sign-outs.
+
+        **Access policy**: administrator
+      operationId: AuthLogsList
+      parameters:
+        - description: Number of logs to skip
+          in: query
+          name: offset
+          schema:
+            type: integer
+        - description: Size of a page, 0 for all
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Field to sort by
+          in: query
+          name: sortBy
+          schema:
+            enum:
+              - Timestamp
+              - Username
+              - Origin
+              - Context
+              - Type
+            type: string
+        - description: Sort in descending order
+          in: query
+          name: sortDesc
+          schema:
+            type: boolean
+        - description: Text to search in the username and the origin
+          in: query
+          name: keyword
+          schema:
+            type: string
+        - description: Only logs from this Unix time on
+          in: query
+          name: after
+          schema:
+            type: integer
+        - description: Only logs up to this Unix time
+          in: query
+          name: before
+          schema:
+            type: integer
+        - description: Only these types
+          in: query
+          name: types
+          style: form
+          explode: false
+          schema:
+            items:
+              type: integer
+            type: array
+        - description: Only these sign-in methods
+          in: query
+          name: contexts
+          style: form
+          explode: false
+          schema:
+            items:
+              type: integer
+            type: array
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/useractivity.authLogsResponse"
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: List authentication logs
+      tags:
+        - useractivity
+  /useractivity/authlogs.csv:
+    get:
+      description: |-
+        Takes the same parameters as the list.
+
+        **Access policy**: administrator
+      operationId: AuthLogsCSV
+      responses:
+        "200":
+          description: Success
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Download authentication logs as CSV
+      tags:
+        - useractivity
+  /useractivity/logs:
+    get:
+      description: |-
+        List the requests that changed something, opened a console or handed out files, all MCP tool calls, and the automatic redeployments of stacks.
+
+        **Access policy**: administrator
+      operationId: ActivityLogsList
+      parameters:
+        - description: Number of logs to skip
+          in: query
+          name: offset
+          schema:
+            type: integer
+        - description: Size of a page, 0 for all
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: Field to sort by
+          in: query
+          name: sortBy
+          schema:
+            enum:
+              - Timestamp
+              - Username
+              - Context
+              - Action
+              - Status
+              - Source
+              - Origin
+            type: string
+        - description: Sort in descending order
+          in: query
+          name: sortDesc
+          schema:
+            type: boolean
+        - description: Text to search in the username, environment, action, values, API key name, tool and origin
+          in: query
+          name: keyword
+          schema:
+            type: string
+        - description: Only logs from this Unix time on
+          in: query
+          name: after
+          schema:
+            type: integer
+        - description: Only logs up to this Unix time
+          in: query
+          name: before
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/useractivity.activityLogsResponse"
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: List activity logs
+      tags:
+        - useractivity
+  /useractivity/logs.csv:
+    get:
+      description: |-
+        Takes the same parameters as the list.
+
+        **Access policy**: administrator
+      operationId: ActivityLogsCSV
+      responses:
+        "200":
+          description: Success
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "500":
+          description: Server error
+      security:
+        - ApiKeyAuth: []
+        - jwt: []
+      summary: Download activity logs as CSV
+      tags:
+        - useractivity
   /users:
     get:
       description: >-
@@ -12627,6 +12862,101 @@ components:
       name: Authorization
       type: apiKey
   schemas:
+    audit.ActivityLog:
+      properties:
+        action:
+          description: Action is the method and the path of the request, or a text for an automatic redeployment
+          example: POST /stacks/1/stop
+          type: string
+        apiKeyId:
+          description: APIKeyID and APIKeyName are those of the API key that was used
+          example: 1
+          type: integer
+        apiKeyName:
+          example: ci
+          type: string
+        channel:
+          enum:
+            - ui
+            - api
+            - mcp
+            - webhook
+            - kubeconfig
+            - gitops
+          example: ui
+          type: string
+        context:
+          description: Context is the name of the environment, if the request is about one
+          example: production
+          type: string
+        id:
+          example: 1
+          type: integer
+        origin:
+          description: Origin is the address of the client
+          example: 192.0.2.10
+          type: string
+        status:
+          description: Status is the HTTP status of the response. An automatic redeployment has 200 or 500
+          example: 200
+          type: integer
+        timestamp:
+          example: 1766824800
+          type: integer
+        tool:
+          description: Tool is the name of the MCP tool
+          example: StackStop
+          type: string
+        userId:
+          description: UserID is 0 for the call of a webhook. An automatic redeployment has the user in whose name it runs
+          example: 1
+          type: integer
+        username:
+          example: admin
+          type: string
+        values:
+          description: Values is the JSON body with its text masked, if the settings say that it is recorded. It is cut off when it is long.
+          example: '{"Prune":true}'
+          type: string
+      type: object
+    audit.AuthLog:
+      properties:
+        context:
+          description: "Context is how the user signed in: 1 for a password, 2 for LDAP, 3 for OAuth, 0 when it is not known"
+          enum:
+            - 0
+            - 1
+            - 2
+            - 3
+          example: 1
+          type: integer
+        id:
+          example: 1
+          type: integer
+        origin:
+          description: Origin is the address of the client
+          example: 192.0.2.10
+          type: string
+        timestamp:
+          example: 1766824800
+          type: integer
+        type:
+          description: Type is 1 for a sign-in, 2 for a failed sign-in and 3 for a sign-out
+          enum:
+            - 1
+            - 2
+            - 3
+          example: 1
+          type: integer
+        userId:
+          description: UserID is 0 when the sign-in did not lead to a user
+          example: 1
+          type: integer
+        username:
+          description: Username is empty for a failed sign-in with a name that no user has, because people type passwords in that field
+          example: admin
+          type: string
+      type: object
     auth.authenticatePayload:
       properties:
         Password:
@@ -20359,6 +20689,13 @@ components:
             stack.
           type: integer
       type: object
+    stacks.stackWebhookSecretResponse:
+      properties:
+        secret:
+          description: Secret to enter where the webhook is called from
+          example: 0f3c...
+          type: string
+      type: object
     stacks.swarmStackFromFileContentPayload:
       properties:
         Env:
@@ -20697,6 +21034,28 @@ components:
 
             children.
           type: object
+      type: object
+    useractivity.activityLogsResponse:
+      properties:
+        logs:
+          items:
+            $ref: "#/components/schemas/audit.ActivityLog"
+          type: array
+        totalCount:
+          description: TotalCount is the number of logs that match, on all pages
+          example: 42
+          type: integer
+      type: object
+    useractivity.authLogsResponse:
+      properties:
+        logs:
+          items:
+            $ref: "#/components/schemas/audit.AuthLog"
+          type: array
+        totalCount:
+          description: TotalCount is the number of logs that match, on all pages
+          example: 42
+          type: integer
       type: object
     users.CurrentUserInspectResponse:
       allOf:

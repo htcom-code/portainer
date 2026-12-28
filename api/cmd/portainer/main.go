@@ -628,10 +628,14 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		log.Fatal().Err(err).Msg("failed starting tunnel server")
 	}
 
+	auditService := initAuditService(shutdownCtx, dataStore, *flags.Data, encryptionKey)
+
 	sched := scheduler.NewScheduler(shutdownCtx)
 	stackDeployer := deployments.NewStackDeployer(swarmStackManager, composeStackManager, kubernetesDeployer, dockerClientFactory, dataStore)
 	sourceScheduler := scheduling.NewSourceScheduler(sched, dataStore, scheduling.Deployers{
 		Stack: func(ctx context.Context, stackID portainer.StackID) error {
+			ctx = audit.WithAutomation(ctx, auditService, audit.ChannelGitOps)
+
 			return deployments.RedeployWhenChanged(ctx, stackID, stackDeployer, dataStore, gitService, fileService)
 		},
 		StackExists: dataStore.Stack().Exists,
@@ -723,7 +727,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		TrustedOrigins:              trustedOrigins,
 		TrustedProxies:              trustedProxies,
 		SetupToken:                  setupToken,
-		AuditService:                initAuditService(shutdownCtx, dataStore, *flags.Data, encryptionKey),
+		AuditService:                auditService,
 	}
 }
 
