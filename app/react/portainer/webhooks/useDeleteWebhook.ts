@@ -21,7 +21,7 @@ export function useDeleteWebhook() {
   });
 }
 
-async function deleteWebhook(webhookId: Webhook['Id']) {
+export async function deleteWebhook(webhookId: Webhook['Id']) {
   try {
     await axios.delete(`/webhooks/${webhookId}`);
   } catch (err) {

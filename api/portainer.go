@@ -1916,7 +1916,7 @@ type (
 		ResourceID string     `json:"ResourceId"`
 		EndpointID EndpointID `json:"EndpointId"`
 		RegistryID RegistryID `json:"RegistryId"`
-		// Type of webhook (1 - service)
+		// Type of webhook (1 - service, 2 - container)
 		WebhookType WebhookType `json:"Type"`
 	}
 
@@ -2822,6 +2822,8 @@ const (
 	_ WebhookType = iota
 	// ServiceWebhook is a webhook for restarting a docker service
 	ServiceWebhook
+	// ContainerWebhook is a webhook for recreating a docker container
+	ContainerWebhook
 )
 
 const (

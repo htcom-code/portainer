@@ -15,7 +15,7 @@ export function useWebhooks(
   });
 }
 
-async function getWebhooks(filters: Filters) {
+export async function getWebhooks(filters: Filters) {
   try {
     const { data } = await axios.get<Array<Webhook>>(buildUrl(), {
       params: { filters: JSON.stringify(filters) },

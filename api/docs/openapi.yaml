@@ -806,6 +806,8 @@ paths:
           description: Permission denied to recreate the container
         "404":
           description: Environment or container not found
+        "409":
+          description: The container is already being recreated
         "500":
           description: Server error
       security:
@@ -12167,7 +12169,7 @@ paths:
         - webhooks
     post:
       description: |-
-        Acts on a passed in token UUID to restart the docker service
+        Pulls the image of the docker service or container of the webhook, and updates the service or recreates the container
         **Access policy**: public
       operationId: WebhookExecute
       parameters:
@@ -12177,11 +12179,18 @@ paths:
           required: true
           schema:
             type: string
+        - description: Tag of the image to use instead of the current one
+          in: query
+          name: tag
+          schema:
+            type: string
       responses:
         "202":
           description: Webhook executed
         "400":
           description: Bad Request
+        "409":
+          description: The container is already being recreated
         "429":
           description: Too many calls from this address
         "500":
@@ -18737,16 +18746,18 @@ components:
         Type:
           allOf:
             - $ref: "#/components/schemas/portainer.WebhookType"
-          description: Type of webhook (1 - service)
+          description: Type of webhook (1 - service, 2 - container)
       type: object
     portainer.WebhookType:
       enum:
         - 0
         - 1
+        - 2
       type: integer
       x-enum-varnames:
         - _
         - ServiceWebhook
+        - ContainerWebhook
     registries.registryConfigurePayload:
       properties:
         Authentication:
@@ -30832,12 +30843,15 @@ components:
         WebhookType:
           allOf:
             - $ref: "#/components/schemas/portainer.WebhookType"
-          description: Type of webhook (1 - service)
+          description: Type of webhook (1 - service, 2 - container)
       type: object
     webhooks.webhookUpdatePayload:
       properties:
         RegistryID:
           type: integer
+        ResourceID:
+          description: Container that replaces the one of the webhook. Only for the webhook of a container
+          type: string
       type: object
     workflows.ArtifactDetail:
       properties:

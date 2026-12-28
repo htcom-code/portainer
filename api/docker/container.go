@@ -2,7 +2,9 @@ package docker
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"sync"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -18,9 +20,15 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// ErrRecreateInProgress is returned when a container is already being recreated.
+var ErrRecreateInProgress = errors.New("the container is already being recreated")
+
 type ContainerService struct {
 	factory   *dockerclient.ClientFactory
 	dataStore dataservices.DataStore
+
+	// recreating holds the containers that are being recreated
+	recreating sync.Map
 }
 
 func NewContainerService(factory *dockerclient.ClientFactory, dataStore dataservices.DataStore) *ContainerService {
@@ -68,8 +76,15 @@ func clearMacAddrs(n network.NetworkingConfig) network.NetworkingConfig {
 	return netConfig
 }
 
-// Recreate a container
+// Recreate a container. containerId has to be the full ID, so that a second call for the
+// same container is recognized.
 func (c *ContainerService) Recreate(ctx context.Context, endpoint *portainer.Endpoint, containerId string, forcePullImage bool, imageTag, nodeName string) (*types.ContainerJSON, error) {
+	key := fmt.Sprintf("%d/%s", endpoint.ID, containerId)
+	if _, running := c.recreating.LoadOrStore(key, struct{}{}); running {
+		return nil, ErrRecreateInProgress
+	}
+	defer c.recreating.Delete(key)
+
 	cli, err := c.factory.CreateClient(endpoint, nodeName, nil)
 	if err != nil {
 		return nil, errors.Wrap(err, "create client error")

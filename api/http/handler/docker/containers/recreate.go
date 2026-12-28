@@ -2,18 +2,15 @@ package containers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
-	"github.com/portainer/portainer/api/docker/consts"
-	"github.com/portainer/portainer/api/docker/images"
+	"github.com/portainer/portainer/api/docker"
 	"github.com/portainer/portainer/api/http/middlewares"
-	"github.com/portainer/portainer/api/internal/authorization"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
-
-	"github.com/rs/zerolog/log"
 )
 
 type RecreatePayload struct {
@@ -41,6 +38,7 @@ func (r RecreatePayload) Validate(request *http.Request) error {
 // @failure 400 "Invalid request"
 // @failure 403 "Permission denied to recreate the container"
 // @failure 404 "Environment or container not found"
+// @failure 409 "The container is already being recreated"
 // @failure 500 "Server error"
 // @router /docker/{environmentId}/containers/{containerId}/recreate [post]
 func (handler *Handler) recreate(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -73,51 +71,13 @@ func (handler *Handler) recreate(w http.ResponseWriter, r *http.Request) *httper
 	containerID := container.ID
 
 	newContainer, err := handler.containerService.Recreate(context.TODO(), endpoint, containerID, payload.PullImage, "", agentTargetHeader)
-	if err != nil {
+	if errors.Is(err, docker.ErrRecreateInProgress) {
+		return httperror.Conflict("Unable to recreate the container", err)
+	} else if err != nil {
 		return httperror.InternalServerError("Error recreating container", err)
 	}
 
-	handler.updateWebhook(containerID, newContainer.ID)
-	handler.createResourceControl(containerID, newContainer.ID)
-
-	go func() {
-		images.EvictImageStatus(containerID)
-		images.EvictImageStatus(newContainer.Config.Labels[consts.ComposeStackNameLabel])
-		images.EvictImageStatus(newContainer.Config.Labels[consts.SwarmServiceIDLabel])
-	}()
+	handler.containerService.MoveReferences(containerID, newContainer)
 
 	return response.JSON(w, newContainer)
-}
-
-func (handler *Handler) createResourceControl(oldContainerId string, newContainerId string) {
-	resourceControls, err := handler.dataStore.ResourceControl().ReadAll()
-	if err != nil {
-		log.Error().Err(err).Msg("Exporting Resource Controls")
-
-		return
-	}
-
-	resourceControl := authorization.GetResourceControlByResourceIDAndType(oldContainerId, portainer.ContainerResourceControl, resourceControls)
-	if resourceControl == nil {
-		return
-	}
-
-	resourceControl.ResourceID = newContainerId
-	if err := handler.dataStore.ResourceControl().Create(resourceControl); err != nil {
-		log.Error().Err(err).Str("containerId", newContainerId).Msg("Failed to create new resource control for container")
-	}
-}
-
-func (handler *Handler) updateWebhook(oldContainerId string, newContainerId string) {
-	webhook, err := handler.dataStore.Webhook().WebhookByResourceID(oldContainerId)
-	if err != nil {
-		log.Error().Err(err).Str("containerId", oldContainerId).Msg("cannot find webhook by containerId")
-
-		return
-	}
-
-	webhook.ResourceID = newContainerId
-	if err := handler.dataStore.Webhook().Update(webhook.ID, webhook); err != nil {
-		log.Error().Err(err).Int("webhookId", int(webhook.ID)).Msg("cannot update webhook")
-	}
 }

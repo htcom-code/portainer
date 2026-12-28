@@ -14,6 +14,8 @@ import (
 
 type webhookUpdatePayload struct {
 	RegistryID portainer.RegistryID
+	// Container that replaces the one of the webhook. Only for the webhook of a container
+	ResourceID string
 }
 
 func (payload *webhookUpdatePayload) Validate(r *http.Request) error {
@@ -77,6 +79,19 @@ func (handler *Handler) webhookUpdate(w http.ResponseWriter, r *http.Request) *h
 	}
 
 	webhook.RegistryID = payload.RegistryID
+
+	if payload.ResourceID != "" {
+		if webhook.WebhookType != portainer.ContainerWebhook {
+			return httperror.BadRequest("Invalid request payload", errors.New("only the webhook of a container can be moved"))
+		}
+
+		containerID, httpErr := handler.checkContainer(r, webhook.EndpointID, payload.ResourceID)
+		if httpErr != nil {
+			return httpErr
+		}
+
+		webhook.ResourceID = containerID
+	}
 
 	err = handler.DataStore.Webhook().Update(portainer.WebhookID(id), webhook)
 	if err != nil {

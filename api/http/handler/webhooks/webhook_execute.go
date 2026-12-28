@@ -21,13 +21,15 @@ import (
 
 // @id WebhookExecute
 // @summary Execute a webhook
-// @description Acts on a passed in token UUID to restart the docker service
+// @description Pulls the image of the docker service or container of the webhook, and updates the service or recreates the container
 // @description **Access policy**: public
 // @tags webhooks
 // @param id path string true "Webhook token"
+// @param tag query string false "Tag of the image to use instead of the current one"
 // @success 202 "Webhook executed"
 // @failure 400
 // @failure 403 "The settings accept calls from private networks only"
+// @failure 409 "The container is already being recreated"
 // @failure 429 "Too many calls from this address"
 // @failure 500
 // @router /webhooks/{id} [post]
@@ -69,6 +71,8 @@ func (handler *Handler) webhookExecute(w http.ResponseWriter, r *http.Request) *
 	switch webhookType {
 	case portainer.ServiceWebhook:
 		return handler.executeServiceWebhook(w, endpoint, resourceID, registryID, imageTag)
+	case portainer.ContainerWebhook:
+		return handler.executeContainerWebhook(w, r, endpoint, webhook, imageTag)
 	default:
 		return httperror.InternalServerError("Unsupported webhook type", errors.New("Webhooks for this resource are not currently supported"))
 	}

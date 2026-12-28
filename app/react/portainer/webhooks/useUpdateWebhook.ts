@@ -21,16 +21,20 @@ export function useUpdateWebhook() {
   });
 }
 
-async function updateWebhook({
+export async function updateWebhook({
   webhookId,
   registryId = 0,
+  resourceId,
 }: {
   webhookId: Webhook['Id'];
   registryId?: RegistryId;
+  /** container that replaces the one of the webhook */
+  resourceId?: string;
 }) {
   try {
     const { data } = await axios.put<Webhook>(`/webhooks/${webhookId}`, {
       registryId,
+      resourceId,
     });
     return data;
   } catch (err) {

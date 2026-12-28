@@ -332,6 +332,7 @@ func (server *Server) Start(ctx context.Context) error {
 	webhookHandler.DockerClientFactory = server.DockerClientFactory
 	webhookHandler.TrustedProxies = server.TrustedProxies
 	webhookHandler.WebhookLimiter = webhookLimiter
+	webhookHandler.ContainerService = containerService
 
 	// MCP tools call the API through the complete handler chain, which only
 	// exists once every handler does: the dispatcher is bound to it below.
