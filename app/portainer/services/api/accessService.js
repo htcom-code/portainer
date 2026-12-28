@@ -1,6 +1,7 @@
 import _ from 'lodash-es';
 import { UserAccessViewModel } from '../../models/access';
 import { TeamAccessViewModel } from '../../models/access';
+import { enforcedRole } from '../../rbac/models/role';
 
 angular.module('portainer.app').factory('AccessService', [
   '$q',
@@ -23,6 +24,11 @@ angular.module('portainer.app').factory('AccessService', [
 
         const authorized = authorizedPolicies && authorizedPolicies[access.Id];
         const inherited = inheritedPolicies && inheritedPolicies[access.Id];
+
+        const policy = authorized || inherited;
+        if (policy) {
+          access.Role = enforcedRole(policy.RoleId);
+        }
 
         if (authorized && inherited) {
           access.Override = true;

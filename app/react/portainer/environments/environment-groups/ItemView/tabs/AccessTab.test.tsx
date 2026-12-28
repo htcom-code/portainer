@@ -122,6 +122,45 @@ describe('AccessTab', () => {
     });
   });
 
+  test('assigns the read-only role, and shows the role of each access', async () => {
+    const onUpdate = setupMocks({
+      group: {
+        ...mockGroup,
+        UserAccessPolicies: { 5: { RoleId: 101 } },
+        TeamAccessPolicies: { 3: { RoleId: 4 } },
+      },
+      users: [
+        { Id: 5, Username: 'viewer', Role: 2 },
+        { Id: 6, Username: 'new-user', Role: 2 },
+      ],
+      teams: [{ Id: 3, Name: 'developers' }],
+    });
+    renderAccessTab();
+
+    expect(await screen.findByText('Read-only user')).toBeVisible();
+    // the select of the form and the row of the team, whose ID never limited anybody
+    expect(screen.getAllByText('Standard user')).toHaveLength(2);
+
+    await userEvent.click(
+      screen.getByLabelText('Select user(s) and/or team(s)')
+    );
+    await userEvent.click(await screen.findByText('new-user'));
+    await userEvent.click(screen.getByLabelText('Role'));
+    await userEvent.click(
+      await screen.findByRole('option', { name: 'Read-only user' })
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: /Create access/ })
+    );
+
+    await waitFor(() => {
+      expect(onUpdate).toHaveBeenCalledWith({
+        UserAccessPolicies: { 5: { RoleId: 101 }, 6: { RoleId: 101 } },
+        TeamAccessPolicies: { 3: { RoleId: 4 } },
+      });
+    });
+  });
+
   test('creating access leaves the remove button idle', async () => {
     // never resolves, so the create request stays in flight while we assert
     setupMocks({

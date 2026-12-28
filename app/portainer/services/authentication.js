@@ -119,6 +119,7 @@ angular.module('portainer.app').factory('Authentication', [
       user.role = userData.Role;
       user.forceChangePassword = userData.forceChangePassword;
       user.endpointAuthorizations = userData.EndpointAuthorizations;
+      user.readOnlyEndpoints = userData.readOnlyEndpoints;
       user.portainerAuthorizations = userData.PortainerAuthorizations;
 
       // Initialize user theme base on UserTheme from database
@@ -171,6 +172,7 @@ angular.module('portainer.app').factory('Authentication', [
       return useUserHasAuthorization(
         {
           EndpointAuthorizations: user.endpointAuthorizations,
+          readOnlyEndpoints: user.readOnlyEndpoints,
         },
         authorizations,
         endpointId

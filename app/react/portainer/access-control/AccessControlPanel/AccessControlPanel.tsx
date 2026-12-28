@@ -8,7 +8,11 @@ import {
   useUserMembership,
 } from '@/portainer/users/queries';
 import { EnvironmentId } from '@/react/portainer/environments/types';
-import { useCurrentUser, useIsEdgeAdmin } from '@/react/hooks/useUser';
+import {
+  hasAuthorizations,
+  useCurrentUser,
+  useIsEdgeAdmin,
+} from '@/react/hooks/useUser';
 
 import { TableContainer, TableTitle } from '@@/datatables';
 import { Button } from '@@/buttons';
@@ -39,6 +43,7 @@ export function AccessControlPanel({
   resourceName = 'resource',
 }: Props) {
   const [isEditMode, toggleEditMode] = useReducer((state) => !state, false);
+  const { user } = useCurrentUser();
   const isAdminQuery = useIsEdgeAdmin();
   const isTeamLeader = useIsCurrentUserTeamLeader();
 
@@ -58,6 +63,12 @@ export function AccessControlPanel({
   const isEditDisabled =
     disableOwnershipChange ||
     isInherited ||
+    (!isAdmin &&
+      !hasAuthorizations(
+        user,
+        'PortainerResourceControlUpdate',
+        environmentId
+      )) ||
     (!isAdmin && !isPartOfRestrictedUsers && !isLeaderOfAnyRestrictedTeams);
 
   return (

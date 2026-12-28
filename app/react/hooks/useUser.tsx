@@ -15,6 +15,8 @@ import { useLoadCurrentUser } from '@/portainer/users/queries/useLoadCurrentUser
 import { useEnvironment } from '../portainer/environments/queries';
 import { isBE } from '../portainer/feature-flags/feature-flags.service';
 
+import { isReadOnlyAuthorization } from './readOnlyAuthorizations';
+
 interface State {
   user?: User;
 }
@@ -150,16 +152,23 @@ export function useIsEnvironmentAdmin({
  * @private Please use `useAuthorizations` instead. Exported only for angular's authentication service app/portainer/services/authentication.js:154
  */
 export function hasAuthorizations(
-  user: User,
+  user: Pick<User, 'EndpointAuthorizations' | 'readOnlyEndpoints'>,
   authorizations: string | string[],
   environmentId?: EnvironmentId
 ) {
-  if (!isBE) {
-    return true;
-  }
-
   const authorizationsArray =
     typeof authorizations === 'string' ? [authorizations] : authorizations;
+
+  if (!isBE) {
+    const isReadOnly =
+      !!environmentId && !!user.readOnlyEndpoints?.includes(environmentId);
+
+    return (
+      !isReadOnly ||
+      authorizationsArray.length === 0 ||
+      authorizationsArray.some(isReadOnlyAuthorization)
+    );
+  }
 
   if (authorizationsArray.length === 0) {
     return true;

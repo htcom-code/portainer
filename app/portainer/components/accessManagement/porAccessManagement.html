@@ -8,7 +8,7 @@
             <span class="col-sm-12 small text-warning">
               <p class="vertical-center">
                 <pr-icon icon="'alert-circle'" mode="'warning'"></pr-icon>
-                Adding user access will require the affected user(s) to logout and login for the changes to be taken into account.
+                Changes apply at once. Affected users who are signed in have to reload the page to see them.
               </p>
             </span>
           </div>
@@ -28,11 +28,10 @@
                     class="form-control"
                     data-cy="access-management-role-select"
                     ng-model="ctrl.formValues.selectedRole"
-                    ng-options="role as ctrl.roleLabel(role) disable when ctrl.isRoleLimitedToBE(role) for role in ctrl.roles"
+                    ng-options="role as role.Name for role in ctrl.roles"
                   >
                   </select>
                 </div>
-                <be-feature-indicator feature="ctrl.limitedFeature" class="space-left"></be-feature-indicator>
               </div>
             </div>
           </div>
