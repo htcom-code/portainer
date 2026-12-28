@@ -1,4 +1,5 @@
 import { FeatureId } from '@/react/portainer/feature-flags/enums';
+import { StackId } from '@/react/common/stacks/types';
 import { type AutoUpdateModel } from '@/react/portainer/gitops/types';
 
 import { SwitchField } from '@@/form-components/SwitchField';
@@ -6,6 +7,7 @@ import { TextTip } from '@@/Tip/TextTip';
 
 import { ForceDeploymentSwitch } from './ForceDeploymentSwitch';
 import { WebhookSettings } from './WebhookSettings';
+import { WebhookSignatureField } from './WebhookSignatureField';
 
 export function AutoUpdateSettings({
   value,
@@ -15,6 +17,7 @@ export function AutoUpdateSettings({
   baseWebhookUrl,
   webhookId,
   webhookDocs,
+  webhookSignature,
 }: {
   value: AutoUpdateModel;
   onChange: (value: Partial<AutoUpdateModel>) => void;
@@ -23,6 +26,7 @@ export function AutoUpdateSettings({
   baseWebhookUrl: string;
   webhookId: string;
   webhookDocs?: string;
+  webhookSignature?: { stackId?: StackId };
 }) {
   return (
     <>
@@ -31,6 +35,14 @@ export function AutoUpdateSettings({
         value={webhookId}
         docsLink={webhookDocs}
       />
+
+      {webhookSignature && (
+        <WebhookSignatureField
+          checked={value.WebhookSignature || false}
+          onChange={(value) => onChange({ WebhookSignature: value })}
+          stackId={webhookSignature.stackId}
+        />
+      )}
 
       <TextTip color="orange" className="mb-2">
         Any changes to this stack or application that have been made locally via

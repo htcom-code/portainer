@@ -153,7 +153,7 @@ login page, and each of them has its own authentication in Portainer.
 | --------------------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `/api/mcp`                                                                                    | MCP clients                                  | API key (`X-API-KEY`); OAuth access token once the embedded authorization server exists |
 | OAuth authorization server endpoints (planned: metadata, `authorize`, `token`, registration)  | MCP clients, and the browser for `authorize` | Defined with that feature; this table will list the exact paths                         |
-| `/api/webhooks/*`, `/api/stacks/webhooks/*`                                                   | CI systems, registries                       | The secret webhook identifier in the URL                                                |
+| `/api/webhooks/*`, `/api/stacks/webhooks/*`                                                   | CI systems, registries                       | The secret webhook identifier in the URL; for stacks also a signature, if required      |
 | `/api/endpoints/<id>/edge/*` and the tunnel server port (8000 by default, not HTTP)           | Edge agents                                  | Edge key                                                                                |
 | `/api/*` calls carrying a valid `X-API-KEY` (optional, see "Letting API key clients through") | Scripts, Terraform, CLIs                     | API key                                                                                 |
 

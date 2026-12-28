@@ -28,7 +28,7 @@ var (
 	webhookPath = regexp.MustCompile(`^(/stacks/webhooks|/webhooks)/[^/]+`)
 
 	// sensitiveRead matches the reads that hand out a session, a credential or files.
-	sensitiveRead = regexp.MustCompile(`^/websocket/|^/kubernetes/config|/docker(?:/.*)?(?:/archive|/export|/images/get|/images/.+/get)$`)
+	sensitiveRead = regexp.MustCompile(`^/websocket/|^/kubernetes/config|^/stacks/\d+/webhook_secret$|/docker(?:/.*)?(?:/archive|/export|/images/get|/images/.+/get)$`)
 )
 
 // Record returns a handler that records the requests to next. The headers and the query

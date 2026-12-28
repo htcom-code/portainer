@@ -15,12 +15,16 @@ export interface AutoUpdateResponse {
 
   /* Pull latest image */
   ForcePullImage: boolean;
+
+  /* Refuse webhook calls without a valid signature */
+  WebhookSignature?: boolean;
 }
 
 export type AutoUpdateModel = {
   RepositoryAutomaticUpdates: boolean;
   ForcePullImage: boolean;
   RepositoryAutomaticUpdatesForce: boolean;
+  WebhookSignature?: boolean;
 };
 
 export function getDefaultAutoUpdateValues(): AutoUpdateModel {
@@ -42,6 +46,7 @@ export function parseAutoUpdateResponse(
     RepositoryAutomaticUpdates: !!response?.Webhook,
     RepositoryAutomaticUpdatesForce: response.ForceUpdate,
     ForcePullImage: response.ForcePullImage,
+    WebhookSignature: response.WebhookSignature,
   };
 }
 
@@ -62,5 +67,6 @@ export function transformAutoUpdateViewModel(
     Webhook: webhookId,
     ForceUpdate: viewModel.RepositoryAutomaticUpdatesForce,
     ForcePullImage: viewModel.ForcePullImage,
+    WebhookSignature: viewModel.WebhookSignature,
   };
 }

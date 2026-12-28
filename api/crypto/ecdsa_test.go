@@ -70,3 +70,30 @@ func TestNewAgentSignatureService_WarnsWithoutSecret(t *testing.T) {
 		})
 	}
 }
+
+func TestDeriveSecret(t *testing.T) {
+	t.Parallel()
+
+	s := NewECDSAService("")
+	_, err := s.DeriveSecret("a")
+	require.Error(t, err)
+
+	private, public, err := s.GenerateKeyPair()
+	require.NoError(t, err)
+
+	secret, err := s.DeriveSecret("a")
+	require.NoError(t, err)
+	require.Len(t, secret, 64)
+
+	other, err := s.DeriveSecret("b")
+	require.NoError(t, err)
+	require.NotEqual(t, secret, other)
+
+	// The same after a restart
+	restarted := NewECDSAService("")
+	require.NoError(t, restarted.ParseKeyPair(private, public))
+
+	again, err := restarted.DeriveSecret("a")
+	require.NoError(t, err)
+	require.Equal(t, secret, again)
+}

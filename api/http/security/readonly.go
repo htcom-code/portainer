@@ -53,6 +53,9 @@ var (
 	// GET routes of Portainer's own API that change stored configuration.
 	ingressControllersPath = regexp.MustCompile(`^/api/kubernetes/[^/]+/(namespaces/[^/]+/)?ingresscontrollers/?$`)
 
+	// The secret with which the calls to the webhook of a stack are signed.
+	webhookSecretPath = regexp.MustCompile(`^/api/stacks/[^/]+/webhook_secret/?$`)
+
 	kubernetesSessionSuffix  = []string{"exec", "attach", "portforward"}
 	kubernetesRelayResources = []string{"pods", "services", "nodes"}
 )
@@ -94,7 +97,7 @@ func CheckReadOnlyRequest(r *http.Request) error {
 	lower := strings.ToLower(path)
 
 	switch {
-	case strings.HasPrefix(lower, kubernetesConfigPrefix):
+	case strings.HasPrefix(lower, kubernetesConfigPrefix), webhookSecretPath.MatchString(lower):
 		return ErrReadOnlyCredential
 	case strings.HasPrefix(lower, websocketPrefix):
 		return ErrReadOnlySession

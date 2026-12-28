@@ -64,6 +64,8 @@ type (
 		ForceUpdate bool `example:"false"`
 		// Pull latest image
 		ForcePullImage bool `example:"false"`
+		// Refuse webhook calls without a valid signature. An update without this field keeps the current value
+		WebhookSignature *bool `json:"WebhookSignature,omitempty" example:"false"`
 	}
 
 	// AzureCredentials represents the credentials used to connect to an Azure
@@ -1990,6 +1992,8 @@ type (
 		EncodedPublicKey() string
 		PEMHeaders() (string, string)
 		CreateSignature(message string) (string, error)
+		// DeriveSecret returns the same secret for the same purpose as long as the key pair is the same
+		DeriveSecret(purpose string) (string, error)
 		SignRequest(r *http.Request, body []byte, reason agentsign.Reason) error
 	}
 
