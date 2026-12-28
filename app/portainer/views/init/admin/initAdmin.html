@@ -181,7 +181,7 @@
               <!-- !password-input -->
             </div>
             <!-- !select-file-input -->
-            <div class="limited-be-content" ng-if="formValues.restoreFormType === RESTORE_FORM_TYPES.S3">
+            <div ng-if="formValues.restoreFormType === RESTORE_FORM_TYPES.S3">
               <!-- Access key id  -->
               <div class="form-group">
                 <label for="access_key_id" class="col-sm-3 control-label text-left">Access key ID</label>
@@ -234,7 +234,7 @@
               <div class="form-group">
                 <label for="s3-compatible-host" class="col-sm-3 control-label text-left">
                   S3 Compatible Host
-                  <portainer-tooltip message="'Hostname of a S3 service'"></portainer-tooltip>
+                  <portainer-tooltip message="'Address of the service, with http:// or https://'"></portainer-tooltip>
                 </label>
                 <div class="col-sm-9">
                   <input
@@ -251,7 +251,10 @@
               <!-- !S3 Compatible Host -->
               <!-- Filename -->
               <div class="form-group">
-                <label for="backup-s3-filename" class="col-sm-3 control-label text-left">Filename</label>
+                <label for="backup-s3-filename" class="col-sm-3 control-label text-left">
+                  Filename
+                  <portainer-tooltip message="'Name of the backup in the bucket, with its folder'"></portainer-tooltip>
+                </label>
                 <div class="col-sm-9">
                   <input
                     type="text"
@@ -260,6 +263,7 @@
                     id="backup-s3-filename"
                     name="backup-s3-filename"
                     ng-model="formValues.Filename"
+                    placeholder="e.g. portainer/portainer-backup_299ab403_20240131T020000Z.tar.gz.encrypted"
                     required
                   />
                 </div>
@@ -307,8 +311,8 @@
                 <button
                   type="submit"
                   class="btn btn-primary btn-sm"
-                  ng-disabled="!formValues.BackupFile || state.backupInProgress || (requiresSetupToken && !formValues.SetupToken)"
-                  ng-click="uploadBackup()"
+                  ng-disabled="!canRestore()"
+                  ng-click="restoreBackup()"
                   button-spinner="state.backupInProgress"
                   data-cy="init-restorePortainerButton"
                 >

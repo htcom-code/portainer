@@ -1,3 +1,5 @@
+import axios from '@/portainer/services/axios/axios';
+
 angular.module('portainer.app').factory('BackupService', [
   '$q',
   '$async',
@@ -57,18 +59,11 @@ angular.module('portainer.app').factory('BackupService', [
       return deferred.promise;
     };
 
-    service.restoreFromS3 = function (payload) {
-      var deferred = $q.defer();
-
-      Backup.restoreS3Backup({}, payload)
-        .$promise.then(function success(data) {
-          deferred.resolve(data);
-        })
-        .catch(function error(err) {
-          deferred.reject({ msg: 'Unable to restore backup from S3', err: err });
-        });
-
-      return deferred.promise;
+    service.restoreFromS3 = function (payload, setupToken) {
+      return axios.post('/backup/s3/restore', payload, { headers: { 'X-Setup-Token': setupToken } }).catch((err) => {
+        // The page reads the status and the message, like those of the file upload
+        throw err.response ?? err;
+      });
     };
 
     return service;

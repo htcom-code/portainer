@@ -280,6 +280,39 @@ paths:
       summary: Create a backup in S3
       tags:
         - backup
+  /backup/s3/restore:
+    post:
+      description: |-
+        Download a backup from AWS S3 or a compatible service, and restore it. Only possible before the instance is initialized.
+
+        **Access policy**: public (requires the X-Setup-Token header, not available if --no-setup-token is set)
+      operationId: BackupS3Restore
+      parameters:
+        - description: Setup token
+          in: header
+          name: X-Setup-Token
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/backup.s3RestorePayload"
+        description: Location and password of the backup
+        required: true
+      responses:
+        "200":
+          description: Success
+        "400":
+          description: Invalid request
+        "403":
+          description: Access denied - invalid or missing setup token
+        "500":
+          description: Server error
+      summary: Restore a backup from S3
+      tags:
+        - backup
   /backup/s3/settings:
     get:
       description: |-
@@ -12631,6 +12664,35 @@ components:
         FileName:
           type: string
         Password:
+          type: string
+      type: object
+    backup.s3RestorePayload:
+      properties:
+        accessKeyID:
+          description: Access key ID
+          example: AKIAIOSFODNN7EXAMPLE
+          type: string
+        bucketName:
+          description: Bucket name
+          example: backups
+          type: string
+        filename:
+          description: Name of the backup in the bucket, with its folder
+          example: portainer/portainer-backup_299ab403_20240131T020000Z.tar.gz.encrypted
+          type: string
+        password:
+          description: Password of the backup. Empty if it is not encrypted
+          type: string
+        region:
+          description: Region, us-east-1 if it is empty
+          example: us-east-1
+          type: string
+        s3CompatibleHost:
+          description: Address of a compatible service. Empty for AWS S3
+          example: https://s3.example.com
+          type: string
+        secretAccessKey:
+          description: Secret access key
           type: string
       type: object
     backup.s3SettingsResponse:

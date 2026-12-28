@@ -68,12 +68,8 @@ func validate(settings *portainer.S3BackupSettings) error {
 		}
 	}
 
-	if !bucketPattern.MatchString(settings.BucketName) {
-		return invalid("invalid or missing bucket name")
-	}
-
-	if settings.AccessKeyID == "" || settings.SecretAccessKey == "" {
-		return invalid("the access key ID and the secret access key are required")
+	if err := validateLocation(settings); err != nil {
+		return err
 	}
 
 	if len(settings.Password) < minPasswordLength {
@@ -86,6 +82,19 @@ func validate(settings *portainer.S3BackupSettings) error {
 
 	if !prefixPattern.MatchString(settings.Prefix) || strings.Contains(settings.Prefix, "//") {
 		return invalid("invalid prefix")
+	}
+
+	return nil
+}
+
+// validateLocation checks what is needed to connect to the bucket.
+func validateLocation(settings *portainer.S3BackupSettings) error {
+	if !bucketPattern.MatchString(settings.BucketName) {
+		return invalid("invalid or missing bucket name")
+	}
+
+	if settings.AccessKeyID == "" || settings.SecretAccessKey == "" {
+		return invalid("the access key ID and the secret access key are required")
 	}
 
 	if settings.S3CompatibleHost != "" {

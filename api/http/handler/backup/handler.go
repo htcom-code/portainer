@@ -51,6 +51,7 @@ func NewHandler(
 	h.Handle("/backup/s3/settings", bouncer.RestrictedAccess(adminAccess(httperror.LoggerHandler(h.s3UpdateSettings)))).Methods(http.MethodPost)
 	h.Handle("/backup/s3/execute", bouncer.RestrictedAccess(adminAccess(httperror.LoggerHandler(h.s3Execute)))).Methods(http.MethodPost)
 	h.Handle("/backup/s3/status", bouncer.RestrictedAccess(adminAccess(httperror.LoggerHandler(h.s3Status)))).Methods(http.MethodGet)
+	h.Handle("/backup/s3/restore", bouncer.PublicAccess(httperror.LoggerHandler(h.s3Restore))).Methods(http.MethodPost)
 	h.Handle("/restore", bouncer.PublicAccess(httperror.LoggerHandler(h.restore))).Methods(http.MethodPost)
 
 	return h

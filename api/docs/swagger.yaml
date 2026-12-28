@@ -48,6 +48,35 @@ definitions:
       Password:
         type: string
     type: object
+  backup.s3RestorePayload:
+    properties:
+      accessKeyID:
+        description: Access key ID
+        example: AKIAIOSFODNN7EXAMPLE
+        type: string
+      bucketName:
+        description: Bucket name
+        example: backups
+        type: string
+      filename:
+        description: Name of the backup in the bucket, with its folder
+        example: portainer/portainer-backup_299ab403_20240131T020000Z.tar.gz.encrypted
+        type: string
+      password:
+        description: Password of the backup. Empty if it is not encrypted
+        type: string
+      region:
+        description: Region, us-east-1 if it is empty
+        example: us-east-1
+        type: string
+      s3CompatibleHost:
+        description: Address of a compatible service. Empty for AWS S3
+        example: https://s3.example.com
+        type: string
+      secretAccessKey:
+        description: Secret access key
+        type: string
+    type: object
   backup.s3SettingsResponse:
     properties:
       accessKeyID:
@@ -15831,6 +15860,38 @@ paths:
       - ApiKeyAuth: []
       - jwt: []
       summary: Create a backup in S3
+      tags:
+      - backup
+  /backup/s3/restore:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Download a backup from AWS S3 or a compatible service, and restore it. Only possible before the instance is initialized.
+        **Access policy**: public (requires the X-Setup-Token header, not available if --no-setup-token is set)
+      operationId: BackupS3Restore
+      parameters:
+      - description: Setup token
+        in: header
+        name: X-Setup-Token
+        required: true
+        type: string
+      - description: Location and password of the backup
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/backup.s3RestorePayload'
+      responses:
+        "200":
+          description: Success
+        "400":
+          description: Invalid request
+        "403":
+          description: Access denied - invalid or missing setup token
+        "500":
+          description: Server error
+      summary: Restore a backup from S3
       tags:
       - backup
   /backup/s3/settings:
