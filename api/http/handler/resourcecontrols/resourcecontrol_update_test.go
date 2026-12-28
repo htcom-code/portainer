@@ -115,13 +115,14 @@ func TestResourceControlUpdateReadOnlyRole(t *testing.T) {
 			}))
 		}
 
-		for id, rc := range map[portainer.ResourceControlID]portainer.ResourceControl{
-			1: {ResourceID: "1_web", Type: portainer.StackResourceControl},
-			2: {ResourceID: "2_web", Type: portainer.StackResourceControl},
-			3: {ResourceID: "abc", Type: portainer.ContainerResourceControl},
-			4: {ResourceID: "1", Type: portainer.CustomTemplateResourceControl},
+		// The store numbers them from 1, in this order
+		for _, rc := range []portainer.ResourceControl{
+			{ResourceID: "1_web", Type: portainer.StackResourceControl},
+			{ResourceID: "2_web", Type: portainer.StackResourceControl},
+			{ResourceID: "abc", Type: portainer.ContainerResourceControl},
+			{ResourceID: "1", Type: portainer.CustomTemplateResourceControl},
 		} {
-			rc.ID, rc.UserAccesses = id, owner
+			rc.UserAccesses = owner
 			require.NoError(t, tx.ResourceControl().Create(&rc))
 		}
 
