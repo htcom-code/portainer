@@ -26,7 +26,6 @@ export enum FeatureId {
   HIDE_AUTO_UPDATE_WINDOW = 'hide-auto-update-window',
   IMAGE_UP_TO_DATE_INDICATOR = 'image-up-to-date-indicator',
   STACK_PULL_IMAGE = 'stack-pull-image',
-  CONTAINER_WEBHOOK = 'container-webhook',
   POD_SECURITY_POLICY_CONSTRAINT = 'pod-security-policy-constraint',
   HIDE_DOCKER_HUB_ANONYMOUS = 'hide-docker-hub-anonymous',
   CUSTOM_LOGIN_BANNER = 'custom-login-banner',

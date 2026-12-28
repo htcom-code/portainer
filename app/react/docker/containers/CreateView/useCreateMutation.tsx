@@ -11,6 +11,9 @@ import {
   RegistryId,
 } from '@/react/portainer/registries/types/registry';
 import { createWebhook } from '@/react/portainer/webhooks/useCreateWebhook';
+import { deleteWebhook } from '@/react/portainer/webhooks/useDeleteWebhook';
+import { updateWebhook } from '@/react/portainer/webhooks/useUpdateWebhook';
+import { getWebhooks } from '@/react/portainer/webhooks/useWebhooks';
 import { WebhookType } from '@/react/portainer/webhooks/types';
 import {
   AccessControlFormData,
@@ -144,11 +147,19 @@ async function replace({
     values.nodeName
   );
 
+  const webhookMoved = await moveWebhook(
+    environment.Id,
+    oldContainer.Id,
+    containerResponse.Id,
+    values.enableWebhook,
+    registry?.Id
+  );
+
   await applyContainerSettings(
     containerResponse.Id,
     environment,
     values.accessControl,
-    values.enableWebhook,
+    values.enableWebhook && !webhookMoved,
     containerResponse.Portainer?.ResourceControl,
     registry
   );
@@ -320,6 +331,38 @@ async function createContainerWebhook(
     registryId,
     webhookType: WebhookType.DockerContainer,
   });
+}
+
+/**
+ * keeps the address of the webhook when a container is replaced, or removes it when it
+ * is switched off. Returns whether the new container has a webhook
+ */
+async function moveWebhook(
+  environmentId: EnvironmentId,
+  oldContainerId: string,
+  newContainerId: string,
+  enableWebhook?: boolean,
+  registryId?: RegistryId
+) {
+  const [webhook] = await getWebhooks({
+    endpointId: environmentId,
+    resourceId: oldContainerId,
+  });
+  if (!webhook) {
+    return false;
+  }
+
+  if (!enableWebhook) {
+    await deleteWebhook(webhook.Id);
+    return false;
+  }
+
+  await updateWebhook({
+    webhookId: webhook.Id,
+    registryId,
+    resourceId: newContainerId,
+  });
+  return true;
 }
 
 function connectToExtraNetworks(

@@ -18,7 +18,7 @@ type webhookCreatePayload struct {
 	ResourceID string
 	EndpointID portainer.EndpointID
 	RegistryID portainer.RegistryID
-	// Type of webhook (1 - service)
+	// Type of webhook (1 - service, 2 - container)
 	WebhookType portainer.WebhookType
 }
 
@@ -29,7 +29,7 @@ func (payload *webhookCreatePayload) Validate(r *http.Request) error {
 	if payload.EndpointID == 0 {
 		return errors.New("Invalid EndpointID")
 	}
-	if payload.WebhookType != portainer.ServiceWebhook {
+	if payload.WebhookType != portainer.ServiceWebhook && payload.WebhookType != portainer.ContainerWebhook {
 		return errors.New("Invalid WebhookType")
 	}
 	return nil
@@ -56,6 +56,24 @@ func (handler *Handler) webhookCreate(w http.ResponseWriter, r *http.Request) *h
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
+	securityContext, err := security.RetrieveRestrictedRequestContext(r)
+	if err != nil {
+		return httperror.InternalServerError("Unable to retrieve user info from request context", err)
+	}
+
+	if !securityContext.IsAdmin {
+		return httperror.Forbidden("Not authorized to create a webhook", errors.New("not authorized to create a webhook"))
+	}
+
+	if payload.WebhookType == portainer.ContainerWebhook {
+		containerID, httpErr := handler.checkContainer(r, payload.EndpointID, payload.ResourceID)
+		if httpErr != nil {
+			return httpErr
+		}
+
+		payload.ResourceID = containerID
+	}
+
 	webhook, err := handler.DataStore.Webhook().WebhookByResourceID(payload.ResourceID)
 	if err != nil && !handler.DataStore.IsErrObjectNotFound(err) {
 		return httperror.InternalServerError("An error occurred retrieving webhooks from the database", err)
@@ -65,15 +83,6 @@ func (handler *Handler) webhookCreate(w http.ResponseWriter, r *http.Request) *h
 	}
 
 	endpointID := payload.EndpointID
-
-	securityContext, err := security.RetrieveRestrictedRequestContext(r)
-	if err != nil {
-		return httperror.InternalServerError("Unable to retrieve user info from request context", err)
-	}
-
-	if !securityContext.IsAdmin {
-		return httperror.Forbidden("Not authorized to create a webhook", errors.New("not authorized to create a webhook"))
-	}
 
 	if payload.RegistryID != 0 {
 		tokenData, err := security.RetrieveTokenData(r)

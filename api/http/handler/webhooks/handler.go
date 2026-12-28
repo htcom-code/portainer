@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/docker"
 	dockerclient "github.com/portainer/portainer/api/docker/client"
 	"github.com/portainer/portainer/api/http/ratelimit"
 	"github.com/portainer/portainer/api/http/security"
@@ -21,6 +22,7 @@ type Handler struct {
 	DockerClientFactory *dockerclient.ClientFactory
 	TrustedProxies      []*net.IPNet
 	WebhookLimiter      *ratelimit.Limiter
+	ContainerService    *docker.ContainerService
 }
 
 // NewHandler creates a handler to manage webhooks operations.

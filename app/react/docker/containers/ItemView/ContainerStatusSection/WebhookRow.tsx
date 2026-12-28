@@ -4,7 +4,6 @@ import { useAuthorizations } from '@/react/hooks/useUser';
 import { dockerWebhookUrl } from '@/portainer/helpers/webhookHelper';
 import { notifySuccess } from '@/portainer/services/notifications';
 import { truncateLeftRight } from '@/portainer/filters/filters';
-import { FeatureId } from '@/react/portainer/feature-flags/enums';
 import { useWebhooks } from '@/react/portainer/webhooks/useWebhooks';
 import { useCreateWebhook } from '@/react/portainer/webhooks/useCreateWebhook';
 import { useDeleteWebhook } from '@/react/portainer/webhooks/useDeleteWebhook';
@@ -107,11 +106,10 @@ export function WebhookRow({
           checked={webhookExists}
           disabled={isDisabled}
           onChange={handleWebhookChange}
-          tooltip="Webhook (or callback URI) used to automate the recreation of this container. Sending a POST request to this callback URI (without requiring any authentication) will pull the most up-to-date version of the associated image and recreate this container."
+          tooltip="Webhook (or callback URI) used to automate the recreation of this container. Sending a POST request to this callback URI (without requiring any authentication) will pull the most up-to-date version of the associated image and recreate this container. Add ?tag= to use another tag of the image."
           data-cy="container-webhook-switch"
           fieldClass="flex items-center gap-2"
           labelClass="!m-0"
-          featureId={FeatureId.CONTAINER_WEBHOOK}
         />
       </td>
       <td>
