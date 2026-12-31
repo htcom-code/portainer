@@ -19,6 +19,11 @@ func hideFields(settings *portainer.Settings) {
 
 	for i := range settings.OAuthProviders {
 		settings.OAuthProviders[i].ClientSecret = ""
+
+		// A provider stored before the field existed
+		if settings.OAuthProviders[i].AllowedGitHubOrganizations == nil {
+			settings.OAuthProviders[i].AllowedGitHubOrganizations = []string{}
+		}
 	}
 }
 

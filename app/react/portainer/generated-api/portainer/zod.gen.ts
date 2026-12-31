@@ -1302,6 +1302,7 @@ export const zPortainerOAuthUserMatch = z.enum([
 export const zPortainerOAuthProvider = z.object({
   AccessTokenURI: z.string().optional(),
   AllowedEmailDomains: z.array(z.string()).optional(),
+  AllowedGitHubOrganizations: z.array(z.string()).optional(),
   AuthStyle: zOauth2AuthStyle.optional(),
   AuthorizationURI: z.string().optional(),
   AutoLogin: z.boolean().optional(),

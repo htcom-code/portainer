@@ -197,6 +197,19 @@ func authenticateGitHub(ctx context.Context, token *oauth2.Token, provider *port
 		Username: username,
 	}
 
+	if len(provider.AllowedGitHubOrganizations) > 0 {
+		// The login, whatever claim is used as Portainer username
+		login, ok := user["login"].(string)
+		if !ok || login == "" {
+			return nil, errors.Wrap(ErrInvalidIdentity, "the GitHub user has no login")
+		}
+
+		info.GitHubOrganizationMember, err = isGitHubOrganizationMember(ctx, token.AccessToken, provider.ResourceURI, login, provider.AllowedGitHubOrganizations)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	// The e-mail of the profile (user["email"]) is deliberately ignored: nothing says it is verified
 	email, err := gitHubVerifiedPrimaryEmail(ctx, token.AccessToken, provider.ResourceURI)
 	if err != nil {
@@ -394,6 +407,10 @@ func buildConfig(provider *portainer.OAuthProvider) *oauth2.Config {
 	scopes := SplitScopes(provider.Scopes)
 	if IsOIDC(provider) && !slices.Contains(scopes, oidc.ScopeOpenID) {
 		scopes = append([]string{oidc.ScopeOpenID}, scopes...)
+	}
+
+	if len(provider.AllowedGitHubOrganizations) > 0 {
+		scopes = withGitHubOrgScope(scopes)
 	}
 
 	return &oauth2.Config{

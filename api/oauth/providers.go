@@ -147,6 +147,8 @@ func ProviderFromLegacy(legacy portainer.OAuthSettings) portainer.OAuthProvider 
 		Kind:                portainer.OAuthProviderKindCustom,
 		ExistingUserMatch:   portainer.OAuthUserMatchUsername,
 		AllowedEmailDomains: []string{},
+
+		AllowedGitHubOrganizations: []string{},
 	}
 
 	host := ""
@@ -331,6 +333,12 @@ func NormalizeProviders(providers []portainer.OAuthProvider, existing []portaine
 		}
 		provider.AllowedEmailDomains = domains
 
+		organizations, err := normalizeGitHubOrganizations(provider.AllowedGitHubOrganizations)
+		if err != nil {
+			return nil, errors.Wrapf(err, "OAuth provider %q", provider.Name)
+		}
+		provider.AllowedGitHubOrganizations = organizations
+
 		if err := validateProvider(&provider); err != nil {
 			return nil, errors.Wrapf(err, "OAuth provider %q", provider.Name)
 		}
@@ -451,14 +459,27 @@ func validateProvider(provider *portainer.OAuthProvider) error {
 // validateAdmission refuses the configurations that would let anyone on the internet in.
 // Google and GitHub are public: every account in the world passes their login.
 func validateAdmission(provider *portainer.OAuthProvider) error {
-	switch provider.Kind {
-	case portainer.OAuthProviderKindGoogle, portainer.OAuthProviderKindGitHub:
-		if provider.OAuthAutoCreateUsers && len(provider.AllowedEmailDomains) == 0 {
-			return errors.New("automatic user provisioning with this provider would create a user for any account in the world: set allowed e-mail domains, or turn automatic user provisioning off")
+	if len(provider.AllowedGitHubOrganizations) > 0 {
+		if provider.Kind != portainer.OAuthProviderKindGitHub {
+			return errors.New("allowed GitHub organizations can only be used with a GitHub provider")
 		}
 
-		if provider.ExistingUserMatch == portainer.OAuthUserMatchUsername && len(provider.AllowedEmailDomains) == 0 {
-			return errors.New("matching users by the user identifier with this provider would let anyone in the world who gets the name of a user sign in as that user: set allowed e-mail domains, or choose another way to match existing users")
+		// The addresses that tell the memberships are derived from it
+		if u, err := url.Parse(provider.ResourceURI); err != nil || !strings.HasSuffix(strings.TrimSuffix(u.Path, "/"), "/user") {
+			return errors.New("allowed GitHub organizations need the resource URL of the GitHub API, which ends in /user")
+		}
+	}
+
+	restricted := len(provider.AllowedEmailDomains) > 0 || len(provider.AllowedGitHubOrganizations) > 0
+
+	switch provider.Kind {
+	case portainer.OAuthProviderKindGoogle, portainer.OAuthProviderKindGitHub:
+		if provider.OAuthAutoCreateUsers && !restricted {
+			return errors.New("automatic user provisioning with this provider would create a user for any account in the world: set allowed e-mail domains (or organizations for GitHub), or turn automatic user provisioning off")
+		}
+
+		if provider.ExistingUserMatch == portainer.OAuthUserMatchUsername && !restricted {
+			return errors.New("matching users by the user identifier with this provider would let anyone in the world who gets the name of a user sign in as that user: set allowed e-mail domains (or organizations for GitHub), or choose another way to match existing users")
 		}
 	case portainer.OAuthProviderKindMicrosoft:
 		// Microsoft tokens carry no email_verified claim: an e-mail from Microsoft is never verified, so

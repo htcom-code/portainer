@@ -1039,6 +1039,8 @@ type (
 		ExistingUserMatch OAuthUserMatch `json:"ExistingUserMatch" example:"none"`
 		// When not empty, only identities with a verified e-mail in one of these domains may sign in
 		AllowedEmailDomains []string `json:"AllowedEmailDomains"`
+		// GitHub only. When not empty, only active members of one of these organizations (name) or teams (name/team) may sign in
+		AllowedGitHubOrganizations []string `json:"AllowedGitHubOrganizations"`
 		// The login screen goes to this provider at once, without a click. At most one provider
 		AutoLogin bool `json:"AutoLogin"`
 	}
@@ -1052,6 +1054,8 @@ type (
 		Email    string
 		// True only when the provider vouches for the e-mail
 		EmailVerified bool
+		// True only when GitHub confirmed an active membership of an allowed organization or team
+		GitHubOrganizationMember bool
 	}
 
 	// OAuthIdentityID represents an OAuth identity link identifier

@@ -355,6 +355,10 @@ func resolveOAuthUser(tx dataservices.DataStoreTx, provider *portainer.OAuthProv
 		return nil, httperror.Forbidden("A verified e-mail address in an allowed domain is required to sign in with this provider", httperrors.ErrUnauthorized)
 	}
 
+	if !oauth.GitHubOrganizationAllowed(provider, info) {
+		return nil, httperror.Forbidden("An active membership of an allowed GitHub organization or team is required to sign in with this provider", httperrors.ErrUnauthorized)
+	}
+
 	identity, err := tx.OAuthIdentity().IdentityByProviderSubject(provider.ID, info.Subject)
 	if err != nil && !tx.IsErrObjectNotFound(err) {
 		return nil, httperror.InternalServerError("Unable to retrieve the OAuth identity from the database", err)

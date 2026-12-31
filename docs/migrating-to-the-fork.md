@@ -191,12 +191,12 @@ restrictions silently stop applying**:
   the official server knows neither field. After a token has been used there, the limits are also
   gone from the database, for good: back under the fork the token is a full token without an expiry.
 - **The OAuth sign-in gets wider.** The official server uses the first provider of the fork's list as
-  its single configuration, without the fork's restrictions on it: the list of allowed e-mail domains
-  and the rule for matching existing users do not exist there. In the trial, an account from a domain
+  its single configuration, without the fork's restrictions on it: the list of allowed e-mail domains,
+  the allowed GitHub organizations and the rule for matching existing users do not exist there. In the trial, an account from a domain
   the fork had refused signed in and got a user. The other providers are not offered.
 - **The fork's settings are dropped** when the official server saves its own: the provider list, the
   password policy, the public URL and the MCP settings. Starting the fork again afterwards does not
-  bring them back; it builds one provider from the single configuration, without domain limits.
+  bring them back; it builds one provider from the single configuration, without those limits.
 - Applications connected to the MCP endpoint stop working, and the endpoint does not exist.
 
 Password login did not get wider in the trial: a standard user who was not allowed to use a password
@@ -206,7 +206,7 @@ If you must go this way, do this first, **under the fork, before changing the im
 
 1. Delete every read-only access token and every token with an expiry, of every user (My account >
    Access tokens). What stays will be a full token without an expiry.
-2. If a provider is limited to certain e-mail domains or does not create users automatically for
+2. If a provider is limited to certain e-mail domains or GitHub organizations, or does not create users automatically for
    everyone, either switch off "Automatic user provisioning" on the first provider, or set the
    authentication method to internal, so that nobody new can sign in through it afterwards.
 3. Make the archive of step 2 above anyway (`portainer_data-fork.tar.gz`).

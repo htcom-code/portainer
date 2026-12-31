@@ -3247,6 +3247,10 @@ export type PortainerOAuthProvider = {
    * When not empty, only identities with a verified e-mail in one of these domains may sign in
    */
   AllowedEmailDomains?: Array<string>;
+  /**
+   * GitHub only. When not empty, only active members of one of these organizations (name) or teams (name/team) may sign in
+   */
+  AllowedGitHubOrganizations?: Array<string>;
   AuthStyle?: Oauth2AuthStyle;
   AuthorizationURI?: string;
   /**
