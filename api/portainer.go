@@ -1041,6 +1041,8 @@ type (
 		AllowedEmailDomains []string `json:"AllowedEmailDomains"`
 		// GitHub only. When not empty, only active members of one of these organizations (name) or teams (name/team) may sign in
 		AllowedGitHubOrganizations []string `json:"AllowedGitHubOrganizations"`
+		// A user created by automatic provisioning cannot sign in until an administrator approves it
+		RequireApproval bool `json:"RequireApproval" example:"false"`
 		// The login screen goes to this provider at once, without a click. At most one provider
 		AutoLogin bool `json:"AutoLogin"`
 	}
@@ -1879,6 +1881,8 @@ type (
 		TokenIssueAt  int64             `json:"TokenIssueAt" example:"1"`
 		ThemeSettings UserThemeSettings `json:"ThemeSettings"`
 		UseCache      bool              `json:"UseCache" example:"true"`
+		// The user was created by a first sign-in and cannot sign in until an administrator approves it
+		PendingApproval bool `json:"PendingApproval,omitempty" example:"false"`
 
 		// Deprecated fields
 

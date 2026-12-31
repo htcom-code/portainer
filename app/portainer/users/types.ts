@@ -29,6 +29,8 @@ export type User = {
   /** environments for which the user has the read-only role */
   readOnlyEndpoints?: Array<EnvironmentId>;
   UseCache: boolean;
+  /** created by a first sign-in, cannot sign in until an administrator approves it */
+  PendingApproval?: boolean;
   ThemeSettings: {
     color: ThemeColor;
   };

@@ -4749,6 +4749,11 @@ definitions:
         type: boolean
       RedirectURI:
         type: string
+      RequireApproval:
+        description: A user created by automatic provisioning cannot sign in until an
+          administrator approves it
+        example: false
+        type: boolean
       ResourceURI:
         type: string
       SSO:
@@ -5930,6 +5935,11 @@ definitions:
         description: User Identifier
         example: 1
         type: integer
+      PendingApproval:
+        description: The user was created by a first sign-in and cannot sign in until
+          an administrator approves it
+        example: false
+        type: boolean
       Role:
         allOf:
         - $ref: '#/definitions/portainer.UserRole'
@@ -8082,6 +8092,11 @@ definitions:
       Password:
         example: cg9Wgky3
         type: string
+      PendingApproval:
+        description: 'Only false is accepted, from an administrator: it approves a user
+          that waits for approval'
+        example: false
+        type: boolean
       Role:
         description: User role (1 for administrator account and 2 for regular account)
         enum:

@@ -15,6 +15,8 @@ type User struct {
 	Username string           `json:"Username" example:"bob"`
 	// User role (1 for administrator account and 2 for regular account)
 	Role portainer.UserRole `json:"Role" example:"1"`
+	// The user cannot sign in until an administrator approves it
+	PendingApproval bool `json:"PendingApproval,omitempty" example:"false"`
 }
 
 // @id UserList
@@ -90,9 +92,10 @@ func (handler *Handler) userList(w http.ResponseWriter, r *http.Request) *httper
 
 func sanitizeUser(user portainer.User) User {
 	return User{
-		ID:       user.ID,
-		Username: user.Username,
-		Role:     user.Role,
+		ID:              user.ID,
+		Username:        user.Username,
+		Role:            user.Role,
+		PendingApproval: user.PendingApproval,
 	}
 }
 

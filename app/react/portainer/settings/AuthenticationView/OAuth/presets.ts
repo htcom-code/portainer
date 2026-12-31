@@ -119,6 +119,7 @@ export function newProvider(
     ExistingUserMatch: OAuthUserMatch.None,
     AllowedEmailDomains: [],
     AllowedGitHubOrganizations: [],
+    RequireApproval: false,
     AutoLogin: false,
     ...presets[kind],
   };

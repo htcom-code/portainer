@@ -108,6 +108,8 @@ export interface OAuthProvider {
   AllowedEmailDomains: string[];
   /** GitHub only: "organization" or "organization/team" */
   AllowedGitHubOrganizations: string[];
+  /** Users that automatic provisioning creates cannot sign in until an administrator approves them */
+  RequireApproval: boolean;
   /** The login screen goes to this provider at once; at most one provider */
   AutoLogin: boolean;
 }

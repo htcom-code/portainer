@@ -3283,6 +3283,10 @@ export type PortainerOAuthProvider = {
   Name?: string;
   OAuthAutoCreateUsers?: boolean;
   RedirectURI?: string;
+  /**
+   * A user created by automatic provisioning cannot sign in until an administrator approves it
+   */
+  RequireApproval?: boolean;
   ResourceURI?: string;
   SSO?: boolean;
   Scopes?: string;
@@ -4329,6 +4333,10 @@ export type PortainerUser = {
    * User Identifier
    */
   Id: number;
+  /**
+   * The user was created by a first sign-in and cannot sign in until an administrator approves it
+   */
+  PendingApproval?: boolean;
   /**
    * User role (1 for administrator account and 2 for regular account)
    */
@@ -5964,6 +5972,10 @@ export type UsersUserUpdatePasswordPayload = {
 export type UsersUserUpdatePayload = {
   NewPassword: string;
   Password: string;
+  /**
+   * Only false is accepted, from an administrator: it approves a user that waits for approval
+   */
+  PendingApproval?: boolean;
   /**
    * User role (1 for administrator account and 2 for regular account)
    */

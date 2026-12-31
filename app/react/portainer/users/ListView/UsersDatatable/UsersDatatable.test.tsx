@@ -97,6 +97,42 @@ it('removes the selected users once an administrator confirms', async () => {
   expect(removedUserIds.sort()).toEqual([`${leader.Id}`, `${member.Id}`]);
 });
 
+it('lets an administrator approve the users that wait for it, and only those', async () => {
+  const approved: Array<unknown> = [];
+  server.use(
+    http.get('/api/users', () =>
+      HttpResponse.json([admin, { ...leader, PendingApproval: true }, member])
+    ),
+    http.put<{ id: string }>('/api/users/:id', async ({ params, request }) => {
+      approved.push([params.id, await request.json()]);
+      return HttpResponse.json({});
+    })
+  );
+  const user = userEvent.setup();
+  renderTable(new UserViewModel(admin));
+
+  expect(await screen.findAllByText('waiting for approval')).toHaveLength(1);
+  expect(screen.getByTestId('approve-users-button')).toBeDisabled();
+
+  await user.click(screen.getByRole('checkbox', { name: 'Select all rows' }));
+  await user.click(screen.getByTestId('approve-users-button'));
+
+  await waitFor(() =>
+    expect(notifySuccess).toHaveBeenCalledWith(
+      'Users successfully approved',
+      ''
+    )
+  );
+  expect(approved).toEqual([[`${leader.Id}`, { PendingApproval: false }]]);
+});
+
+it('does not mention approval when nobody waits for it', async () => {
+  renderTable(new UserViewModel(admin));
+
+  expect(await screen.findByText('member')).toBeVisible();
+  expect(screen.queryByTestId('approve-users-button')).not.toBeInTheDocument();
+});
+
 it('offers a team leader neither, since only administrators can delete users', async () => {
   renderTable(new UserViewModel(leader));
 

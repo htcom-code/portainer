@@ -470,8 +470,9 @@ func createOAuthUser(tx dataservices.DataStoreTx, provider *portainer.OAuthProvi
 	}
 
 	user := &portainer.User{
-		Username: username,
-		Role:     portainer.StandardUserRole,
+		Username:        username,
+		Role:            portainer.StandardUserRole,
+		PendingApproval: provider.RequireApproval,
 	}
 
 	if err := tx.User().Create(user); err != nil {
