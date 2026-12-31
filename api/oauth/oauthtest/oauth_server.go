@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +59,9 @@ type Server struct {
 	UserInfo map[string]any
 	// GitHubEmails is the answer of the GitHub /user/emails endpoint; nil answers 404
 	GitHubEmails []map[string]any
+	// GitHubMemberships maps an organization, or organization/team, to the state of the membership;
+	// a missing entry answers 404 and a numeric value is answered as that HTTP status
+	GitHubMemberships map[string]string
 
 	// What the last authorization request carried
 	challenge string
@@ -89,6 +93,8 @@ func NewServer() *Server {
 	mux.HandleFunc("GET /userinfo", s.userinfo)
 	mux.HandleFunc("GET /user", s.githubUser)
 	mux.HandleFunc("GET /user/emails", s.githubEmails)
+	mux.HandleFunc("GET /user/memberships/orgs/{org}", s.githubMembership)
+	mux.HandleFunc("GET /orgs/{org}/teams/{team}/memberships/{login}", s.githubMembership)
 
 	s.Server = httptest.NewServer(mux)
 
@@ -361,6 +367,38 @@ func (s *Server) githubEmails(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, s.GitHubEmails)
+}
+
+func (s *Server) githubMembership(w http.ResponseWriter, r *http.Request) {
+	if !authorized(w, r) {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	name := r.PathValue("org")
+	if team := r.PathValue("team"); team != "" {
+		name += "/" + team
+
+		if r.PathValue("login") != s.Username {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+	}
+
+	state, ok := s.GitHubMemberships[name]
+	if !ok {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+
+	if status, err := strconv.Atoi(state); err == nil {
+		w.WriteHeader(status)
+		return
+	}
+
+	writeJSON(w, map[string]any{"state": state, "role": "member"})
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

@@ -158,13 +158,12 @@ describe('validateProvider', () => {
   });
 
   it('requires allowed e-mail domains to provision users from Google or GitHub', () => {
-    const message =
-      'Automatic user provisioning with this provider would create a user for any account in the world: set allowed e-mail domains, or turn automatic user provisioning off.';
-
     for (const kind of [OAuthProviderKind.Google, OAuthProviderKind.GitHub]) {
       expect(
         validateProvider(provider(kind, { OAuthAutoCreateUsers: true }))
-      ).toEqual({ AllowedEmailDomains: message });
+      ).toEqual({
+        AllowedEmailDomains: expect.stringMatching(/any account in the world/),
+      });
 
       expect(
         validateProvider(
@@ -207,6 +206,24 @@ describe('validateProvider', () => {
         )
       ).toEqual({});
     }
+  });
+
+  it('accepts allowed organizations as the restriction of a GitHub provider', () => {
+    function github(...organizations: string[]) {
+      return validateProvider(
+        provider(OAuthProviderKind.GitHub, {
+          OAuthAutoCreateUsers: true,
+          ExistingUserMatch: 'username',
+          AllowedGitHubOrganizations: organizations,
+        })
+      );
+    }
+
+    expect(github('my-company')).toEqual({});
+    expect(github('my-company/platform_team', 'other')).toEqual({});
+    expect(github('my-company/').AllowedGitHubOrganizations).toBeDefined();
+    expect(github('a/b/c').AllowedGitHubOrganizations).toBeDefined();
+    expect(github().AllowedEmailDomains).toMatch(/organizations/);
   });
 
   it('restricts a Microsoft provider by its tenant, not by e-mail', () => {

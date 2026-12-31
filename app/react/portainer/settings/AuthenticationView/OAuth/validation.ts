@@ -13,6 +13,9 @@ export type ProviderErrors = Partial<Record<keyof OAuthProvider, string>>;
 const DOMAIN_REGEXP =
   /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
+/** Same rule as the server (api/oauth/github_org.go): an organization, or an organization/team */
+const ORGANIZATION_REGEXP = /^[a-z0-9][a-z0-9_-]*(\/[a-z0-9_][a-z0-9_-]*)?$/;
+
 /** Google and Microsoft are always OpenID Connect; GitHub never is */
 export function isOIDC(provider: Pick<OAuthProvider, 'Kind' | 'Issuer'>) {
   return provider.Kind !== OAuthProviderKind.GitHub && !!provider.Issuer;
@@ -23,6 +26,11 @@ export function parseDomains(value: string) {
     .split(/[\s,]+/)
     .map((domain) => domain.trim().replace(/^@/, '').toLowerCase())
     .filter((domain) => domain !== '');
+}
+
+export function parseOrganizations(value: string) {
+  // the entries are written like the domains are
+  return parseDomains(value);
 }
 
 /** Portainer's own address: http or https */
@@ -138,6 +146,21 @@ export function validateProvider(
     errors.LogoutURI = `The logout URL must be a valid URL. ${HTTPS_ONLY}`;
   }
 
+  const invalidOrganization = provider.AllowedGitHubOrganizations.find(
+    (organization) => !ORGANIZATION_REGEXP.test(organization)
+  );
+  if (invalidOrganization) {
+    errors.AllowedGitHubOrganizations = `"${invalidOrganization}" is not an organization or organization/team.`;
+  }
+
+  const isRestricted =
+    provider.AllowedEmailDomains.length > 0 ||
+    provider.AllowedGitHubOrganizations.length > 0;
+  const restriction =
+    provider.Kind === OAuthProviderKind.GitHub
+      ? 'set allowed organizations or e-mail domains'
+      : 'set allowed e-mail domains';
+
   const invalidDomain = provider.AllowedEmailDomains.find(
     (domain) => !DOMAIN_REGEXP.test(domain)
   );
@@ -146,20 +169,18 @@ export function validateProvider(
   } else if (
     isPublicProvider(provider) &&
     provider.OAuthAutoCreateUsers &&
-    provider.AllowedEmailDomains.length === 0
+    !isRestricted
   ) {
     // any Google or GitHub account in the world would get a user, in the default team
-    errors.AllowedEmailDomains =
-      'Automatic user provisioning with this provider would create a user for any account in the world: set allowed e-mail domains, or turn automatic user provisioning off.';
+    errors.AllowedEmailDomains = `Automatic user provisioning with this provider would create a user for any account in the world: ${restriction}, or turn automatic user provisioning off.`;
   }
 
   if (
     isPublicProvider(provider) &&
     provider.ExistingUserMatch === OAuthUserMatch.Username &&
-    provider.AllowedEmailDomains.length === 0
+    !isRestricted
   ) {
-    errors.ExistingUserMatch =
-      'With this provider, anyone in the world who gets the name of a user would sign in as that user: set allowed e-mail domains, or choose another option.';
+    errors.ExistingUserMatch = `With this provider, anyone in the world who gets the name of a user would sign in as that user: ${restriction}, or choose another option.`;
   }
 
   if (provider.Kind === OAuthProviderKind.Microsoft) {

@@ -107,6 +107,30 @@ func TestNormalizeProviders_Validation(t *testing.T) {
 	f("github, by name, allowed domain", byName(portainer.OAuthProviderKindGitHub, "example.com"), true)
 	f("custom, by name", byName(portainer.OAuthProviderKindCustom), true)
 
+	// The members of an organization are a restriction as well, for GitHub only
+	organizations := func(kind portainer.OAuthProviderKind, entries ...string) func(p *portainer.OAuthProvider) {
+		return func(p *portainer.OAuthProvider) {
+			p.Kind = kind
+			p.ResourceURI = "https://api.github.com/user"
+			p.OAuthAutoCreateUsers = true
+			p.ExistingUserMatch = portainer.OAuthUserMatchUsername
+			p.AllowedGitHubOrganizations = entries
+		}
+	}
+
+	f("github, provisioning and by name, allowed organization", organizations(portainer.OAuthProviderKindGitHub, "my-company"), true)
+	f("github, allowed team", organizations(portainer.OAuthProviderKindGitHub, "my-company/platform_team"), true)
+	f("github, blank organizations are no restriction", organizations(portainer.OAuthProviderKindGitHub, " ", ""), false)
+	f("github, not an organization", organizations(portainer.OAuthProviderKindGitHub, "my company"), false)
+	f("github, path in the organization", organizations(portainer.OAuthProviderKindGitHub, "my-company/../other"), false)
+	f("github, team missing", organizations(portainer.OAuthProviderKindGitHub, "my-company/"), false)
+	f("github, resource URL without the memberships", func(p *portainer.OAuthProvider) {
+		organizations(portainer.OAuthProviderKindGitHub, "my-company")(p)
+		p.ResourceURI = "https://api.github.com/me"
+	}, false)
+	f("google, allowed organization", organizations(portainer.OAuthProviderKindGoogle, "my-company"), false)
+	f("custom, allowed organization", organizations(portainer.OAuthProviderKindCustom, "my-company"), false)
+
 	// Microsoft: the tenant of the issuer is the restriction, an e-mail from Microsoft is never verified
 	microsoft := func(issuer string, change func(p *portainer.OAuthProvider)) func(p *portainer.OAuthProvider) {
 		return func(p *portainer.OAuthProvider) {

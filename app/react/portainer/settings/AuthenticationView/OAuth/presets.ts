@@ -118,6 +118,7 @@ export function newProvider(
     // a first login is not attached to an existing user unless the administrator decides so
     ExistingUserMatch: OAuthUserMatch.None,
     AllowedEmailDomains: [],
+    AllowedGitHubOrganizations: [],
     AutoLogin: false,
     ...presets[kind],
   };

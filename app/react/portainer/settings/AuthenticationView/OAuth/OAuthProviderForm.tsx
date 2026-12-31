@@ -23,6 +23,7 @@ import {
   isOIDC,
   isPublicProvider,
   parseDomains,
+  parseOrganizations,
   ProviderErrors,
 } from './validation';
 
@@ -400,13 +401,51 @@ export function OAuthProviderForm({
         <div className="form-group">
           <div className="col-sm-12">
             <TextTip color="orange">
-              Anyone can create an account at this provider. Without allowed
-              e-mail domains, only users that already exist in Portainer should
-              be let in: automatic user provisioning then requires at least one
-              domain.
+              Anyone can create an account at this provider. Automatic user
+              provisioning therefore requires at least one allowed{' '}
+              {isGitHub ? 'organization or e-mail domain' : 'e-mail domain'}.
             </TextTip>
           </div>
         </div>
+      )}
+
+      {isGitHub && (
+        <>
+          <FormControl
+            label="Allowed organizations"
+            inputId={id('allowed_organizations')}
+            tooltip="When set, only active members of one of these GitHub organizations or teams may sign in. Write a team as organization/team, with the name the team has in its address. Separate the entries with spaces or commas."
+            errors={errors.AllowedGitHubOrganizations}
+          >
+            <Input
+              id={id('allowed_organizations')}
+              data-cy={`oauth-provider-allowed-organizations-${index}`}
+              defaultValue={provider.AllowedGitHubOrganizations.join(', ')}
+              placeholder="my-company, my-company/platform"
+              onChange={(e) =>
+                update({
+                  AllowedGitHubOrganizations: parseOrganizations(
+                    e.target.value
+                  ),
+                })
+              }
+            />
+          </FormControl>
+
+          {provider.AllowedGitHubOrganizations.length > 0 && (
+            <div className="form-group">
+              <div className="col-sm-12">
+                <TextTip color="blue">
+                  Portainer asks GitHub at every sign-in and also requests the
+                  read:org scope. An owner of the organization may have to
+                  approve the OAuth app first: until then GitHub does not
+                  confirm the membership and the sign-in is refused. When e-mail
+                  domains are set as well, both must match.
+                </TextTip>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       <FormControl
@@ -445,6 +484,11 @@ export function OAuthProviderForm({
       ...presets[kind],
       Kind: kind,
       Name: keepName ? provider.Name : presets[kind].Name,
+      // the field is only shown for GitHub, and the server refuses it for the others
+      AllowedGitHubOrganizations:
+        kind === OAuthProviderKind.GitHub
+          ? provider.AllowedGitHubOrganizations
+          : [],
     });
   }
 }

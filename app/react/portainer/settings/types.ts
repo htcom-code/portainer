@@ -106,6 +106,8 @@ export interface OAuthProvider {
   Issuer: string;
   ExistingUserMatch: OAuthUserMatch;
   AllowedEmailDomains: string[];
+  /** GitHub only: "organization" or "organization/team" */
+  AllowedGitHubOrganizations: string[];
   /** The login screen goes to this provider at once; at most one provider */
   AutoLogin: boolean;
 }

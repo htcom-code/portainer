@@ -17762,6 +17762,12 @@ components:
           items:
             type: string
           type: array
+        AllowedGitHubOrganizations:
+          description: GitHub only. When not empty, only active members of one of these
+            organizations (name) or teams (name/team) may sign in
+          items:
+            type: string
+          type: array
         AuthStyle:
           $ref: "#/components/schemas/oauth2.AuthStyle"
         AuthorizationURI:

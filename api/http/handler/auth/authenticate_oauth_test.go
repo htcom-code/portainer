@@ -617,6 +617,45 @@ func TestValidateOAuth_LinkedAccountIsNotTakenByAnotherSubject(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, login("first"))
 }
 
+func TestValidateOAuth_AllowedGitHubOrganizations(t *testing.T) {
+	t.Parallel()
+
+	srv := oauthtest.NewServer()
+	defer srv.Close()
+
+	provider := srv.Provider(portainer.OAuthProviderKindGitHub)
+	provider.OAuthAutoCreateUsers = true
+	provider.AllowedGitHubOrganizations = []string{"my-company"}
+	handler, dataStore := newOAuthTestHandler(t, oauth.NewService(), provider)
+
+	memberships := func(memberships map[string]string) {
+		srv.Set(func(srv *oauthtest.Server) { srv.GitHubMemberships = memberships })
+	}
+
+	// Not a member: refused, and no user is created
+	memberships(map[string]string{"other": "active"})
+	require.Equal(t, http.StatusForbidden, signIn(t, handler, srv, provider.ID))
+
+	// Invited, not a member yet
+	memberships(map[string]string{"my-company": "pending"})
+	require.Equal(t, http.StatusForbidden, signIn(t, handler, srv, provider.ID))
+	require.Len(t, getUsers(t, dataStore), 1)
+
+	// An active member gets a standard user
+	memberships(map[string]string{"my-company": "active"})
+	require.Equal(t, http.StatusOK, signIn(t, handler, srv, provider.ID))
+	require.Equal(t, portainer.StandardUserRole, userOfIdentity(t, dataStore, provider.ID, "4242").Role)
+
+	// GitHub does not answer: nobody gets in
+	memberships(map[string]string{"my-company": "500"})
+	require.NotEqual(t, http.StatusOK, signIn(t, handler, srv, provider.ID))
+
+	// A linked account that left the organization is refused as well
+	memberships(nil)
+	require.Equal(t, http.StatusForbidden, signIn(t, handler, srv, provider.ID))
+	require.Len(t, getUsers(t, dataStore), 2)
+}
+
 func TestValidateOAuth_AllowedEmailDomains(t *testing.T) {
 	t.Parallel()
 
