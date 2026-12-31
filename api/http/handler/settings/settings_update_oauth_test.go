@@ -295,7 +295,7 @@ func TestSettingsUpdate_IdentityLinksFollowTheProviderConfiguration(t *testing.T
 	// ...an issuer turns it into "sub": the path to id_token verification for a converted provider
 	f("issuer added", replace(`"UserIdentifier": "email"`, `"UserIdentifier": "email", "Issuer": "https://sso.example.com"`), false)
 	f("another identity provider", replace(`https://sso.example.com/userinfo`, `https://other.example.com/userinfo`), false)
-	f("kind", replace(`"Kind": "custom"`, `"Kind": "github"`), false)
+	f("kind", replace(`"Kind": "custom"`, `"Kind": "github", "AllowedEmailDomains": ["example.com"]`), false)
 }
 
 func TestSettingsUpdate_SecretIsNotSentToAnotherHost(t *testing.T) {

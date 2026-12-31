@@ -331,6 +331,38 @@ describe('OAuthProvidersSettings', () => {
     );
 
     expect(
+      screen.getByText(/administrators are never attached this way/i)
+    ).toBeVisible();
+    // anyone can have an account at Google
+    expect(
+      screen.getByRole('button', { name: /save settings/i })
+    ).toBeDisabled();
+
+    await user.type(
+      screen.getByTestId('oauth-provider-allowed-domains-0'),
+      'example.com'
+    );
+    expect(
+      screen.getByRole('button', { name: /save settings/i })
+    ).toBeEnabled();
+  });
+
+  it('warns that a custom provider matches administrators by user identifier too', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <Harness
+        initial={[
+          google({
+            Kind: OAuthProviderKind.Custom,
+            ExistingUserMatch: 'username',
+          }),
+        ]}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: /edit/i }));
+    expect(
       screen.getByText(/only use it with a provider that you control/i)
     ).toBeVisible();
   });

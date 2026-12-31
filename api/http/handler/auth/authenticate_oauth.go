@@ -428,6 +428,20 @@ func matchExistingUser(tx dataservices.DataStoreTx, provider *portainer.OAuthPro
 		return nil, httperror.InternalServerError("Unable to retrieve a user with the specified username from the database", err)
 	}
 
+	// The names of Google, GitHub and Microsoft accounts can be changed or are open to anyone, so such a
+	// name never gives an administrator account. A custom provider is left to who configures it: it is
+	// how the single OAuth configuration, converted by the migration, finds its users.
+	if provider.ExistingUserMatch == portainer.OAuthUserMatchUsername &&
+		provider.Kind != portainer.OAuthProviderKindCustom &&
+		user.Role == portainer.AdministratorRole {
+		log.Warn().
+			Str("provider", provider.ID).
+			Int("user_id", int(user.ID)).
+			Msg("an OAuth login has the name of an administrator, it is not attached to that account")
+
+		return nil, nil
+	}
+
 	// Only a user that no provider identity is linked to can be matched by name: an account created in
 	// Portainer, or by the single OAuth configuration before links existed. A user that has a link belongs
 	// to the identity that created or claimed it, at this provider or at another. Otherwise whoever signs

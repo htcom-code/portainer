@@ -456,6 +456,10 @@ func validateAdmission(provider *portainer.OAuthProvider) error {
 		if provider.OAuthAutoCreateUsers && len(provider.AllowedEmailDomains) == 0 {
 			return errors.New("automatic user provisioning with this provider would create a user for any account in the world: set allowed e-mail domains, or turn automatic user provisioning off")
 		}
+
+		if provider.ExistingUserMatch == portainer.OAuthUserMatchUsername && len(provider.AllowedEmailDomains) == 0 {
+			return errors.New("matching users by the user identifier with this provider would let anyone in the world who gets the name of a user sign in as that user: set allowed e-mail domains, or choose another way to match existing users")
+		}
 	case portainer.OAuthProviderKindMicrosoft:
 		// Microsoft tokens carry no email_verified claim: an e-mail from Microsoft is never verified, so
 		// neither a domain list nor e-mail matching could ever pass. Who gets in is decided by the tenant.
