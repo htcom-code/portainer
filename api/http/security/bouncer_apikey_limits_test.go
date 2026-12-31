@@ -114,7 +114,8 @@ func TestBouncer_apiKeyExpiryAndReadOnly(t *testing.T) {
 	}
 
 	// A key expires while the server runs: the cached key is checked too.
-	soon := newKey(apikey.Options{ExpiresAt: time.Now().Unix() + 1})
+	// Expiry counts whole seconds, so one second could be over at once.
+	soon := newKey(apikey.Options{ExpiresAt: time.Now().Unix() + 3})
 
 	request := func() int {
 		r := httptest.NewRequest(http.MethodGet, "/api/stacks", nil)
@@ -127,7 +128,7 @@ func TestBouncer_apiKeyExpiryAndReadOnly(t *testing.T) {
 	}
 
 	require.Equal(t, http.StatusOK, request())
-	require.Eventually(t, func() bool { return request() == http.StatusUnauthorized }, 5*time.Second, 100*time.Millisecond)
+	require.Eventually(t, func() bool { return request() == http.StatusUnauthorized }, 10*time.Second, 100*time.Millisecond)
 
 	// A session is not an API key: the restrictions do not leak to it.
 	token, _, err := jwtService.GenerateToken(&portainer.TokenData{ID: admin.ID, Username: admin.Username, Role: admin.Role})
