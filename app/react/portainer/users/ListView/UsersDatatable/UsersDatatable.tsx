@@ -1,4 +1,4 @@
-import { User as UserIcon } from 'lucide-react';
+import { Check, User as UserIcon } from 'lucide-react';
 import { useMemo } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
@@ -19,9 +19,11 @@ import { Datatable } from '@@/datatables';
 import { useTableState } from '@@/datatables/useTableState';
 import { createPersistedStore } from '@@/datatables/types';
 import { DeleteButton } from '@@/buttons/DeleteButton';
+import { LoadingButton } from '@@/buttons';
 
 import { useTeamMemberships } from '../../teams/queries/useTeamMemberships';
 import { TeamId, TeamRole } from '../../teams/types';
+import { useApproveUsersMutation } from '../../queries/useApproveUsersMutation';
 import { deleteUser } from '../../queries/useDeleteUserMutation';
 
 import { columns } from './columns';
@@ -31,6 +33,7 @@ const store = createPersistedStore('users');
 
 export function UsersDatatable() {
   const removeMutation = useRemoveMutation();
+  const approveMutation = useApproveUsersMutation();
   const { user: currentUser, isPureAdmin } = useCurrentUser();
   const usersQuery = useUsers(isPureAdmin);
   const leadsTeamQuery = useUserMembership(currentUser.Id, {
@@ -93,22 +96,49 @@ export function UsersDatatable() {
       isRowSelectable={(row) => row.original.Id !== 1}
       renderTableActions={(selectedUsers) =>
         isPureAdmin && (
-          <DeleteButton
-            disabled={selectedUsers.length === 0}
-            confirmMessage="Do you want to remove the selected users? They will not be able to login into Portainer anymore."
-            onConfirmed={() =>
-              removeMutation.mutate(
-                selectedUsers.map((i) => i.Id),
-                {
-                  onSuccess: () => {
-                    notifySuccess('Users successfully removed', '');
-                  },
+          <>
+            {dataset?.some((user) => user.PendingApproval) && (
+              <LoadingButton
+                type="button"
+                color="secondary"
+                icon={Check}
+                data-cy="approve-users-button"
+                disabled={!selectedUsers.some((user) => user.PendingApproval)}
+                isLoading={approveMutation.isLoading}
+                loadingText="Approving..."
+                onClick={() =>
+                  approveMutation.mutate(
+                    selectedUsers
+                      .filter((user) => user.PendingApproval)
+                      .map((user) => user.Id),
+                    {
+                      onSuccess: () => {
+                        notifySuccess('Users successfully approved', '');
+                      },
+                    }
+                  )
                 }
-              )
-            }
-            data-cy="remove-users-button"
-            isLoading={removeMutation.isLoading}
-          />
+              >
+                Approve
+              </LoadingButton>
+            )}
+            <DeleteButton
+              disabled={selectedUsers.length === 0}
+              confirmMessage="Do you want to remove the selected users? They will not be able to login into Portainer anymore."
+              onConfirmed={() =>
+                removeMutation.mutate(
+                  selectedUsers.map((i) => i.Id),
+                  {
+                    onSuccess: () => {
+                      notifySuccess('Users successfully removed', '');
+                    },
+                  }
+                )
+              }
+              data-cy="remove-users-button"
+              isLoading={removeMutation.isLoading}
+            />
+          </>
         )
       }
       data-cy="users-datatable"

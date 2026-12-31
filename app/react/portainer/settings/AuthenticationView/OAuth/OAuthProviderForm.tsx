@@ -333,6 +333,21 @@ export function OAuthProviderForm({
       </div>
 
       {provider.OAuthAutoCreateUsers && (
+        <div className="form-group">
+          <div className="col-sm-12">
+            <SwitchField
+              label="New users need approval"
+              tooltip="A user that automatic user provisioning creates cannot sign in until an administrator approves it in the list of users. Users that already exist are not affected."
+              name={id('require_approval')}
+              data-cy={`oauth-provider-require-approval-${index}`}
+              checked={!!provider.RequireApproval}
+              onChange={(RequireApproval) => update({ RequireApproval })}
+            />
+          </div>
+        </div>
+      )}
+
+      {provider.OAuthAutoCreateUsers && (
         <FormControl
           label="Default team"
           inputId={id('default_team')}

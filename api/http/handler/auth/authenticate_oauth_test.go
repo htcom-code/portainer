@@ -656,6 +656,33 @@ func TestValidateOAuth_AllowedGitHubOrganizations(t *testing.T) {
 	require.Len(t, getUsers(t, dataStore), 2)
 }
 
+func TestValidateOAuth_RequireApproval(t *testing.T) {
+	t.Parallel()
+
+	srv := oauthtest.NewServer()
+	defer srv.Close()
+
+	provider := srv.Provider(portainer.OAuthProviderKindCustom)
+	provider.OAuthAutoCreateUsers = true
+	provider.RequireApproval = true
+	handler, dataStore := newOAuthTestHandler(t, oauth.NewService(), provider)
+
+	// The first sign-in creates the user, and leaves it waiting however often it is tried
+	for range 2 {
+		require.Equal(t, http.StatusForbidden, signIn(t, handler, srv, provider.ID))
+		require.Len(t, getUsers(t, dataStore), 2)
+	}
+
+	user := userOfIdentity(t, dataStore, provider.ID, "test-oauth-user")
+	require.True(t, user.PendingApproval)
+
+	user.PendingApproval = false
+	require.NoError(t, dataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		return tx.User().Update(user.ID, user)
+	}))
+	require.Equal(t, http.StatusOK, signIn(t, handler, srv, provider.ID))
+}
+
 func TestValidateOAuth_AllowedEmailDomains(t *testing.T) {
 	t.Parallel()
 

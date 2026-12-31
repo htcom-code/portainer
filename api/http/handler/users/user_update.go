@@ -31,6 +31,9 @@ type userUpdatePayload struct {
 
 	// User role (1 for administrator account and 2 for regular account)
 	Role int `validate:"required" enums:"1,2" example:"2"`
+
+	// Only false is accepted, from an administrator: it approves a user that waits for approval
+	PendingApproval *bool `example:"false"`
 }
 
 func (payload *userUpdatePayload) Validate(r *http.Request) error {
@@ -40,6 +43,10 @@ func (payload *userUpdatePayload) Validate(r *http.Request) error {
 
 	if payload.Role != 0 && payload.Role != 1 && payload.Role != 2 {
 		return errors.New("invalid role value. Value must be one of: 1 (administrator) or 2 (regular user)")
+	}
+
+	if payload.PendingApproval != nil && *payload.PendingApproval {
+		return errors.New("invalid approval value. A user can be approved, but not sent back to waiting")
 	}
 
 	return nil
@@ -87,12 +94,16 @@ func (handler *Handler) userUpdate(w http.ResponseWriter, r *http.Request) *http
 	// A caller that reaches the API through the MCP endpoint must not hand
 	// out administrator rights or set a password, which is a way into the UI
 	// and the whole API.
-	if inprocess.IsInProcess(r) && (payload.NewPassword != "" || payload.Role != 0) {
-		return httperror.Forbidden("Passwords and roles cannot be changed through the MCP endpoint", httperrors.ErrResourceAccessDenied)
+	if inprocess.IsInProcess(r) && (payload.NewPassword != "" || payload.Role != 0 || payload.PendingApproval != nil) {
+		return httperror.Forbidden("Passwords, roles and approvals cannot be changed through the MCP endpoint", httperrors.ErrResourceAccessDenied)
 	}
 
 	if tokenData.Role != portainer.AdministratorRole && payload.Role != 0 {
 		return httperror.Forbidden("Permission denied to update user to administrator role", httperrors.ErrResourceAccessDenied)
+	}
+
+	if tokenData.Role != portainer.AdministratorRole && payload.PendingApproval != nil {
+		return httperror.Forbidden("Permission denied to approve a user", httperrors.ErrResourceAccessDenied)
 	}
 
 	user, err := handler.DataStore.User().Read(portainer.UserID(userID))
@@ -197,6 +208,10 @@ func applyUserUpdate(user *portainer.User, payload userUpdatePayload, hashedPass
 
 	if payload.Theme != nil {
 		user.ThemeSettings.Color = *cmp.Or(payload.Theme.Color, &user.ThemeSettings.Color)
+	}
+
+	if payload.PendingApproval != nil {
+		user.PendingApproval = *payload.PendingApproval
 	}
 
 	user.UseCache = *cmp.Or(payload.UseCache, &user.UseCache)

@@ -43,7 +43,7 @@ func Test_userUpdate_inProcessCannotGrantAccess(t *testing.T) {
 		return user.Role
 	}
 
-	for _, body := range []string{`{"Role": 1}`, `{"NewPassword": "a-new-long-password-1"}`, `{"Username": "renamed", "Role": 1}`} {
+	for _, body := range []string{`{"Role": 1}`, `{"NewPassword": "a-new-long-password-1"}`, `{"Username": "renamed", "Role": 1}`, `{"PendingApproval": false}`} {
 		resp, err := dispatcher.Do(t.Context(), &inprocess.Request{
 			Method:     http.MethodPut,
 			Path:       "/users/2",
@@ -52,7 +52,7 @@ func Test_userUpdate_inProcessCannotGrantAccess(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, http.StatusForbidden, resp.StatusCode, body)
-		assert.Contains(t, string(resp.Body), "Passwords and roles cannot be changed through the MCP endpoint", body)
+		assert.Contains(t, string(resp.Body), "Passwords, roles and approvals cannot be changed through the MCP endpoint", body)
 	}
 
 	assert.Equal(t, portainer.StandardUserRole, role())

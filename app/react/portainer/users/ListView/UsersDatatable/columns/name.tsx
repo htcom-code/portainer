@@ -2,6 +2,7 @@ import { CellContext } from '@tanstack/react-table';
 
 import { useCurrentUser } from '@/react/hooks/useUser';
 
+import { Badge } from '@@/Badge';
 import { Link } from '@@/Link';
 
 import { DecoratedUser } from '../types';
@@ -25,12 +26,15 @@ function Cell({
   }
 
   return (
-    <Link
-      to=".user"
-      params={{ id: item.Id }}
-      data-cy={`user-link-${item.Username}`}
-    >
-      {name}
-    </Link>
+    <span className="flex items-center gap-2">
+      <Link
+        to=".user"
+        params={{ id: item.Id }}
+        data-cy={`user-link-${item.Username}`}
+      >
+        {name}
+      </Link>
+      {item.PendingApproval && <Badge type="warn">waiting for approval</Badge>}
+    </span>
   );
 }

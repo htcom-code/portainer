@@ -193,7 +193,8 @@ restrictions silently stop applying**:
 - **The OAuth sign-in gets wider.** The official server uses the first provider of the fork's list as
   its single configuration, without the fork's restrictions on it: the list of allowed e-mail domains,
   the allowed GitHub organizations and the rule for matching existing users do not exist there. In the trial, an account from a domain
-  the fork had refused signed in and got a user. The other providers are not offered.
+  the fork had refused signed in and got a user. The other providers are not offered. A user
+  that waits for the approval of an administrator can sign in there.
 - **The fork's settings are dropped** when the official server saves its own: the provider list, the
   password policy, the public URL and the MCP settings. Starting the fork again afterwards does not
   bring them back; it builds one provider from the single configuration, without those limits.

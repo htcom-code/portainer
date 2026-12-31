@@ -1317,6 +1317,7 @@ export const zPortainerOAuthProvider = z.object({
   Name: z.string().optional(),
   OAuthAutoCreateUsers: z.boolean().optional(),
   RedirectURI: z.string().optional(),
+  RequireApproval: z.boolean().optional(),
   ResourceURI: z.string().optional(),
   SSO: z.boolean().optional(),
   Scopes: z.string().optional(),
@@ -1975,6 +1976,7 @@ export const zPortainerUserThemeSettings = z.object({
 
 export const zPortainerUser = z.object({
   Id: z.int(),
+  PendingApproval: z.boolean().optional(),
   Role: zPortainerUserRole,
   ThemeSettings: zPortainerUserThemeSettings.optional(),
   TokenIssueAt: z.int().optional(),
@@ -2702,6 +2704,7 @@ export const zUsersUserUpdatePasswordPayload = z.object({
 export const zUsersUserUpdatePayload = z.object({
   NewPassword: z.string(),
   Password: z.string(),
+  PendingApproval: z.boolean().optional(),
   Role: z.union([z.literal(1), z.literal(2)]),
   Theme: zUsersThemePayload.optional(),
   UseCache: z.boolean(),

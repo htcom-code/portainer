@@ -178,6 +178,11 @@ func (handler *Handler) authenticateLDAP(w http.ResponseWriter, r *http.Request,
 }
 
 func (handler *Handler) writeToken(w http.ResponseWriter, r *http.Request, user *portainer.User, forceChangePassword bool, settings *portainer.Settings) *httperror.HandlerError {
+	// Every way to sign in ends here
+	if user.PendingApproval {
+		return httperror.Forbidden("Your account is waiting for the approval of an administrator", httperrors.ErrUnauthorized)
+	}
+
 	tokenData := composeTokenData(user, forceChangePassword)
 
 	return handler.persistAndWriteToken(w, r, tokenData, settings)
