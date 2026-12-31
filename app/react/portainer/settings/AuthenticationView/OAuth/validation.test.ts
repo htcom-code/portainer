@@ -191,6 +191,24 @@ describe('validateProvider', () => {
     ).toEqual({});
   });
 
+  it('requires allowed e-mail domains to match users by name from Google or GitHub', () => {
+    for (const kind of [OAuthProviderKind.Google, OAuthProviderKind.GitHub]) {
+      expect(
+        validateProvider(provider(kind, { ExistingUserMatch: 'username' }))
+          .ExistingUserMatch
+      ).toMatch(/anyone in the world/);
+
+      expect(
+        validateProvider(
+          provider(kind, {
+            ExistingUserMatch: 'username',
+            AllowedEmailDomains: ['example.com'],
+          })
+        )
+      ).toEqual({});
+    }
+  });
+
   it('restricts a Microsoft provider by its tenant, not by e-mail', () => {
     const microsoft = provider(OAuthProviderKind.Microsoft, {
       Issuer: 'https://login.microsoftonline.com/my-tenant/v2.0',

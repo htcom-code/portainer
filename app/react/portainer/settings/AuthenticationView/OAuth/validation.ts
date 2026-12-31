@@ -153,6 +153,15 @@ export function validateProvider(
       'Automatic user provisioning with this provider would create a user for any account in the world: set allowed e-mail domains, or turn automatic user provisioning off.';
   }
 
+  if (
+    isPublicProvider(provider) &&
+    provider.ExistingUserMatch === OAuthUserMatch.Username &&
+    provider.AllowedEmailDomains.length === 0
+  ) {
+    errors.ExistingUserMatch =
+      'With this provider, anyone in the world who gets the name of a user would sign in as that user: set allowed e-mail domains, or choose another option.';
+  }
+
   if (provider.Kind === OAuthProviderKind.Microsoft) {
     // Microsoft tokens carry no email_verified claim, so neither could ever pass
     if (provider.AllowedEmailDomains.length > 0) {

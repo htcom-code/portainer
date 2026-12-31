@@ -547,6 +547,45 @@ func TestValidateOAuth_ExistingUserMatching(t *testing.T) {
 	f("username", portainer.OAuthUserMatchUsername, unverified, false, http.StatusOK, true)
 }
 
+func TestValidateOAuth_AdministratorIsNotMatchedByName(t *testing.T) {
+	t.Parallel()
+
+	f := func(kind portainer.OAuthProviderKind, match portainer.OAuthUserMatch, role portainer.UserRole, expectedStatus int) {
+		t.Helper()
+
+		info := portainer.OAuthUserInfo{Subject: "s1", Username: "alice@example.com", Email: "alice@example.com", EmailVerified: true}
+		provider := portainer.OAuthProvider{ID: "sso", Kind: kind, ExistingUserMatch: match}
+		handler, dataStore := newOAuthTestHandler(t, stubOAuthService{info: info}, provider)
+
+		user := &portainer.User{Username: "alice@example.com", Role: role}
+		createUser(t, dataStore, user)
+
+		state, cookies := startStubLogin(t, handler, provider.ID)
+
+		_, status := validate(handler, "code", state, cookies)
+		require.Equal(t, expectedStatus, status, "%s %s %d", kind, match, role)
+
+		if expectedStatus == http.StatusOK {
+			assert.Equal(t, user.ID, userOfIdentity(t, dataStore, provider.ID, info.Subject).ID)
+
+			return
+		}
+
+		_, err := dataStore.OAuthIdentity().IdentityByProviderSubject(provider.ID, info.Subject)
+		require.True(t, dataStore.IsErrObjectNotFound(err))
+	}
+
+	for _, kind := range []portainer.OAuthProviderKind{portainer.OAuthProviderKindGoogle, portainer.OAuthProviderKindGitHub, portainer.OAuthProviderKindMicrosoft} {
+		f(kind, portainer.OAuthUserMatchUsername, portainer.AdministratorRole, http.StatusForbidden)
+		f(kind, portainer.OAuthUserMatchUsername, portainer.StandardUserRole, http.StatusOK)
+		// the provider vouches for the address
+		f(kind, portainer.OAuthUserMatchVerifiedEmail, portainer.AdministratorRole, http.StatusOK)
+	}
+
+	// The converted single configuration finds its administrators by name
+	f(portainer.OAuthProviderKindCustom, portainer.OAuthUserMatchUsername, portainer.AdministratorRole, http.StatusOK)
+}
+
 func TestValidateOAuth_LinkedAccountIsNotTakenByAnotherSubject(t *testing.T) {
 	t.Parallel()
 

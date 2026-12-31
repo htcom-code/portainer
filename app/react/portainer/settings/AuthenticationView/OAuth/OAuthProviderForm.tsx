@@ -374,8 +374,10 @@ export function OAuthProviderForm({
           <div className="col-sm-12">
             <TextTip color="orange">
               Anyone who can obtain a given name at this provider signs in as
-              the Portainer user of that name, administrators included. Only use
-              it with a provider that you control.
+              the Portainer user of that name
+              {provider.Kind === OAuthProviderKind.Custom
+                ? ', administrators included. Only use it with a provider that you control.'
+                : '. Administrators are never attached this way.'}
             </TextTip>
           </div>
         </div>

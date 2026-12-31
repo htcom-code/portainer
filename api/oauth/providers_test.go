@@ -92,6 +92,21 @@ func TestNormalizeProviders_Validation(t *testing.T) {
 	f("github, no provisioning", public(portainer.OAuthProviderKindGitHub, false), true)
 	f("custom, provisioning: the administrator's own identity provider", public(portainer.OAuthProviderKindCustom, true), true)
 
+	// The same for matching by the user identifier: whoever gets the name of a user would be that user
+	byName := func(kind portainer.OAuthProviderKind, domains ...string) func(p *portainer.OAuthProvider) {
+		return func(p *portainer.OAuthProvider) {
+			p.Kind = kind
+			p.ExistingUserMatch = portainer.OAuthUserMatchUsername
+			p.AllowedEmailDomains = domains
+		}
+	}
+
+	f("google, by name, any account", byName(portainer.OAuthProviderKindGoogle), false)
+	f("google, by name, allowed domain", byName(portainer.OAuthProviderKindGoogle, "example.com"), true)
+	f("github, by name, any account", byName(portainer.OAuthProviderKindGitHub), false)
+	f("github, by name, allowed domain", byName(portainer.OAuthProviderKindGitHub, "example.com"), true)
+	f("custom, by name", byName(portainer.OAuthProviderKindCustom), true)
+
 	// Microsoft: the tenant of the issuer is the restriction, an e-mail from Microsoft is never verified
 	microsoft := func(issuer string, change func(p *portainer.OAuthProvider)) func(p *portainer.OAuthProvider) {
 		return func(p *portainer.OAuthProvider) {
