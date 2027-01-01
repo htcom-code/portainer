@@ -18989,6 +18989,29 @@ paths:
       summary: Snapshots an environment(endpoint)
       tags:
       - endpoints
+  /endpoints/agent_versions:
+    get:
+      description: |-
+        List all agent versions based on the current user authorizations and query parameters.
+        **Access policy**: restricted
+      operationId: AgentVersions
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: List of available agent versions
+          schema:
+            items:
+              type: string
+            type: array
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: List agent versions
+      tags:
+      - endpoints
   /endpoints/delete:
     post:
       consumes:

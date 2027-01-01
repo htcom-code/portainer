@@ -6,7 +6,11 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"io"
+	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -382,4 +386,39 @@ func TestParity_unknownArguments(t *testing.T) {
 	require.True(t, isError)
 	assert.Equal(t, []string{"Invalid arguments: unknown argument(s): volumes"}, texts)
 	assert.Len(t, p.received(), 1)
+}
+
+// An operation that the specification generator skips has no tool: a blank line
+// between the annotation and the function is enough for that.
+func TestParity_everyAnnotatedRouteIsInTheSpecification(t *testing.T) {
+	t.Parallel()
+
+	var spec struct {
+		Paths map[string]map[string]any `yaml:"paths"`
+	}
+	require.NoError(t, yaml.Unmarshal(docs.OpenAPI, &spec))
+
+	annotation := regexp.MustCompile(`(?m)^// @router (/\S*) \[(\w+)\]`)
+	found := 0
+
+	err := filepath.WalkDir("..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") {
+			return err
+		}
+
+		source, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+
+		for _, match := range annotation.FindAllStringSubmatch(string(source), -1) {
+			found++
+
+			assert.Contains(t, spec.Paths[match[1]], strings.ToLower(match[2]), "%s: %s", path, match[1])
+		}
+
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Greater(t, found, 250)
 }

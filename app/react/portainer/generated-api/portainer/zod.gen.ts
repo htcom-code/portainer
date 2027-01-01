@@ -5764,6 +5764,11 @@ export const zEndpointSnapshotPath = z.object({
 export const zEndpointSnapshotResponse = z.void();
 
 /**
+ * List of available agent versions
+ */
+export const zAgentVersionsResponse = z.array(z.string());
+
+/**
  * List of environments to delete, with optional deleteCluster flag to clean-up associated resources (cloud environments only)
  */
 export const zEndpointDeleteBatchBody = zEndpointsEndpointDeleteBatchPayload2;

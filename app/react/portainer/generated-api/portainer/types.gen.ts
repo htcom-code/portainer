@@ -17397,6 +17397,30 @@ export type EndpointSnapshotResponses = {
 export type EndpointSnapshotResponse =
   EndpointSnapshotResponses[keyof EndpointSnapshotResponses];
 
+export type AgentVersionsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/endpoints/agent_versions';
+};
+
+export type AgentVersionsErrors = {
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type AgentVersionsResponses = {
+  /**
+   * List of available agent versions
+   */
+  200: Array<string>;
+};
+
+export type AgentVersionsResponse =
+  AgentVersionsResponses[keyof AgentVersionsResponses];
+
 export type EndpointDeleteBatchData = {
   /**
    * List of environments to delete, with optional deleteCluster flag to clean-up associated resources (cloud environments only)

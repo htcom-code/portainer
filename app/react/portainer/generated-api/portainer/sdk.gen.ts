@@ -18,6 +18,9 @@ import type {
   ActivityLogsListData,
   ActivityLogsListErrors,
   ActivityLogsListResponses,
+  AgentVersionsData,
+  AgentVersionsErrors,
+  AgentVersionsResponses,
   AuthenticateUserData,
   AuthenticateUserErrors,
   AuthenticateUserResponses,
@@ -908,6 +911,7 @@ import type {
 import {
   zActivityLogsListQuery,
   zActivityLogsListResponse,
+  zAgentVersionsResponse,
   zAuthenticateUserBody,
   zAuthenticateUserResponse,
   zAuthLogsListQuery,
@@ -4303,6 +4307,39 @@ export const endpointSnapshot = <ThrowOnError extends boolean = true>(
       { name: 'Authorization', type: 'apiKey' },
     ],
     url: '/endpoints/{id}/snapshot',
+    ...options,
+  });
+
+/**
+ * List agent versions
+ *
+ * List all agent versions based on the current user authorizations and query parameters.
+ * **Access policy**: restricted
+ */
+export const agentVersions = <ThrowOnError extends boolean = true>(
+  options?: Options<AgentVersionsData, ThrowOnError>
+): RequestResult<AgentVersionsResponses, AgentVersionsErrors, ThrowOnError> =>
+  (options?.client ?? client).get<
+    AgentVersionsResponses,
+    AgentVersionsErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zAgentVersionsResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/endpoints/agent_versions',
     ...options,
   });
 
