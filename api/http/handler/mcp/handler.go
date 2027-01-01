@@ -49,9 +49,6 @@ type Handler struct {
 	// The settings can change at any time, the tools of a server cannot.
 	mu      sync.Mutex
 	servers map[string]*mcpsdk.Server
-	// waitingLarge holds the users with a call waiting for its turn to have
-	// a large response shaped.
-	waitingLarge map[string]bool
 }
 
 // Option configures a Handler.
@@ -74,8 +71,8 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 		dataStore:      dataStore,
 		dispatcher:     dispatcher,
 		trustedOrigins: csrf.NewTrustedOrigins(trustedOrigins),
-		gate:           newGuidanceGate(guidanceTTL, time.Now),
-		limiter:        newCallLimiter(maxCallsPerCaller, maxCallsInProgress),
+		gate:           newGuidanceGate(time.Now),
+		limiter:        newCallLimiter(),
 		largeShaping:   make(chan struct{}, 1),
 		servers:        map[string]*mcpsdk.Server{},
 	}
@@ -99,6 +96,8 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 			// validated below instead, and the endpoint does not accept the
 			// session cookie, so a rebound browser page has no credential.
 			DisableLocalhostProtection: true,
+			// Only authenticated requests get this far.
+			MaxRequestBodyBytes: maxRequestBytes,
 		},
 	)
 
@@ -115,8 +114,8 @@ func NewHandler(bouncer security.BouncerService, dataStore dataservices.DataStor
 
 // serverFor returns the MCP server whose tools match the settings.
 func (h *Handler) serverFor(settings portainer.MCPSettings) *mcpsdk.Server {
-	tags, all := profileTags(settings.Profiles)
-	key := fmt.Sprintf("writes=%t proxy=%t all=%t tags=%s", settings.AllowWrites, settings.EnableProxy, all, strings.Join(tags, ","))
+	tags, all := profileTags(settings.Profiles, settings.ExtraTags)
+	key := fmt.Sprintf("writes=%t proxy=%t protected=%t all=%t tags=%s", settings.AllowWrites, settings.EnableProxy, settings.ExtraProtection, all, strings.Join(tags, ","))
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -139,14 +138,14 @@ func (h *Handler) serverFor(settings portainer.MCPSettings) *mcpsdk.Server {
 	// The tools are generated on first use, so that an instance on which the
 	// endpoint stays disabled never pays for it, and a specification that
 	// cannot be read costs the MCP tools and not the server.
-	generated, err := generatedTools()
+	generated, err := generatedTools(settings.ExtraProtection)
 	if err != nil {
 		log.Error().Err(err).Msg("unable to generate the MCP tools from the API specification; only the built-in tools are served")
 	}
 
 	count := 0
 
-	for _, tool := range slices.Concat(generated, h.tools, proxyToolsIf(settings.EnableProxy, !settings.AllowWrites), []Tool{guidanceTool()}) {
+	for _, tool := range slices.Concat(generated, h.tools, proxyToolsIf(settings), []Tool{guidanceTool()}) {
 		// Read-only mode serves the GET and HEAD operations only; reads that
 		// are shaped as POST are hidden with the writes.
 		if (!settings.AllowWrites && !tool.ReadOnly) || !tool.inProfiles(tags, all) {
@@ -164,12 +163,12 @@ func (h *Handler) serverFor(settings portainer.MCPSettings) *mcpsdk.Server {
 	return server
 }
 
-func proxyToolsIf(enabled, readOnly bool) []Tool {
-	if !enabled {
+func proxyToolsIf(settings portainer.MCPSettings) []Tool {
+	if !settings.EnableProxy {
 		return nil
 	}
 
-	return proxyTools(readOnly)
+	return proxyTools(!settings.AllowWrites, settings.ExtraProtection)
 }
 
 // requireEnabled hides the endpoint unless it is enabled in the settings.

@@ -66,6 +66,11 @@ func (w *responseBuffer) Write(p []byte) (int, error) {
 	if w.tooLarge || int64(w.body.Len())+int64(len(p)) > w.limit {
 		// Stop handlers that stream without end: their context is cancelled
 		// and every further write fails.
+		if !w.tooLarge {
+			// Fill up to the limit, for a caller that accepts the beginning.
+			w.body.Write(p[:max(0, w.limit-int64(w.body.Len()))])
+		}
+
 		w.tooLarge = true
 		w.cancel()
 
@@ -99,4 +104,13 @@ func (w *responseBuffer) finish(completed bool) (resp *Response, tooLarge bool) 
 		Header:     w.sent,
 		Body:       w.body.Bytes(),
 	}, false
+}
+
+// partial returns what was collected of a response that exceeded the limit. It
+// is only meaningful after finish, when nothing is written anymore.
+func (w *responseBuffer) partial() *Response {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	return &Response{StatusCode: w.status, Header: w.sent, Body: w.body.Bytes(), Partial: true}
 }

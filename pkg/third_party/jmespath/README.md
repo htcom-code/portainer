@@ -14,11 +14,12 @@ is exponential in its length. Upstream has had no release since 2020.
 - `budget.go` (new): limits on evaluation steps, on memory allocated (lists,
   objects and strings in one total) and on nesting; a comparison and a JSON serialization that charge
   those limits; the request context is checked every few thousand steps.
-- `api.go`: replaced. `Search(ctx, expression, data, limits)` is the only
-  entry point; `Compile`, `MustCompile` and the unbounded `Search` are gone.
+- `api.go`: replaced. `Search(ctx, expression, data, limits)` accepts the
+  subset below, `SearchAll` the whole language; both are bounded by `limits`.
+  `Compile`, `MustCompile` and the unbounded `Search` are gone.
   A panic of the interpreter (upstream asserts argument types in places, for
-  example in `merge`) is returned as an error. The whole language is only
-  evaluated by the compliance tests.
+  example in `merge`) is returned as an error. With `SearchAll` the limits
+  are all that bounds the work: an expression may use them up.
 - `interpreter.go`: every node evaluated and every element collected, copied
   or flattened is charged; `==` and `!=` use the charged comparison; an
   exhausted budget ends the evaluation even where the interpreter drops the

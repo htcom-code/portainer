@@ -2,7 +2,9 @@ package mcp
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"slices"
@@ -50,7 +52,15 @@ func (op *operation) buildRequest(arguments map[string]json.RawMessage) (*inproc
 	for _, arg := range op.arguments {
 		known[arg.name] = true
 
-		if arg.required && isAbsent(arguments[arg.name]) {
+		absent := isAbsent(arguments[arg.name])
+
+		if arg.file {
+			known[arg.name+base64Suffix] = true
+			known[arg.name+filenameSuffix] = true
+			absent = absent && isAbsent(arguments[arg.name+base64Suffix])
+		}
+
+		if arg.required && absent {
 			missing = append(missing, arg.name)
 		}
 	}
@@ -70,11 +80,17 @@ func (op *operation) buildRequest(arguments map[string]json.RawMessage) (*inproc
 	if len(unknown) > 0 {
 		sort.Strings(unknown)
 
-		return nil, fmt.Errorf("unknown argument(s): %s", strings.Join(unknown, ", "))
+		return nil, unknownArgumentsError(unknown)
 	}
 
 	req := &inprocess.Request{Method: op.method, Path: op.path, Query: url.Values{}, Header: http.Header{}}
 	body := map[string]json.RawMessage{}
+
+	if op.multipart {
+		if err := op.writeForm(req, arguments); err != nil {
+			return nil, err
+		}
+	}
 
 	for _, arg := range op.arguments {
 		value := arguments[arg.name]
@@ -183,4 +199,87 @@ func queryValues(value json.RawMessage, explode bool) []string {
 	}
 
 	return []string{strings.Join(texts, ",")}
+}
+
+// writeForm sets the body of a multipart operation.
+func (op *operation) writeForm(req *inprocess.Request, arguments map[string]json.RawMessage) error {
+	var body bytes.Buffer
+
+	form := multipart.NewWriter(&body)
+
+	for _, arg := range op.arguments {
+		if arg.in != "form" {
+			continue
+		}
+
+		value, encoded := arguments[arg.name], arguments[arg.name+base64Suffix]
+
+		switch {
+		case !arg.file && !isAbsent(value):
+			if err := form.WriteField(arg.wire, scalarText(value)); err != nil {
+				return err
+			}
+		case arg.file && (!isAbsent(value) || !isAbsent(encoded)):
+			content, err := fileContent(arg.name, value, encoded)
+			if err != nil {
+				return err
+			}
+
+			name := arg.wire
+			if given := arguments[arg.name+filenameSuffix]; !isAbsent(given) {
+				name = scalarText(given)
+			}
+
+			part, err := form.CreateFormFile(arg.wire, name)
+			if err != nil {
+				return err
+			}
+
+			if _, err := part.Write(content); err != nil {
+				return err
+			}
+		}
+	}
+
+	if err := form.Close(); err != nil {
+		return err
+	}
+
+	req.Body = body.Bytes()
+	req.Header.Set("Content-Type", form.FormDataContentType())
+
+	return nil
+}
+
+// fileContent returns the content of a file given as text or as base64. A
+// structured value is its JSON text: a model may send a compose file in JSON
+// form without quoting it.
+func fileContent(name string, text, encoded json.RawMessage) ([]byte, error) {
+	if isAbsent(encoded) {
+		return []byte(scalarText(text)), nil
+	}
+
+	if !isAbsent(text) {
+		return nil, fmt.Errorf("give either %s or %s, not both", name, name+base64Suffix)
+	}
+
+	content, err := decodeBase64(scalarText(encoded))
+	if err != nil {
+		return nil, fmt.Errorf("%s is not valid base64: %w", name+base64Suffix, err)
+	}
+
+	return content, nil
+}
+
+// decodeBase64 accepts standard base64 with line breaks, as the base64
+// command prints it.
+func decodeBase64(text string) ([]byte, error) {
+	return base64.StdEncoding.DecodeString(strings.Join(strings.Fields(text), ""))
+}
+
+// unknownArgumentsError names the arguments that an operation does not have.
+type unknownArgumentsError []string
+
+func (names unknownArgumentsError) Error() string {
+	return "unknown argument(s): " + strings.Join(names, ", ")
 }

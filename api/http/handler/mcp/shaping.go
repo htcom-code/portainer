@@ -16,17 +16,11 @@ import (
 	"github.com/segmentio/encoding/json"
 )
 
-// maxResponseCharacters caps the text of a tool result. It has to trigger
-// before the output limit of MCP clients (about 62,000 characters of dense
-// JSON for Claude Code), so that the hint below reaches the model instead of
-// the client's generic "saved to file" message.
-const maxResponseCharacters = 50_000
-
 // Limits that keep one tool call from exhausting the server. Unlike the
 // standalone portainer-mcp, this code runs inside the Portainer process.
 const (
 	// maxSelectLength bounds the select expression, in characters.
-	maxSelectLength = 2000
+	maxSelectLength = 10_000
 	// stepsPerResponseByte is how many evaluation steps a select gets per
 	// byte of the response, on top of the fixed allowance.
 	stepsPerResponseByte = 8
@@ -35,9 +29,10 @@ const (
 	// maxJSONDepth bounds the nesting of a response that is decoded, because
 	// redaction and projection recurse over it.
 	maxJSONDepth = 200
-	// maxShapedBytes bounds the serialized result. Anything longer is cut by
-	// the response cap anyway, so the rest is not produced at all.
-	maxShapedBytes = 8 * maxResponseCharacters
+	// shapedBytesPerCharacter bounds the serialized result by the response
+	// cap. Anything longer is cut by the cap anyway, so the rest is not
+	// produced at all.
+	shapedBytesPerCharacter = 8
 )
 
 const selectDescription = "Optional JMESPath expression to project the response server-side. " +
@@ -45,12 +40,15 @@ const selectDescription = "Optional JMESPath expression to project the response 
 	"`[].{id:Id,name:Name,type:Type}` for a list of environments, " +
 	"`{kind:Kind,name:metadata.name,phase:status.phase}` for a single K8s object, or " +
 	"`items[?status.phase!='Running'].metadata.name` to filter. " +
+	"Omit to receive the full response (subject to the global size cap)."
+
+// selectSubsetDescription is added while the additional protection is on.
+const selectSubsetDescription = " " +
 	"A subset of JMESPath is supported: fields, indexes, slices, `[*]`/`[]` projections, " +
 	"`[?…]` filters with comparisons and &&, ||, !, pipes, one level of multi-select " +
 	"(`[a,b]` or `{k:a}`, nesting allowed, but not applied to the result of another multi-select), " +
 	"and the functions length, contains, starts_with, ends_with, keys, values, sort, sort_by, " +
-	"min_by, max_by, reverse, sum, avg, min, max, abs, ceil, floor, type, to_number and join. " +
-	"Omit to receive the full response (subject to the global size cap)."
+	"min_by, max_by, reverse, sum, avg, min, max, abs, ceil, floor, type, to_number and join."
 
 // selectSubsetHelp ends the refusal of an expression outside the subset.
 const selectSubsetHelp = "Supported: fields, indexes, slices, [*] and [] projections, [?…] filters, pipes, " +
@@ -64,21 +62,21 @@ var (
 	errSelectTooLong = fmt.Errorf("`select` is longer than %d characters", maxSelectLength)
 )
 
-// project applies a JMESPath expression to a decoded JSON document. Only the
-// subset of the language is accepted whose cost is linear in the document by
-// construction; the evaluator refuses everything else before it evaluates
-// anything, and keeps a budget of steps and memory as a second line.
-func project(ctx context.Context, data any, expression string, bodySize int) (any, error) {
-	return projectWithin(ctx, data, expression, bodySize, maxSelectDuration)
+// project applies a JMESPath expression to a decoded JSON document. The whole
+// language is accepted, within a budget of steps, memory and time. With subset
+// only the part is accepted whose cost is linear in the document by
+// construction; the evaluator refuses the rest before it evaluates anything.
+func project(ctx context.Context, data any, expression string, bodySize int, subset bool) (any, error) {
+	return projectWithin(ctx, data, expression, bodySize, subset, maxSelectDuration)
 }
 
 // projectWithin is project with the time allowed for the evaluation.
-func projectWithin(ctx context.Context, data any, expression string, bodySize int, allowed time.Duration) (any, error) {
+func projectWithin(ctx context.Context, data any, expression string, bodySize int, subset bool, allowed time.Duration) (any, error) {
 	if utf8.RuneCountInString(expression) > maxSelectLength {
 		return nil, errSelectTooLong
 	}
 
-	// The accepted expressions take a number of steps that is linear in the
+	// An ordinary expression takes a number of steps that is linear in the
 	// response, so the allowance grows with it: a filter over a list of
 	// millions of small values is honest work. The memory an evaluation may
 	// allocate does not grow.
@@ -90,16 +88,21 @@ func projectWithin(ctx context.Context, data any, expression string, bodySize in
 	evaluation, cancel := context.WithTimeout(ctx, allowed)
 	defer cancel()
 
-	result, err := jmespath.Search(evaluation, expression, data, limits)
+	search := jmespath.SearchAll
+	if subset {
+		search = jmespath.Search
+	}
+
+	result, err := search(evaluation, expression, data, limits)
 
 	var (
-		subset *jmespath.SubsetError
-		limit  *jmespath.LimitError
+		refused *jmespath.SubsetError
+		limit   *jmespath.LimitError
 	)
 
 	switch {
-	case errors.As(err, &subset):
-		return nil, fmt.Errorf("`select` is not supported as written: %s. %s", subset.Reason, selectSubsetHelp)
+	case errors.As(err, &refused):
+		return nil, fmt.Errorf("`select` is not supported as written: %s. %s", refused.Reason, selectSubsetHelp)
 	case errors.As(err, &limit):
 		return nil, fmt.Errorf("`select` is too expensive to evaluate: %w. Select fewer fields at once, or filter less", err)
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
@@ -128,6 +131,10 @@ type shapeOptions struct {
 	selectExpression   string
 	exposeSecretValues bool
 	redact             redactOptions
+	// subset confines the select expression; see project.
+	subset bool
+	// maxCharacters is the response cap the result is produced for.
+	maxCharacters int
 	// unwrapResult makes a body that is an object with the single key
 	// "result" stand for the value of that key, so that a caller writes
 	// `[].Id` against a list wrapped that way.
@@ -139,7 +146,7 @@ type shaped struct {
 	text string
 	// hint is empty when nothing redacted is left in the text.
 	hint string
-	// partial is set when the text was cut at maxShapedBytes.
+	// partial is set when the text was cut before its end.
 	partial bool
 }
 
@@ -174,13 +181,13 @@ func shapeBody(ctx context.Context, body string, options shapeOptions) (shaped, 
 
 	if options.selectExpression != "" {
 		var err error
-		if data, err = project(ctx, data, options.selectExpression, len(body)); err != nil {
+		if data, err = project(ctx, data, options.selectExpression, len(body), options.subset); err != nil {
 			return shaped{}, err
 		}
 	}
 
 	result := shaped{}
-	result.text, result.partial = encodeBounded(data, maxShapedBytes)
+	result.text, result.partial = encodeBounded(data, shapedBytesPerCharacter*orDefault(options.maxCharacters, defaultMaxResponseCharacters))
 
 	if !options.exposeSecretValues {
 		result.hint = redactionHint(result.text)

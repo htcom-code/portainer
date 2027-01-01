@@ -446,3 +446,52 @@ func TestIsInProcess(t *testing.T) {
 	handler.ServeHTTP(httptest.NewRecorder(), direct)
 	assert.False(t, marked)
 }
+
+func TestIsRestricted(t *testing.T) {
+	t.Parallel()
+
+	for _, restricted := range []bool{false, true} {
+		d := boundDispatcher(func(w http.ResponseWriter, r *http.Request) {
+			assert.True(t, IsInProcess(r))
+			assert.Equal(t, restricted, IsRestricted(r))
+		})
+
+		_, err := d.Do(t.Context(), &Request{Method: http.MethodGet, Path: "/status", Credential: APIKeyCredential("ptr_test"), Restricted: restricted})
+		require.NoError(t, err)
+	}
+
+	assert.False(t, IsRestricted(httptest.NewRequest(http.MethodGet, "/", nil)))
+}
+
+func TestDispatcher_Do_timeoutOfTheRequest(t *testing.T) {
+	t.Parallel()
+
+	d := boundDispatcher(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}, WithTimeout(time.Hour))
+
+	_, err := d.Do(t.Context(), &Request{Method: http.MethodGet, Path: "/status", Credential: APIKeyCredential("ptr_test"), Timeout: 20 * time.Millisecond})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestDispatcher_Do_allowPartial(t *testing.T) {
+	t.Parallel()
+
+	d := boundDispatcher(func(w http.ResponseWriter, r *http.Request) {
+		for range 10 {
+			if _, err := w.Write([]byte("12345678")); err != nil {
+				return
+			}
+		}
+	}, WithMaxResponseBytes(20))
+
+	request := &Request{Method: http.MethodGet, Path: "/status", Credential: APIKeyCredential("ptr_test"), AllowPartial: true}
+	response, err := d.Do(t.Context(), request)
+	require.NoError(t, err)
+	assert.True(t, response.Partial)
+	assert.Equal(t, "12345678123456781234", string(response.Body))
+
+	request.AllowPartial = false
+	_, err = d.Do(t.Context(), request)
+	require.ErrorIs(t, err, ErrResponseTooLarge)
+}

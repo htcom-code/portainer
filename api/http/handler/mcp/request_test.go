@@ -23,7 +23,7 @@ func rawArguments(t *testing.T, text string) map[string]json.RawMessage {
 func TestBuildRequest(t *testing.T) {
 	t.Parallel()
 
-	operations := operationsByID(t, []byte(testSpec))
+	operations := operationsByID(t, []byte(testSpec), true)
 
 	tests := []struct {
 		name       string
@@ -94,7 +94,7 @@ func TestBuildRequest(t *testing.T) {
 func TestBuildRequest_emptyJSONBody(t *testing.T) {
 	t.Parallel()
 
-	operations := operationsByID(t, docs.OpenAPI)
+	operations := operationsByID(t, docs.OpenAPI, true)
 
 	tests := []struct {
 		name      string
@@ -156,7 +156,7 @@ func hasRequiredBodyField(op *operation) bool {
 func TestBuildRequest_pathArgumentsCannotLeaveTheirSegment(t *testing.T) {
 	t.Parallel()
 
-	operations := operationsByID(t, []byte(testSpec))
+	operations := operationsByID(t, []byte(testSpec), true)
 
 	tests := []struct {
 		operation string
@@ -187,7 +187,7 @@ func TestBuildRequest_pathArgumentsCannotLeaveTheirSegment(t *testing.T) {
 
 	// Every path parameter of the real specification is checked one way or
 	// the other, and the common identifiers are integers.
-	for name, op := range operationsByID(t, docs.OpenAPI) {
+	for name, op := range operationsByID(t, docs.OpenAPI, true) {
 		for _, arg := range op.arguments {
 			if arg.in == "path" && (arg.wire == "id" || arg.wire == "environmentId" || arg.wire == "endpointId") {
 				assert.True(t, arg.integer, "%s: path parameter %s is not declared as an integer", name, arg.wire)

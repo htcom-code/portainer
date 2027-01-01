@@ -287,7 +287,10 @@ func (m *Migrator) initMigrations() {
 	// Fork migration. It is keyed on the APIVersion of the branch it lands on (2.45.6): databases written
 	// by an older version run it through the regular path, and databases already at 2.45.6 run it through
 	// the MigratorCount check, which only looks at the latest entry.
-	m.addMigrations("2.45.6", m.migrateOAuthSettingsToProviders_2_45_6)
+	m.addMigrations("2.45.6",
+		m.migrateOAuthSettingsToProviders_2_45_6,
+		m.upgradeMCPSettings_2_45_6,
+	)
 
 	// WARNING: do not change migrations that have already been released!
 
@@ -299,9 +302,10 @@ func (m *Migrator) initMigrations() {
 func (m *Migrator) Always() error {
 	// The OAuth conversion is keyed on 2.45.6. A database written by a later upstream version (schema
 	// above 2.45.6, single OAuth configuration, no provider list) never meets that key: without this it
-	// would come up with OAuth active and no provider. The function only acts on such a database.
+	// would come up with OAuth active and no provider. The function only acts on such a database. The same
+	// holds for the defaults of the MCP settings.
 	if m.settingsService != nil {
-		return m.migrateOAuthSettingsToProviders_2_45_6()
+		return errors.Join(m.migrateOAuthSettingsToProviders_2_45_6(), m.upgradeMCPSettings_2_45_6())
 	}
 
 	return nil

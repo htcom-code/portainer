@@ -7,6 +7,8 @@ import { mcpEndpointUrl } from '@/react/portainer/account/access-tokens/McpConne
 import { PageHeader } from '@@/PageHeader';
 import { Widget, WidgetBody, WidgetTitle } from '@@/Widget';
 import { SwitchField } from '@@/form-components/SwitchField';
+import { FormControl } from '@@/form-components/FormControl';
+import { Input } from '@@/form-components/Input';
 import { FormSectionTitle } from '@@/form-components/FormSectionTitle';
 import { Checkbox } from '@@/form-components/Checkbox';
 import { LoadingButton } from '@@/buttons';
@@ -21,6 +23,8 @@ import { useSettings, useUpdateSettingsMutation } from '../queries';
 import { McpOAuthSettings } from './McpOAuthSettings';
 import {
   McpFormValues,
+  invalidLimit,
+  limitOptions,
   profileOptions,
   riskyChanges,
   toFormValues,
@@ -45,6 +49,7 @@ export function McpSettingsView() {
 
   const isDirty = JSON.stringify(values) !== JSON.stringify(stored);
   const noProfile = values.profiles.length === 0;
+  const badLimit = invalidLimit(values.limits);
   const publicUrl = settingsQuery.data?.PublicURL || '';
 
   return (
@@ -136,8 +141,32 @@ export function McpSettingsView() {
                     <p className="text-muted small mt-1">
                       On: clients get two tools that send any request to the
                       Docker and Kubernetes API of an environment (GET only
-                      while writes are off). Off: clients only have the tools
-                      for Portainer&apos;s own API.
+                      while writes are off). Container logs, commands in
+                      containers and file transfer need them. Off: clients only
+                      have the tools for Portainer&apos;s own API.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <div className="col-sm-12">
+                    <SwitchField
+                      label="Additional protection"
+                      labelClass={labelClass}
+                      name="extraProtection"
+                      data-cy="mcp-settings-extra-protection"
+                      checked={values.extraProtection}
+                      onChange={(extraProtection) =>
+                        update({ extraProtection })
+                      }
+                    />
+                    <p className="text-muted small mt-1">
+                      Off: clients can do what the separate portainer-mcp server
+                      offers. On: no tools for sign-in, API keys, passwords,
+                      backups and the audit log, no changes to the
+                      authentication settings, no reading of container files,
+                      and Kubernetes Secret data, edge keys and webhook tokens
+                      are redacted too.
                     </p>
                   </div>
                 </div>
@@ -155,11 +184,11 @@ export function McpSettingsView() {
                       }
                     />
                     <p className="text-muted small mt-1">
-                      Off: environment variable values, Kubernetes Secret data,
-                      edge keys and webhook tokens are replaced by [REDACTED]
-                      before they are sent to the client. On: they are sent as
-                      they are. ConfigMaps, stack files, Helm values, container
-                      labels and logs are never redacted.
+                      Off: environment variable values, and with the additional
+                      protection other secrets as well, are replaced by
+                      [REDACTED] before they are sent to the client. On: they
+                      are sent as they are. ConfigMaps, stack files, Helm
+                      values, container labels and logs are never redacted.
                     </p>
                   </div>
                 </div>
@@ -212,13 +241,69 @@ export function McpSettingsView() {
                   <TextTip color="orange">Select at least one group.</TextTip>
                 )}
 
+                <FormControl
+                  label="Extra API tags"
+                  inputId="mcp-extra-tags"
+                  size="small"
+                >
+                  <Input
+                    id="mcp-extra-tags"
+                    data-cy="mcp-settings-extra-tags"
+                    placeholder="e.g. custom_templates, webhooks"
+                    value={values.extraTags}
+                    onChange={(e) => update({ extraTags: e.target.value })}
+                  />
+                  <p className="text-muted small mt-1">
+                    Adds the operations with these tags of the API
+                    specification, separated by commas.
+                  </p>
+                </FormControl>
+
+                <FormSectionTitle>Limits</FormSectionTitle>
+
+                {limitOptions.map((limit) => (
+                  <FormControl
+                    key={limit.name}
+                    label={limit.label}
+                    inputId={`mcp-${limit.name}`}
+                    size="small"
+                    errors={
+                      badLimit === limit
+                        ? `Enter a whole number from ${limit.min} to ${limit.max}, or leave it empty.`
+                        : undefined
+                    }
+                  >
+                    <Input
+                      id={`mcp-${limit.name}`}
+                      data-cy={`mcp-settings-${limit.name}`}
+                      type="number"
+                      min={limit.min}
+                      max={limit.max}
+                      placeholder={`${limit.defaultValue}`}
+                      value={values.limits[limit.name] || ''}
+                      onChange={(e) =>
+                        update({
+                          limits: {
+                            ...values.limits,
+                            [limit.name]: Number(e.target.value),
+                          },
+                        })
+                      }
+                    />
+                    <p className="text-muted small mt-1">{limit.description}</p>
+                  </FormControl>
+                ))}
+
                 <div className="form-group">
                   <div className="col-sm-12">
                     <LoadingButton
                       type="submit"
                       data-cy="mcp-settings-save-button"
                       disabled={
-                        !isDirty || noProfile || settingsQuery.isLoading
+                        !isDirty ||
+                        noProfile ||
+                        !!badLimit ||
+                        settingsQuery.isLoading
                       }
                       isLoading={mutation.isLoading}
                       loadingText="Saving..."
@@ -257,7 +342,7 @@ export function McpSettingsView() {
         modalType: ModalType.Warn,
         message: (
           <>
-            <p>You are turning on:</p>
+            <p>Clients of the MCP endpoint get:</p>
             <ul>
               {changes.map((change) => (
                 <li key={change}>{change}</li>

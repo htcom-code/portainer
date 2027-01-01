@@ -73,6 +73,8 @@ type originContextKey struct{}
 
 type toolContextKey struct{}
 
+type restrictedContextKey struct{}
+
 // IsInProcess reports whether the request was made through a Dispatcher, that
 // is on behalf of a caller that does not talk to the API itself, such as a
 // model driving the MCP endpoint. A handler uses it to refuse changes by which
@@ -82,6 +84,15 @@ func IsInProcess(r *http.Request) bool {
 	marked, _ := r.Context().Value(originContextKey{}).(bool)
 
 	return marked
+}
+
+// IsRestricted reports whether the request was made through a Dispatcher for a
+// caller that an administrator has put under additional protection: it must
+// not change who can authenticate and how, nor obtain a credential.
+func IsRestricted(r *http.Request) bool {
+	restricted, _ := r.Context().Value(restrictedContextKey{}).(bool)
+
+	return restricted
 }
 
 // Tool returns the name of the tool for which the request was made through a
@@ -151,6 +162,13 @@ type Request struct {
 	Host       string
 	// Tool is the name of the tool that makes the call, for the activity log.
 	Tool string
+	// Restricted marks the request for IsRestricted.
+	Restricted bool
+	// Timeout replaces the deadline of the dispatcher when it is positive.
+	Timeout time.Duration
+	// AllowPartial returns the beginning of a response body that exceeds the
+	// size limit instead of ErrResponseTooLarge.
+	AllowPartial bool
 }
 
 // Response is the buffered result of a call.
@@ -158,6 +176,8 @@ type Response struct {
 	StatusCode int
 	Header     http.Header
 	Body       []byte
+	// Partial is set when Body is only the beginning of the response.
+	Partial bool
 }
 
 // Dispatcher serves requests with a handler that is bound after construction.
@@ -220,10 +240,16 @@ func (d *Dispatcher) Do(ctx context.Context, req *Request) (*Response, error) {
 		return nil, ErrNotBound
 	}
 
-	ctx, cancel := context.WithTimeout(context.WithValue(ctx, originContextKey{}, true), d.timeout)
+	timeout := d.timeout
+	if req.Timeout > 0 {
+		timeout = req.Timeout
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithValue(ctx, originContextKey{}, true), timeout)
 	defer cancel()
 
 	ctx = context.WithValue(ctx, toolContextKey{}, req.Tool)
+	ctx = context.WithValue(ctx, restrictedContextKey{}, req.Restricted)
 
 	r, err := newHTTPRequest(ctx, req)
 	if err != nil {
@@ -258,6 +284,10 @@ func (d *Dispatcher) Do(ctx context.Context, req *Request) (*Response, error) {
 
 	resp, tooLarge := w.finish(completed)
 	if tooLarge {
+		if req.AllowPartial {
+			return w.partial(), nil
+		}
+
 		return nil, fmt.Errorf("%s %s: %w (%d bytes)", req.Method, req.Path, ErrResponseTooLarge, d.maxResponseBytes)
 	}
 

@@ -23,7 +23,7 @@ func TestGuidanceGate(t *testing.T) {
 	newGate := func() (*guidanceGate, *fakeClock) {
 		clock := &fakeClock{at: time.Unix(1_000_000, 0)}
 
-		return newGuidanceGate(ttl, clock.now), clock
+		return newGuidanceGate(clock.now), clock
 	}
 
 	t.Run("first call is bounced, the retry is admitted", func(t *testing.T) {
@@ -31,9 +31,9 @@ func TestGuidanceGate(t *testing.T) {
 
 		gate, _ := newGate()
 
-		assert.False(t, gate.admit("alice", "StackList"))
-		assert.True(t, gate.admit("alice", "StackList"))
-		assert.True(t, gate.admit("alice", "EndpointList"))
+		assert.False(t, gate.admit("alice", "StackList", ttl))
+		assert.True(t, gate.admit("alice", "StackList", ttl))
+		assert.True(t, gate.admit("alice", "EndpointList", ttl))
 	})
 
 	t.Run("asking for the guide is never bounced and marks the caller", func(t *testing.T) {
@@ -41,8 +41,8 @@ func TestGuidanceGate(t *testing.T) {
 
 		gate, _ := newGate()
 
-		assert.True(t, gate.admit("alice", guidanceToolName))
-		assert.True(t, gate.admit("alice", "StackList"))
+		assert.True(t, gate.admit("alice", guidanceToolName, ttl))
+		assert.True(t, gate.admit("alice", "StackList", ttl))
 	})
 
 	t.Run("callers are told apart", func(t *testing.T) {
@@ -50,10 +50,10 @@ func TestGuidanceGate(t *testing.T) {
 
 		gate, _ := newGate()
 
-		assert.False(t, gate.admit("alice", "StackList"))
-		assert.False(t, gate.admit("bob", "StackList"))
-		assert.True(t, gate.admit("alice", "StackList"))
-		assert.True(t, gate.admit("bob", "StackList"))
+		assert.False(t, gate.admit("alice", "StackList", ttl))
+		assert.False(t, gate.admit("bob", "StackList", ttl))
+		assert.True(t, gate.admit("alice", "StackList", ttl))
+		assert.True(t, gate.admit("bob", "StackList", ttl))
 	})
 
 	t.Run("an idle caller gets the guide again", func(t *testing.T) {
@@ -61,11 +61,11 @@ func TestGuidanceGate(t *testing.T) {
 
 		gate, clock := newGate()
 
-		assert.False(t, gate.admit("alice", "StackList"))
+		assert.False(t, gate.admit("alice", "StackList", ttl))
 
 		clock.advance(ttl)
-		assert.False(t, gate.admit("alice", "StackList"))
-		assert.True(t, gate.admit("alice", "StackList"))
+		assert.False(t, gate.admit("alice", "StackList", ttl))
+		assert.True(t, gate.admit("alice", "StackList", ttl))
 	})
 
 	t.Run("the window slides with every admitted call", func(t *testing.T) {
@@ -73,19 +73,19 @@ func TestGuidanceGate(t *testing.T) {
 
 		gate, clock := newGate()
 
-		assert.False(t, gate.admit("alice", "StackList"))
+		assert.False(t, gate.admit("alice", "StackList", ttl))
 
 		// A long task that never pauses for a whole window is not interrupted.
 		for range 10 {
 			clock.advance(ttl - time.Second)
-			assert.True(t, gate.admit("alice", "StackList"))
+			assert.True(t, gate.admit("alice", "StackList", ttl))
 		}
 
 		clock.advance(ttl - time.Second)
-		assert.True(t, gate.admit("alice", guidanceToolName))
+		assert.True(t, gate.admit("alice", guidanceToolName, ttl))
 
 		clock.advance(ttl - time.Second)
-		assert.True(t, gate.admit("alice", "StackList"))
+		assert.True(t, gate.admit("alice", "StackList", ttl))
 	})
 
 	t.Run("expired callers are pruned on a bounce", func(t *testing.T) {
@@ -94,21 +94,21 @@ func TestGuidanceGate(t *testing.T) {
 		gate, clock := newGate()
 
 		for _, caller := range []string{"a", "b", "c"} {
-			gate.admit(caller, "StackList")
+			gate.admit(caller, "StackList", defaultGuidanceTTL)
 		}
 
 		clock.advance(ttl / 2)
-		gate.admit("recent", "StackList")
+		gate.admit("recent", "StackList", defaultGuidanceTTL)
 
 		clock.advance(ttl / 2)
-		gate.admit("new", "StackList")
+		gate.admit("new", "StackList", defaultGuidanceTTL)
 
 		assert.Len(t, gate.lastSeen, 2)
 		assert.Contains(t, gate.lastSeen, "recent")
 		assert.Contains(t, gate.lastSeen, "new")
 	})
 
-	assert.Equal(t, 1800*time.Second, guidanceTTL)
+	assert.Equal(t, 1800*time.Second, defaultGuidanceTTL)
 }
 
 func TestGuide(t *testing.T) {
@@ -147,13 +147,13 @@ func TestGuide_selectExamplesAreSupported(t *testing.T) {
 	require.Greater(t, len(examples), 10)
 
 	for _, match := range examples {
-		_, err := project(t.Context(), map[string]any{}, match[1], 2)
+		_, err := project(t.Context(), map[string]any{}, match[1], 2, true)
 		require.NoError(t, err, match[1])
 	}
 
 	// The examples in the descriptions of the select argument and of the
 	// proxy tools.
-	proxies := proxyTools(true)
+	proxies := proxyTools(true, true)
 	descriptions := selectDescription + selectSubsetHelp + proxies[0].Description + proxies[1].Description
 
 	for _, expression := range []string{
@@ -170,22 +170,20 @@ func TestGuide_selectExamplesAreSupported(t *testing.T) {
 
 		// Whether the data fits is not the point here: the expression must
 		// be one that is evaluated at all.
-		if _, err := project(t.Context(), map[string]any{}, expression, 2); err != nil {
+		if _, err := project(t.Context(), map[string]any{}, expression, 2, true); err != nil {
 			require.NotContains(t, err.Error(), "not supported as written", expression)
 			require.Contains(t, err.Error(), "invalid argument type", expression)
 		}
 	}
 
-	for _, expression := range []string{"[].{id:Id,name:Name}", "items[?status.phase=='Running'].metadata.name", "sort_by(@, &Name)[0:5].Name", "length(items)", "[].{id: Id, meta: {name: metadata.name}}"} {
-		require.Contains(t, guide, expression)
-
-		if _, err := project(t.Context(), []any{}, expression, 2); err != nil {
+	for _, expression := range []string{"[].{id:Id,name:Name}", "items[?status.phase=='Running'].metadata.name", "sort_by(@, &Name)[0:5].Name"} {
+		if _, err := project(t.Context(), []any{}, expression, 2, true); err != nil {
 			require.NotContains(t, err.Error(), "not supported as written", expression)
 			require.Contains(t, err.Error(), "invalid argument type", expression)
 		}
 	}
 
-	// The one the guide shows as not working does not work.
-	_, err := project(t.Context(), []any{}, "[].{id: Id, m: metadata} | [].{id: id, name: m.name}", 2)
+	// A multi-select on the result of another one is outside the subset.
+	_, err := project(t.Context(), []any{}, "[].{id: Id, m: metadata} | [].{id: id, name: m.name}", 2, true)
 	require.ErrorContains(t, err, "`select` is not supported as written")
 }

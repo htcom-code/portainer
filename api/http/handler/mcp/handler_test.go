@@ -84,7 +84,7 @@ func newTestServer(t *testing.T, enabled bool, opts serverOptions) *testServer {
 		}
 
 		require.False(t, cfg.EnableMCPServer, "the endpoint must be disabled by default")
-		require.Equal(t, portainer.MCPSettings{}, cfg.MCPSettings, "every MCP setting must default to its zero value")
+		require.Equal(t, portainer.DefaultMCPSettings(), cfg.MCPSettings)
 
 		cfg.EnableMCPServer = enabled
 		cfg.MCPSettings = portainer.MCPSettings{AllowWrites: true, DisableGuidance: true}

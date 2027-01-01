@@ -40,7 +40,7 @@ func (p *pipeline) received() []*http.Request {
 }
 
 func newPipeline(api http.HandlerFunc, opts ...inprocess.Option) *pipeline {
-	p := &pipeline{settings: portainer.MCPSettings{DisableGuidance: true}}
+	p := &pipeline{settings: portainer.MCPSettings{DisableGuidance: true, ExtraProtection: true}}
 
 	dispatcher := inprocess.NewDispatcher(opts...)
 	dispatcher.Bind(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +51,7 @@ func newPipeline(api http.HandlerFunc, opts ...inprocess.Option) *pipeline {
 		api(w, r)
 	}))
 
-	p.handler = &Handler{dispatcher: dispatcher, gate: newGuidanceGate(guidanceTTL, time.Now)}
+	p.handler = &Handler{dispatcher: dispatcher, gate: newGuidanceGate(time.Now)}
 
 	return p
 }
@@ -99,7 +99,7 @@ func operationTool(method, path string) Tool {
 	}
 }
 
-func dockerProxy(readOnly bool) Tool { return proxyTools(readOnly)[0] }
+func dockerProxy(readOnly bool) Tool { return proxyTools(readOnly, true)[0] }
 
 func TestCallTool_operationResults(t *testing.T) {
 	t.Parallel()
@@ -267,22 +267,22 @@ func TestCallTool_recoversFromPanic(t *testing.T) {
 	require.True(t, isError)
 	assert.Contains(t, texts[0], "`select` is not supported as written: a multi-select list or hash cannot be applied to the result of another one")
 
-	texts, isError = p.call(t, dockerProxy(true), `{"environment_id": 1, "path": "/info", "select": "`+strings.Repeat("a", 2001)+`"}`)
+	texts, isError = p.call(t, dockerProxy(true), `{"environment_id": 1, "path": "/info", "select": "`+strings.Repeat("a", 10_001)+`"}`)
 	require.True(t, isError)
-	assert.Equal(t, []string{"`select` is longer than 2000 characters"}, texts)
+	assert.Equal(t, []string{"`select` is longer than 10000 characters"}, texts)
 }
 
 func TestCallTool_responseCap(t *testing.T) {
 	t.Parallel()
 
-	big := `["` + strings.Repeat("x", maxResponseCharacters) + `"]`
+	big := `["` + strings.Repeat("x", defaultMaxResponseCharacters) + `"]`
 
 	p := newPipeline(respond(200, "application/json", big))
 
 	texts, isError := p.call(t, operationTool(http.MethodGet, "/things"), `{}`)
 	require.False(t, isError)
 	require.Len(t, texts, 1)
-	assert.True(t, strings.HasPrefix(texts[0], big[:maxResponseCharacters]))
+	assert.True(t, strings.HasPrefix(texts[0], big[:defaultMaxResponseCharacters]))
 	assert.Contains(t, texts[0], fmt.Sprintf("\n\n[truncated: response was %d chars, capped at 50000. Retry with a JMESPath `select`", len(big)))
 
 	// The way out the hint names: a projection brings it under the cap.
@@ -297,11 +297,11 @@ func TestCallTool_responseCap(t *testing.T) {
 	require.Greater(t, len(guide), 20_000)
 
 	long := guidanceTool()
-	long.local = func() string { return strings.Repeat("g", maxResponseCharacters+1) }
+	long.local = func() string { return strings.Repeat("g", defaultMaxResponseCharacters+1) }
 
 	texts, isError = p.call(t, long, `{"select": "ignored"}`)
 	require.False(t, isError)
-	assert.Len(t, texts[0], maxResponseCharacters+1)
+	assert.Len(t, texts[0], defaultMaxResponseCharacters+1)
 
 	texts, _ = p.call(t, guidanceTool(), `{}`)
 	assert.Equal(t, []string{guide}, texts)
@@ -378,30 +378,30 @@ func TestCallTool_timeout(t *testing.T) {
 func TestCallLimiter(t *testing.T) {
 	t.Parallel()
 
-	limiter := newCallLimiter(2, 3)
+	limiter := newCallLimiter()
 
-	releaseA1, err := limiter.acquire("a")
+	releaseA1, err := limiter.acquire("a", 2, 3)
 	require.NoError(t, err)
 
-	releaseA2, err := limiter.acquire("a")
+	releaseA2, err := limiter.acquire("a", 2, 3)
 	require.NoError(t, err)
 
-	_, err = limiter.acquire("a")
+	_, err = limiter.acquire("a", 2, 3)
 	require.EqualError(t, err, "Too many tool calls in progress for this caller (limit 2); wait for one to finish, then try again")
 
-	releaseB, err := limiter.acquire("b")
+	releaseB, err := limiter.acquire("b", 2, 3)
 	require.NoError(t, err)
 
-	_, err = limiter.acquire("c")
+	_, err = limiter.acquire("c", 2, 3)
 	require.EqualError(t, err, "Too many tool calls in progress on this server (limit 3); try again shortly")
 
 	releaseA1()
 	releaseA1() // freeing twice frees once
 
-	releaseC, err := limiter.acquire("c")
+	releaseC, err := limiter.acquire("c", 2, 3)
 	require.NoError(t, err)
 
-	_, err = limiter.acquire("b")
+	_, err = limiter.acquire("b", 2, 3)
 	require.ErrorContains(t, err, "on this server")
 
 	releaseA2()
@@ -412,12 +412,12 @@ func TestCallLimiter(t *testing.T) {
 	assert.Empty(t, limiter.byCaller, "callers that are done leave nothing behind")
 
 	// Not limiting is spelled nil.
-	release, err := (*callLimiter)(nil).acquire("a")
+	release, err := (*callLimiter)(nil).acquire("a", 2, 3)
 	require.NoError(t, err)
 	release()
 
-	assert.Equal(t, 3, maxCallsPerCaller)
-	assert.Equal(t, 8, maxCallsInProgress)
+	assert.Equal(t, 16, defaultMaxCallsPerUser)
+	assert.Equal(t, 32, defaultMaxCalls)
 }
 
 func TestCallTool_concurrencyLimit(t *testing.T) {
@@ -432,7 +432,9 @@ func TestCallTool_concurrencyLimit(t *testing.T) {
 
 		_, _ = w.Write([]byte(`{"ok": true}`))
 	})
-	p.handler.limiter = newCallLimiter(2, 8)
+	p.handler.limiter = newCallLimiter()
+	p.settings.MaxCallsPerUser = 2
+	p.settings.MaxCalls = 8
 
 	tool := operationTool(http.MethodGet, "/things")
 
@@ -538,12 +540,7 @@ func TestHandler_largeResponsesAreShapedOneAtATime(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	// A second call of the same user does not queue behind the first.
-	_, err := p.handler.shape(t.Context(), "user:1", large, shapeOptions{})
-	require.EqualError(t, err, "Another large response of yours is still being processed; wait for that call to finish, then try again")
-
-	// Another user waits, gives up when its request ends, and leaves no trace.
-	_, err = p.handler.shape(ctx, "user:2", large, shapeOptions{})
+	_, err := p.handler.shape(ctx, large, shapeOptions{})
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorContains(t, err, "gave up waiting to process a large response")
 	assert.Len(t, p.handler.largeShaping, 1, "only the first holder is still there")
@@ -561,9 +558,7 @@ func TestHandler_largeResponsesAreShapedOneAtATime(t *testing.T) {
 	assert.Empty(t, p.handler.largeShaping, "the slot is free again")
 
 	// Also after a shaping that failed.
-	assert.Empty(t, p.handler.waitingLarge, "nobody is waiting any more")
-
-	_, err = p.handler.shape(t.Context(), "user:1", large, shapeOptions{selectExpression: "["})
+	_, err = p.handler.shape(t.Context(), large, shapeOptions{selectExpression: "["})
 	require.Error(t, err)
 	assert.Empty(t, p.handler.largeShaping)
 }
@@ -616,16 +611,16 @@ func TestWithCaller_identifiesTheUser(t *testing.T) {
 	assert.Equal(t, inprocess.APIKeyCredential("ptr_first").Fingerprint(), userOf("ptr_first", nil))
 
 	// Two keys of one user share the slots.
-	limiter := newCallLimiter(maxCallsPerCaller, maxCallsInProgress)
+	limiter := newCallLimiter()
 
 	for _, key := range []string{"ptr_first", "ptr_second", "ptr_first"} {
-		_, err := limiter.acquire(userOf(key, bob))
+		_, err := limiter.acquire(userOf(key, bob), 3, 8)
 		require.NoError(t, err)
 	}
 
-	_, err := limiter.acquire(userOf("ptr_third", bob))
+	_, err := limiter.acquire(userOf("ptr_third", bob), 3, 8)
 	require.ErrorContains(t, err, "Too many tool calls in progress for this caller (limit 3)")
 
-	_, err = limiter.acquire(userOf("ptr_admin", &portainer.TokenData{ID: 1}))
+	_, err = limiter.acquire(userOf("ptr_admin", &portainer.TokenData{ID: 1}), 3, 8)
 	require.NoError(t, err, "another user still has slots")
 }

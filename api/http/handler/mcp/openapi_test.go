@@ -146,10 +146,10 @@ components:
         boss: {$ref: '#/components/schemas/owner'}
 `
 
-func operationsByID(t *testing.T, spec []byte) map[string]*operation {
+func operationsByID(t *testing.T, spec []byte, protected bool) map[string]*operation {
 	t.Helper()
 
-	operations, err := loadOperations(spec)
+	operations, err := loadOperations(spec, protected)
 	require.NoError(t, err)
 
 	byID := make(map[string]*operation, len(operations))
@@ -173,7 +173,7 @@ func schemaOf(t *testing.T, op *operation) map[string]any {
 func TestLoadOperations_selectionAndNames(t *testing.T) {
 	t.Parallel()
 
-	operations := operationsByID(t, []byte(testSpec))
+	operations := operationsByID(t, []byte(testSpec), true)
 
 	names := make([]string, 0, len(operations))
 	for name := range operations {
@@ -182,12 +182,12 @@ func TestLoadOperations_selectionAndNames(t *testing.T) {
 
 	slices.Sort(names)
 
-	// Dropped: the multipart upload, the deprecated twin, the auth, websocket
+	// Dropped with the additional protection: the deprecated twin, the auth, websocket
 	// and edge agent tags, backup, restore, upgrade, the excluded ID and every
 	// operation that returns, mints or sets a credential. The two operations
 	// without an ID are named after their summary; the second identical name
 	// gets a suffix.
-	assert.Equal(t, []string{"Delete_a_thing", "Delete_a_thing_2", "SettingsUpdate", "StackUpdate", "ThingInspect", "ThingPart", "ThingUpdate", "UserUpdate"}, names)
+	assert.Equal(t, []string{"Delete_a_thing", "Delete_a_thing_2", "SettingsUpdate", "StackUpdate", "ThingInspect", "ThingPart", "ThingUpdate", "ThingUpload", "UserUpdate"}, names)
 
 	// Neither is the password or the role of a user; a hidden field is not
 	// required either.
@@ -205,7 +205,7 @@ func TestLoadOperations_selectionAndNames(t *testing.T) {
 func TestLoadOperations_inputSchema(t *testing.T) {
 	t.Parallel()
 
-	operations := operationsByID(t, []byte(testSpec))
+	operations := operationsByID(t, []byte(testSpec), true)
 
 	inspect := schemaOf(t, operations["ThingInspect"])
 	properties := inspect["properties"].(map[string]any)
@@ -214,7 +214,7 @@ func TestLoadOperations_inputSchema(t *testing.T) {
 	assert.ElementsMatch(t, []string{"id", "verbose", "ids", "X-Thing", "select"}, mapKeys(properties))
 	assert.Equal(t, []any{"id"}, inspect["required"])
 	assert.Equal(t, "More detail", properties["verbose"].(map[string]any)["description"])
-	assert.Equal(t, selectDescription, properties["select"].(map[string]any)["description"])
+	assert.Equal(t, selectDescription+selectSubsetDescription, properties["select"].(map[string]any)["description"])
 
 	// The body is flattened into the arguments. A parameter that has the name
 	// of a body field, or of select, is the one that is renamed.
@@ -242,7 +242,7 @@ func TestLoadOperations_inputSchema(t *testing.T) {
 func TestLoadOperations_requiresEndpointIDOnStackUpdates(t *testing.T) {
 	t.Parallel()
 
-	schema := schemaOf(t, operationsByID(t, []byte(testSpec))["StackUpdate"])
+	schema := schemaOf(t, operationsByID(t, []byte(testSpec), true)["StackUpdate"])
 
 	assert.ElementsMatch(t, []any{"id", "endpointId"}, schema["required"])
 	assert.Equal(t, endpointIDDescription, schema["properties"].(map[string]any)["endpointId"].(map[string]any)["description"])
@@ -252,7 +252,7 @@ func TestLoadOperations_rejectsBrokenSpec(t *testing.T) {
 	t.Parallel()
 
 	for _, spec := range []string{"", "paths: {}", "paths: [", "paths: {/a: {post: {requestBody: {content: {text/plain: {}}}}}}"} {
-		_, err := loadOperations([]byte(spec))
+		_, err := loadOperations([]byte(spec), false)
 		require.Error(t, err, spec)
 	}
 }
@@ -263,7 +263,7 @@ func TestLoadOperations_rejectsBrokenSpec(t *testing.T) {
 func TestGeneratedTools_embeddedSpecification(t *testing.T) {
 	t.Parallel()
 
-	operations := operationsByID(t, docs.OpenAPI)
+	operations := operationsByID(t, docs.OpenAPI, true)
 	require.Greater(t, len(operations), 250)
 
 	knownTags := map[string]bool{}
@@ -289,7 +289,7 @@ func TestGeneratedTools_embeddedSpecification(t *testing.T) {
 
 	assert.Contains(t, string(docs.OpenAPI), "  /auth/oauth/login:\n")
 
-	for _, name := range []string{"AuthenticateUser", "Logout", "Backup", "Restore", "systemUpgrade", "UpdateKubernetesNamespaceDeprecated", "StackCreateDockerStandaloneFile"} {
+	for _, name := range []string{"AuthenticateUser", "Logout", "Backup", "Restore", "systemUpgrade", "UpdateKubernetesNamespaceDeprecated"} {
 		assert.NotContains(t, operations, name)
 	}
 
@@ -313,7 +313,9 @@ func TestGeneratedTools_embeddedSpecification(t *testing.T) {
 	settingsUpdate := schemaOf(t, operations["SettingsUpdate"])["properties"].(map[string]any)
 	assert.Contains(t, settingsUpdate, "LogoURL")
 
-	for operation, hidden := range hiddenBodyProperties {
+	for _, operation := range []string{"SettingsUpdate", "UserUpdate"} {
+		hidden := hiddenBodyProperties(operation, true)
+
 		require.Contains(t, operations, operation)
 
 		properties := schemaOf(t, operations[operation])["properties"].(map[string]any)
@@ -343,10 +345,10 @@ func TestGeneratedTools_embeddedSpecification(t *testing.T) {
 	}
 
 	// Every tag of a profile exists, apart from the two the specification
-	// declares without operations in this edition.
+	// declares without operations in this edition and the withheld ones.
 	for profile, tags := range tagProfiles {
 		for _, tag := range tags {
-			if tag == "status" || tag == "edge" {
+			if tag == "status" || tag == "edge" || slices.Contains(protectedTags, tag) {
 				continue
 			}
 
@@ -354,7 +356,7 @@ func TestGeneratedTools_embeddedSpecification(t *testing.T) {
 		}
 	}
 
-	tools, err := toolsFromSpec(docs.OpenAPI)
+	tools, err := toolsFromSpec(docs.OpenAPI, true)
 	require.NoError(t, err)
 
 	for _, tool := range tools {

@@ -123,12 +123,12 @@ Stacks carry the full compose/manifest content plus environment variable diction
 These are the lightweight "summary" tools. Prefer them over `EndpointList` + projection when the user's question is purely a count or rollup — fewer characters, less work, more accurate (server-side aggregation).
 
 **Secret values are redacted by default.**
-Stack, container, and Kubernetes env values, the `data` of Kubernetes Secrets, edge keys and webhook tokens come back as `[REDACTED]`. The response also carries a one-line summary: `[N secret value(s) redacted; an administrator can enable ExposeSecretValues in the Portainer MCP settings to disclose them]`.
+Stack, container, and Kubernetes env values come back as `[REDACTED]`. With the additional protection of this server (see *Limits of this server*), so do the `data` of Kubernetes Secrets, edge keys and webhook tokens. The response also carries a one-line summary: `[N secret value(s) redacted; an administrator can enable ExposeSecretValues in the Portainer MCP settings to disclose them]`.
 
 - Don't waste a tool call fishing for them via `select` — the projection runs *after* redaction, so any field path lands on the sentinel.
 - If the user genuinely needs an env value (troubleshooting a deploy), tell them that a Portainer administrator can enable `ExposeSecretValues` in the MCP settings. Don't change the setting yourself.
 - The sentinel `[REDACTED]` is a literal placeholder — never quote it back to the user as if it were the real value.
-- Redaction covers `Env` / `EnvVars` shapes (stack `Env` pairs, Docker `KEY=VAL` strings, K8s `env[].value`), the `data` and `stringData` of Kubernetes Secrets (single objects and lists, through the Secret tools and through `kubernetes_proxy`), and the `EdgeKey`, `Webhook` and `Token` fields of Portainer objects. K8s `valueFrom` references are preserved — they're references to a Secret/ConfigMap, not the secret material itself.
+- Redaction covers `Env` / `EnvVars` shapes (stack `Env` pairs, Docker `KEY=VAL` strings, K8s `env[].value`) and, with the additional protection, the `data` and `stringData` of Kubernetes Secrets (single objects and lists, through the Secret tools and through `kubernetes_proxy`), and the `EdgeKey`, `Webhook` and `Token` fields of Portainer objects. K8s `valueFrom` references are preserved — they're references to a Secret/ConfigMap, not the secret material itself.
 - Redaction does **not** cover ConfigMap data, Docker configs, stack and compose file content (including an inline `environment:` block), Helm values and manifests, container labels and command arguments (visible in inspect, list and events), logs, or any response that is not JSON. Those come back as stored. Treat anything that looks like a credential in them as sensitive: don't repeat it to the user unprompted and never copy it into another call.
 
 ## Interpreting results, not just shrinking them
@@ -227,7 +227,7 @@ A handful of `docker_proxy` and `kubernetes_proxy` paths return plain text or st
 - Always pass `stream=false` to get a single snapshot. The streaming form is unbounded.
 
 **Container exec output** — chunked stream.
-- If you need command output, prefer `docker_proxy` against `/containers/{id}/top` for process listing (while secret values are hidden, without `ps_args` or with `aux`, `ax`, `-ef` or `-A` only: other arguments can make `ps` print process environments and are refused), or run the command another way. Exec attach over HTTP returns multiplexed binary frames and won't render usefully through the cap.
+- If you need command output, prefer `docker_proxy` against `/containers/{id}/top` for process listing. To run a command: `POST /containers/{id}/exec` with `{"AttachStdout": true, "AttachStderr": true, "Cmd": ["sh", "-c", "…"]}`, then `POST /exec/{Id}/start` with `{"Detach": false, "Tty": false}`; the response is the output, with an 8-byte frame header before each chunk. `GET /exec/{Id}/json` has the exit code. Keep the output short, it counts towards the cap.
 
 **Image pulls / archives / build context** — binary or streamed.
 - Don't fetch these through the proxy for inspection. Use the specific Portainer endpoints (`endpointDockerhubStatus`, `dockerImagesList`) which return parseable JSON summaries.
@@ -257,9 +257,7 @@ Most of this skill is about reading; the same care applies when you *change* thi
 **Success is usually silent — verify out-of-band.** Create/update/delete tools tend to return nothing useful: `CreateKubernetesNamespace` returns an empty body, and `StackCreateKubernetesFile` / `StackDelete` return `{"Output":""}` on success. An empty response is *not* proof of success — it's indistinguishable from a swallowed error. After any mutation, confirm with a read: list the resource or fetch it and check its status. Don't report "done" off a non-error alone.
 
 **For a deployed K8s app, the strongest verification is a request through the
-service proxy** (available only when the administrator has chosen to expose
-secret values, because the answer of a workload cannot be redacted; otherwise
-fall back on pod status, readiness and events)**.** A pod in `Running` phase proves the container started, not
+service proxy.** A pod in `Running` phase proves the container started, not
 that the app answers. The Kubernetes API's service proxy lets you hit an
 endpoint inside the cluster with no external network reach:
 
@@ -373,7 +371,7 @@ the object itself.
   On Podman environments, use the Docker-compatible paths (`/containers/json` and so on). From Portainer 2.45.5, Podman's own API (`/libpod/...`) through `docker_proxy` is limited to administrators and edge administrators; anyone else gets `403 access denied to resource`. That is a server permission, not a bad call: don't retry, and tell the user.
 - Kubernetes things on a specific environment → either the OpenAPI-generated `GetAllKubernetes*` / `GetKubernetes*` tools (Portainer-aware, often already filtered) or `kubernetes_proxy` (raw K8s API, full flexibility). Prefer the typed tool when it exists; fall back to the proxy for paths Portainer doesn't surface natively.
 - Helm releases → `HelmList`, `HelmGet`, `HelmGetHistory`. Don't try to route Helm through the K8s proxy — Portainer's Helm tools see the release metadata the K8s API alone doesn't.
-- Mutations (POST/PUT/DELETE) → only in read-write mode. If the server is in read-only mode (the default), non-GET calls are rejected at the tool with a clear error. Don't retry mutations as GET when this happens — surface the read-only state to the user. See *Mutations: verify, recover, clean up* above for verifying success and cleaning up after writes.
+- Mutations (POST/PUT/DELETE) → only in read-write mode. If the server is in read-only mode, non-GET calls are rejected at the tool with a clear error. Don't retry mutations as GET when this happens — surface the read-only state to the user. See *Mutations: verify, recover, clean up* above for verifying success and cleaning up after writes.
 
 ## When the skill itself is wrong
 
@@ -420,13 +418,23 @@ Skill version: 2.45.5 (matches the `mcp-portainer` release tag this file shipped
 ## Limits of this server
 
 - **Read-only mode is decided by HTTP method.** In read-only mode only GET tools are served and the proxies accept GET only, but a GET is not always free of effects: a Kubernetes `…/pods/{name}/proxy/…`, `…/services/{name}/proxy/…` or `…/nodes/{name}/proxy/…` path sends a request to that workload or kubelet, and `HelmRepoSearch` / `HelmShow` make the Portainer server fetch the repository URL you pass. Don't use these to reach things the user did not ask about.
-- **`select` is a subset of JMESPath**, at most 2,000 characters. Supported: fields, indexes and slices; `[*]`, `.*` and `[]` projections; `[?…]` filters with `==`, `!=`, `<`, `>`, `&&`, `||`, `!`; pipes; string, number, boolean and null literals; multi-select lists `[a, b]` and hashes `{k: a}`; and the functions `length`, `contains`, `starts_with`, `ends_with`, `keys`, `values`, `sort`, `sort_by`, `min_by`, `max_by`, `reverse`, `sum`, `avg`, `min`, `max`, `abs`, `ceil`, `floor`, `type`, `to_number` and `join` (with a short literal separator). Not supported: `map`, `to_string`, `merge`, `to_array`, `not_null`, array and object literals (`` `[1,2]` ``), and a multi-select applied to the result of another multi-select — put every field you need into one multi-select, nesting them if you like: `[].{id: Id, meta: {name: metadata.name}}`, not `[].{id: Id, m: metadata} | [].{id: id, name: m.name}`. Examples that work: `[].{id:Id,name:Name}` · `items[?status.phase=='Running'].metadata.name` · `sort_by(@, &Name)[0:5].Name` · `length(items)`. A `select is not supported as written` error names the construct; a `select is too expensive to evaluate` error means: select fewer fields at once, or filter less.
-- **Tool calls are limited in number.** Three at a time per user (whatever API key is used) and eight on the server; a `Too many tool calls in progress` error means: wait for the running ones, then retry. Large responses are processed one at a time, and one per user may wait for its turn.
+- **`select` is JMESPath**, at most 10,000 characters, and its evaluation is bounded: a `select is too expensive to evaluate` error means: select fewer fields at once, or filter less.
+- **Tool calls are limited in number**, per user (whatever API key is used) and on the server; a `Too many tool calls in progress` error means: wait for the running ones, then retry.
 - **Hiding secret values only means something in read-only mode.** With writes allowed, a new container, a stack or an exec can print any secret it can reach, whatever the redaction setting says. Redaction keeps values out of what you *read*; it does not confine what a write can do.
-- **While secret values are hidden, the proxies refuse what they cannot redact**: on Docker, `/containers/{id}/archive` and `/export` (container files include process environments), `/swarm/unlockkey`, and `/top` with other `ps_args` than the ones above; on Kubernetes, another `Accept` than JSON, watch requests, and the `proxy` subresource of pods, services and nodes.
 - **Path arguments are single values.** An identifier argument is one path segment (an integer where the API says so); `/`, `%` and `..` are refused.
-- **Some operations have no tool on purpose**: login, backup and restore, upgrade, file uploads, and everything that returns or creates a credential (kubeconfig download, API key creation, password change, webhook triggers). Ask the user to do those in the Portainer UI.
-- **The settings of this MCP endpoint cannot be changed through it**, and neither can the authentication settings. `SettingsUpdate` does not offer those fields.
+- **The settings of this MCP endpoint cannot be changed through it.** `SettingsUpdate` does not offer `EnableMCPServer` and `MCPSettings`.
+- **An administrator can turn on an additional protection.** Then there are no tools for login, API keys, passwords, webhook triggers, backup and the audit log; `SettingsUpdate` and `UserUpdate` do not offer the fields that concern sign-in; the proxies refuse what they cannot redact (on Docker reading `/containers/{id}/archive` and `/export`, `/swarm/unlockkey`, and `/top` with `ps_args` other than `aux`, `ax`, `-ef` and `-A`; on Kubernetes another `Accept` than JSON, watch requests, and the `proxy` subresource); and `select` is a subset of JMESPath (no `map`, `to_string`, `merge`, `to_array`, `not_null`, no array or object literals, no multi-select on the result of another one). The errors name what is refused. Don't work around them: tell the user.
+
+## Files
+
+Files travel in tool arguments and responses, so this is for what fits there; for large files, use the same paths of the Portainer API with an API key outside of this server.
+
+- **Into a container:** `docker_proxy` with `method="PUT"`, `path="/containers/{id}/archive"`, `query_params={"path": "/target/dir"}` and `files=[{"path": "app.conf", "content": "…"}]`. The target directory must exist. Use `content_base64` for a binary file and `mode` (`"0755"`) for a script.
+- **Out of a container:** `path="/containers/{id}/archive"`, `query_params={"path": "/etc/app.conf"}`, `response_format="files"`. A directory comes with everything below it.
+- **Build an image:** `method="POST"`, `path="/build"`, `query_params={"t": "name:tag"}` and `files` with a `Dockerfile` and its context. The response is the build log: read it to the end, a failed build also answers 200.
+- **Any other binary body:** `body_base64`, with its media type in `headers`. Binary responses come back as base64.
+- **Operations that take a file** (`StackCreateDockerStandaloneFile`, `CustomTemplateCreateFile`, `EndpointCreate`, …): the file argument is the content as text; its `…_base64` twin takes a binary file.
+- **Logs:** `/containers/{id}/logs` with `stdout=1`, `stderr=1` and always `tail` or `since`. Don't pass `follow`: it waits until the time limit.
 
 ---
 

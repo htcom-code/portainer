@@ -9,10 +9,6 @@ import (
 
 const (
 	guidanceToolName = "get_guidance"
-
-	// guidanceTTL is how long a caller may stay idle before the guide is
-	// delivered again: the closest observable sign of a new conversation.
-	guidanceTTL = 30 * time.Minute
 )
 
 //go:embed guide.md
@@ -77,25 +73,24 @@ func tollNotice(tool string) string {
 // never by an MCP session, because clients mint a session per request.
 type guidanceGate struct {
 	mu       sync.Mutex
-	ttl      time.Duration
 	now      func() time.Time
 	lastSeen map[string]time.Time
 }
 
-func newGuidanceGate(ttl time.Duration, now func() time.Time) *guidanceGate {
-	return &guidanceGate{ttl: ttl, now: now, lastSeen: map[string]time.Time{}}
+func newGuidanceGate(now func() time.Time) *guidanceGate {
+	return &guidanceGate{now: now, lastSeen: map[string]time.Time{}}
 }
 
-// admit reports whether the call may run. Every admitted call renews the
+// admit reports whether the call may run, for a window of ttl. Every admitted call renews the
 // caller's window; a call for the guide itself is always admitted.
-func (g *guidanceGate) admit(caller, tool string) bool {
+func (g *guidanceGate) admit(caller, tool string, ttl time.Duration) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	now := g.now()
 	last, seen := g.lastSeen[caller]
 
-	if tool == guidanceToolName || (seen && now.Sub(last) < g.ttl) {
+	if tool == guidanceToolName || (seen && now.Sub(last) < ttl) {
 		g.lastSeen[caller] = now
 
 		return true
@@ -103,7 +98,7 @@ func (g *guidanceGate) admit(caller, tool string) bool {
 
 	// Only on this rare path: keeps the table to the callers of the last window.
 	for key, at := range g.lastSeen {
-		if now.Sub(at) >= g.ttl {
+		if now.Sub(at) >= ttl {
 			delete(g.lastSeen, key)
 		}
 	}

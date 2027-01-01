@@ -15,16 +15,18 @@ func TestProfileTags(t *testing.T) {
 		profiles []string
 		want     []string
 		wantAll  bool
+		extra    []string
 	}{
 		{name: "single profile", profiles: []string{"GITOPS"}, want: []string{"gitops"}},
 		{name: "union without duplicates", profiles: []string{"DOCKER", "KUBERNETES"}, want: []string{"docker", "endpoints", "gitops", "helm", "kubernetes", "stacks"}},
-		{name: "none configured means the default", want: []string{"docker", "endpoints", "gitops", "helm", "kubernetes", "motd", "settings", "stacks", "status", "system"}},
+		{name: "none configured means the default", want: []string{"auth", "docker", "endpoints", "gitops", "helm", "kubernetes", "motd", "settings", "stacks", "status", "system"}},
 		{name: "ALL lifts the filter", profiles: []string{"BASE", "ALL"}, wantAll: true},
+		{name: "extra tags", profiles: []string{"GITOPS"}, extra: []string{"webhooks", "gitops"}, want: []string{"gitops", "webhooks"}},
 		{name: "unknown names add nothing", profiles: []string{"GITOPS", "NOPE"}, want: []string{"gitops"}},
 	}
 
 	for _, tt := range tests {
-		tags, all := profileTags(tt.profiles)
+		tags, all := profileTags(tt.profiles, tt.extra)
 		assert.Equal(t, tt.want, tags, tt.name)
 		assert.Equal(t, tt.wantAll, all, tt.name)
 	}

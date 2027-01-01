@@ -40,12 +40,12 @@ func (s *testServer) putSettings(t *testing.T, body string) *httptest.ResponseRe
 	return s.do(r)
 }
 
-// What a database that never stored MCP settings serves: reads only, no
+// What the most restrictive settings serve: reads only, no
 // proxies, the default profiles, the guide first.
-func TestMCP_defaultSettingsAreRestrictive(t *testing.T) {
+func TestMCP_restrictiveSettings(t *testing.T) {
 	t.Parallel()
 
-	s := newTestServer(t, true, serverOptions{settings: &portainer.MCPSettings{}})
+	s := newTestServer(t, true, serverOptions{settings: &portainer.MCPSettings{ExtraProtection: true}})
 
 	tools := s.listTools(t)
 
@@ -130,7 +130,7 @@ func TestMCP_settingsSelectTheTools(t *testing.T) {
 			settings: portainer.MCPSettings{Profiles: []string{"ALL"}, AllowWrites: true, EnableProxy: true},
 			want:     []string{"StackList", "UserDelete", "UserUpdate", "WebhookList", "CustomTemplateList", "docker_proxy"},
 			// Never tools, whatever the profile.
-			wantNot: []string{"Backup", "Restore", "systemUpgrade", "AuthenticateUser", "Logout", "StackCreateDockerStandaloneFile"},
+			wantNot: []string{"Backup", "Restore", "systemUpgrade", "AuthenticateUser", "Logout"},
 		},
 	}
 
@@ -140,6 +140,7 @@ func TestMCP_settingsSelectTheTools(t *testing.T) {
 
 			settings := tt.settings
 			settings.DisableGuidance = true
+			settings.ExtraProtection = true
 
 			s := newTestServer(t, true, serverOptions{settings: &settings})
 			tools := s.listTools(t)
@@ -268,7 +269,7 @@ func TestMCP_cannotChangeItsOwnRestrictions(t *testing.T) {
 		},
 	}
 
-	initial := portainer.MCPSettings{DisableGuidance: true, AllowWrites: true}
+	initial := portainer.MCPSettings{DisableGuidance: true, AllowWrites: true, ExtraProtection: true}
 	s := newTestServer(t, true, serverOptions{settings: &initial, tools: []mcp.Tool{rawSettingsUpdate}})
 
 	// The generated tool does not have the arguments.
@@ -317,16 +318,16 @@ func TestMCP_cannotChangeItsOwnRestrictions(t *testing.T) {
 	assert.True(t, s.settings(t).MCPSettings.EnableProxy)
 }
 
-// The default tool set offers nothing that returns, mints or sets a
-// credential, and neither does the widest one.
+// With the additional protection no tool set offers anything that returns, mints or sets a
+// credential, the widest one included.
 func TestMCP_noCredentialTools(t *testing.T) {
 	t.Parallel()
 
 	credentialTools := []string{"GetKubernetesConfig", "UserGenerateAPIKey", "UserUpdatePassword", "UserCreate", "UserAdminInit", "EndpointCreateGlobalKey", "WebhookInvoke", "WebhookExecute"}
 
 	for _, settings := range []portainer.MCPSettings{
-		{DisableGuidance: true},
-		{DisableGuidance: true, AllowWrites: true, EnableProxy: true, Profiles: []string{"ALL"}},
+		{DisableGuidance: true, ExtraProtection: true},
+		{DisableGuidance: true, ExtraProtection: true, AllowWrites: true, EnableProxy: true, Profiles: []string{"ALL"}},
 	} {
 		s := newTestServer(t, true, serverOptions{settings: &settings})
 		tools := s.listTools(t)
@@ -481,3 +482,42 @@ func TestMCP_readOnlyAndExpiredAPIKeys(t *testing.T) {
 }
 
 var _ = mcp.Tool{Request: func(map[string]json.RawMessage) (*inprocess.Request, error) { return nil, nil }}
+
+// What a new instance serves once the endpoint is enabled: what portainer-mcp
+// serves with its defaults.
+func TestMCP_defaultSettings(t *testing.T) {
+	t.Parallel()
+
+	settings := portainer.DefaultMCPSettings()
+	settings.DisableGuidance = true
+	s := newTestServer(t, true, serverOptions{settings: &settings})
+	tools := s.listTools(t)
+
+	for _, name := range []string{"docker_proxy", "kubernetes_proxy", "StackDelete", "StackCreateDockerStandaloneFile", "EndpointCreate", "AuthenticateUser", "SettingsUpdate"} {
+		require.Contains(t, tools, name)
+		assert.False(t, tools[name], name)
+	}
+
+	// The settings of the endpoint itself are not an argument, those of the
+	// sign-in are, and the call goes through.
+	result := s.callTool(t, s.adminKey, modernVersion, "SettingsUpdate", map[string]any{"MCPSettings": map[string]any{}})
+	require.True(t, result.IsError)
+
+	result = s.callTool(t, s.adminKey, modernVersion, "SettingsUpdate", map[string]any{"KubeconfigExpiry": "24h"})
+	require.False(t, result.IsError, result.Content[0].Text)
+	assert.Equal(t, "24h", s.settings(t).KubeconfigExpiry)
+
+	// A caller still has no more than its own permissions.
+	result = s.callTool(t, s.standardKey, modernVersion, "SettingsUpdate", map[string]any{"KubeconfigExpiry": "1h"})
+	require.True(t, result.IsError)
+	assert.Equal(t, "24h", s.settings(t).KubeconfigExpiry)
+
+	// An upload through the real handler: an environment with its TLS files.
+	result = s.callTool(t, s.adminKey, modernVersion, "EndpointCreate", map[string]any{"Name": "edge", "EndpointCreationType": 4, "URL": "https://portainer.example.com", "EdgeTunnelServerAddress": "portainer.example.com:8000"})
+	assert.NotContains(t, result.Content[0].Text, "Invalid request payload", result.Content[0].Text)
+
+	// More tags, more tools.
+	require.NotContains(t, tools, "CustomTemplateList")
+	require.Equal(t, http.StatusOK, s.putSettings(t, `{"MCPSettings": {"ExtraTags": ["custom_templates"]}}`).Code)
+	assert.Contains(t, s.listTools(t), "CustomTemplateCreateFile")
+}

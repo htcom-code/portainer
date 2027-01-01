@@ -21,7 +21,6 @@ import (
 // @success 200 {array} string "List of available agent versions"
 // @failure 500 "Server error"
 // @router /endpoints/agent_versions [get]
-
 func (handler *Handler) agentVersions(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
 	endpointGroups, err := handler.DataStore.EndpointGroup().ReadAll()
 	if err != nil {

@@ -375,7 +375,9 @@ included; that holder is an authenticated Portainer user either way. There is no
 to keep up to date, because nothing passes without a key Portainer accepts.
 
 The MCP endpoint only answers when it is enabled in the settings (`EnableMCPServer`). It refuses requests
-whose `Origin` is not Portainer's own or one of the trusted origins.
+whose `Origin` is not Portainer's own or one of the trusted origins. A request can carry a file, up to
+100 MB including its base64 encoding, and a call takes up to the time limit in Settings > MCP (120 seconds
+by default): the body size limit and the read timeout of the gateway have to allow for what is used.
 
 Portainer never trusts an identity asserted by the gateway in a header (`X-Forwarded-User`,
 `X-Forwarded-Email` and the like are ignored): a request that reaches Portainer without passing the gateway

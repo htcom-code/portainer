@@ -2,6 +2,52 @@
 
 import * as z from 'zod';
 
+export const zAuditActivityLog = z.object({
+  action: z.string().optional(),
+  apiKeyId: z.int().optional(),
+  apiKeyName: z.string().optional(),
+  channel: z
+    .enum(['ui', 'api', 'mcp', 'webhook', 'kubeconfig', 'gitops'])
+    .optional(),
+  context: z.string().optional(),
+  id: z.int().optional(),
+  origin: z.string().optional(),
+  status: z.int().optional(),
+  timestamp: z.int().optional(),
+  tool: z.string().optional(),
+  userId: z.int().optional(),
+  username: z.string().optional(),
+  values: z.string().optional(),
+});
+
+export const zAuditAuthEvent = z.union([
+  z.literal(0),
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+]);
+
+export const zAuditAuthLog = z.object({
+  context: z
+    .union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)])
+    .optional(),
+  id: z.int().optional(),
+  origin: z.string().optional(),
+  timestamp: z.int().optional(),
+  type: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  userId: z.int().optional(),
+  username: z.string().optional(),
+});
+
+export const zAuditChannel = z.enum([
+  'ui',
+  'api',
+  'mcp',
+  'webhook',
+  'kubeconfig',
+  'gitops',
+]);
+
 export const zAuthAuthenticatePayload = z.object({
   Password: z.string(),
   Username: z.string(),
@@ -35,6 +81,30 @@ export const zBackupRestorePayload = z.object({
     .optional(),
   FileName: z.string().optional(),
   Password: z.string().optional(),
+});
+
+export const zBackupS3RestorePayload = z.object({
+  accessKeyID: z.string().optional(),
+  bucketName: z.string().optional(),
+  filename: z.string().optional(),
+  password: z.string().optional(),
+  region: z.string().optional(),
+  s3CompatibleHost: z.string().optional(),
+  secretAccessKey: z.string().optional(),
+});
+
+export const zBackupS3SettingsResponse = z.object({
+  accessKeyID: z.string().optional(),
+  bucketName: z.string().optional(),
+  cronRule: z.string().optional(),
+  hasPassword: z.boolean().optional(),
+  hasSecretAccessKey: z.boolean().optional(),
+  password: z.string().optional(),
+  prefix: z.string().optional(),
+  region: z.string().optional(),
+  retention: z.int().optional(),
+  s3CompatibleHost: z.string().optional(),
+  secretAccessKey: z.string().optional(),
 });
 
 export const zBuildBuildInfo = z.object({
@@ -899,6 +969,8 @@ export const zPortainerAutoUpdateSettings = z.object({
   Interval: z.string().optional(),
   JobID: z.string().optional(),
   Webhook: z.string().optional(),
+  WebhookSignature: z.boolean().optional(),
+  WebhookVariables: z.array(z.string()).optional(),
 });
 
 export const zPortainerAzureCredentials = z.object({
@@ -1256,11 +1328,19 @@ export const zPortainerMcpoAuthSettings = z.object({
 
 export const zPortainerMcpSettings = z.object({
   AllowWrites: z.boolean().optional(),
+  DefaultsVersion: z.int().optional(),
   DisableGuidance: z.boolean().optional(),
   EnableProxy: z.boolean().optional(),
   ExposeSecretValues: z.boolean().optional(),
+  ExtraProtection: z.boolean().optional(),
+  ExtraTags: z.array(z.string()).optional(),
+  GuidanceTTLSeconds: z.int().optional(),
+  MaxCalls: z.int().optional(),
+  MaxCallsPerUser: z.int().optional(),
+  MaxResponseCharacters: z.int().optional(),
   OAuth: zPortainerMcpoAuthSettings.optional(),
   Profiles: z.array(z.string()).optional(),
+  TimeoutSeconds: z.int().optional(),
 });
 
 export const zPortainerMembershipRole = z.union([
@@ -1449,6 +1529,28 @@ export const zPortainerRole = z.object({
   Priority: z.int().optional(),
 });
 
+export const zPortainerS3BackupSettings = z.object({
+  accessKeyID: z.string().optional(),
+  bucketName: z.string().optional(),
+  cronRule: z.string().optional(),
+  password: z.string().optional(),
+  prefix: z.string().optional(),
+  region: z.string().optional(),
+  retention: z.int().optional(),
+  s3CompatibleHost: z.string().optional(),
+  secretAccessKey: z.string().optional(),
+});
+
+export const zPortainerS3BackupStatus = z.object({
+  Error: z.string().optional(),
+  Failed: z.boolean().optional(),
+  ObjectName: z.string().optional(),
+  SHA256: z.string().optional(),
+  Size: z.int().optional(),
+  TimestampUTC: z.string().optional(),
+  Warning: z.string().optional(),
+});
+
 export const zPortainerSslSettings = z.object({
   certPath: z.string().optional(),
   httpEnabled: z.boolean().optional(),
@@ -1571,6 +1673,7 @@ export const zPortainerSettings = z.object({
   AllowPrivilegedModeForRegularUsers: z.boolean().optional(),
   AllowStackManagementForRegularUsers: z.boolean().optional(),
   AllowVolumeBrowserForRegularUsers: z.boolean().optional(),
+  AuditLogRetentionDays: z.int().optional(),
   AuthenticationMethod: zPortainerAuthenticationMethod.optional(),
   BlackListedLabels: z.array(zPortainerPair).optional(),
   DisplayDonationHeader: z.boolean().optional(),
@@ -1597,10 +1700,12 @@ export const zPortainerSettings = z.object({
   OAuthProviders: z.array(zPortainerOAuthProvider).optional(),
   OAuthSettings: zPortainerOAuthSettings.optional(),
   PublicURL: z.string().optional(),
+  RecordActivityValues: z.boolean().optional(),
   SnapshotInterval: z.string().optional(),
   TemplatesURL: z.string().optional(),
   TrustOnFirstConnect: z.boolean().optional(),
   UserSessionTimeout: z.string().optional(),
+  WebhooksFromPrivateNetworksOnly: z.boolean().optional(),
 });
 
 export const zPortainerTag = z.object({
@@ -1984,7 +2089,11 @@ export const zPortainerUser = z.object({
   Username: z.string(),
 });
 
-export const zPortainerWebhookType = z.union([z.literal(0), z.literal(1)]);
+export const zPortainerWebhookType = z.union([
+  z.literal(0),
+  z.literal(1),
+  z.literal(2),
+]);
 
 export const zPortainerWebhook = z.object({
   EndpointId: z.int().optional(),
@@ -2245,8 +2354,15 @@ export const zSettingsMcpSettingsUpdatePayload = z.object({
   DisableGuidance: z.boolean().optional(),
   EnableProxy: z.boolean().optional(),
   ExposeSecretValues: z.boolean().optional(),
+  ExtraProtection: z.boolean().optional(),
+  ExtraTags: z.array(z.string()).optional(),
+  GuidanceTTLSeconds: z.int().optional(),
+  MaxCalls: z.int().optional(),
+  MaxCallsPerUser: z.int().optional(),
+  MaxResponseCharacters: z.int().optional(),
   OAuth: zSettingsMcpOAuthSettingsUpdatePayload.optional(),
   Profiles: z.array(z.string()).optional(),
+  TimeoutSeconds: z.int().optional(),
 });
 
 export const zSettingsPublicOAuthProvider = z.object({
@@ -2286,6 +2402,7 @@ export const zSettingsPublicSettingsResponse = z.object({
 });
 
 export const zSettingsSettingsUpdatePayload = z.object({
+  AuditLogRetentionDays: z.int().optional(),
   AuthenticationMethod: z.int().optional(),
   BlackListedLabels: z.array(zPortainerPair).optional(),
   EdgeAgentCheckinInterval: z.int().optional(),
@@ -2306,10 +2423,12 @@ export const zSettingsSettingsUpdatePayload = z.object({
   OAuthProviders: z.array(zPortainerOAuthProvider).optional(),
   OAuthSettings: zPortainerOAuthSettings.optional(),
   PublicURL: z.string().optional(),
+  RecordActivityValues: z.boolean().optional(),
   SnapshotInterval: z.string().optional(),
   TemplatesURL: z.string().optional(),
   TrustOnFirstConnect: z.boolean().optional(),
   UserSessionTimeout: z.string().optional(),
+  WebhooksFromPrivateNetworksOnly: z.boolean().optional(),
 });
 
 export const zSourcesConnectionTestResult = z.object({
@@ -2383,6 +2502,7 @@ export const zStacksComposeStackFromFileContentPayload = z.object({
   FromAppTemplate: z.boolean().optional(),
   Name: z.string(),
   StackFileContent: z.string(),
+  Webhook: z.string().optional(),
 });
 
 export const zStacksComposeStackFromGitRepositoryPayload = z.object({
@@ -2501,12 +2621,17 @@ export const zStacksStackResponse = z.object({
   WorkflowID: z.int().optional(),
 });
 
+export const zStacksStackWebhookSecretResponse = z.object({
+  secret: z.string().optional(),
+});
+
 export const zStacksSwarmStackFromFileContentPayload = z.object({
   Env: z.array(zPortainerPair).optional(),
   FromAppTemplate: z.boolean().optional(),
   Name: z.string(),
   StackFileContent: z.string(),
   SwarmID: z.string(),
+  Webhook: z.string().optional(),
 });
 
 export const zStacksSwarmStackFromGitRepositoryPayload = z.object({
@@ -2532,6 +2657,9 @@ export const zStacksUpdateSwarmStackPayload = z.object({
   PullImage: z.boolean().optional(),
   RepullImageAndRedeploy: z.boolean().optional(),
   StackFileContent: z.string().optional(),
+  Webhook: z.string().optional(),
+  WebhookSignature: z.boolean().optional(),
+  WebhookVariables: z.array(z.string()).optional(),
 });
 
 export const zStatsContainerStats = z.object({
@@ -2645,7 +2773,29 @@ export const zReleaseRelease = z.object({
   version: z.int().optional(),
 });
 
+export const zUseractivityActivityLogsResponse = z.object({
+  logs: z.array(zAuditActivityLog).optional(),
+  totalCount: z.int().optional(),
+});
+
+export const zUseractivityAuthLogsResponse = z.object({
+  logs: z.array(zAuditAuthLog).optional(),
+  totalCount: z.int().optional(),
+});
+
 export const zUsersAccessLocation = z.enum(['environment', 'environmentGroup']);
+
+export const zUsersCurrentUserInspectResponse = z.object({
+  Id: z.int(),
+  PendingApproval: z.boolean().optional(),
+  Role: zPortainerUserRole,
+  ThemeSettings: zPortainerUserThemeSettings.optional(),
+  TokenIssueAt: z.int().optional(),
+  UseCache: z.boolean().optional(),
+  Username: z.string(),
+  forceChangePassword: z.boolean().optional(),
+  readOnlyEndpoints: z.array(z.int()).optional(),
+});
 
 export const zUsersEffectiveAccessEntry = z.object({
   accessLocation: zUsersAccessLocation.optional(),
@@ -4547,6 +4697,7 @@ export const zWebhooksWebhookCreatePayload = z.object({
 
 export const zWebhooksWebhookUpdatePayload = z.object({
   RegistryID: z.int().optional(),
+  ResourceID: z.string().optional(),
 });
 
 export const zWorkflowsArtifactFileDetail = z.object({
@@ -4664,6 +4815,8 @@ export const zWorkflowsWorkflow = z.object({
   status: zWorkflowsWorkflowStatusObject,
 });
 
+export const zPortainerS3BackupSettings2 = zPortainerS3BackupSettings;
+
 export const zKubernetesK8sDeploymentWriteRequest2 =
   zKubernetesK8sDeploymentWriteRequest;
 
@@ -4722,6 +4875,45 @@ export const zValidateOAuthResponse = zAuthAuthenticateResponse;
  * An object contains the password to encrypt the backup with
  */
 export const zBackupBody = zBackupBackupPayload;
+
+/**
+ * Settings
+ */
+export const zBackupS3ExecuteBody = zPortainerS3BackupSettings2;
+
+/**
+ * Success
+ */
+export const zBackupS3ExecuteResponse = zPortainerS3BackupStatus;
+
+/**
+ * Location and password of the backup
+ */
+export const zBackupS3RestoreBody = zBackupS3RestorePayload;
+
+export const zBackupS3RestoreHeaders = z.object({
+  'X-Setup-Token': z.string(),
+});
+
+/**
+ * Success
+ */
+export const zBackupS3SettingsInspectResponse = zBackupS3SettingsResponse;
+
+/**
+ * Settings
+ */
+export const zBackupS3SettingsUpdateBody = zPortainerS3BackupSettings2;
+
+/**
+ * Success
+ */
+export const zBackupS3SettingsUpdateResponse = z.void();
+
+/**
+ * Success
+ */
+export const zBackupS3StatusResponse = zPortainerS3BackupStatus;
 
 export const zCustomTemplateListQuery = z.object({
   type: z.array(z.union([z.literal(1), z.literal(2), z.literal(3)])),
@@ -5570,6 +5762,11 @@ export const zEndpointSnapshotPath = z.object({
  * Success
  */
 export const zEndpointSnapshotResponse = z.void();
+
+/**
+ * List of available agent versions
+ */
+export const zAgentVersionsResponse = z.array(z.string());
 
 /**
  * List of environments to delete, with optional deleteCluster flag to clean-up associated resources (cloud environments only)
@@ -7523,6 +7720,15 @@ export const zStackStopQuery = z.object({
  */
 export const zStackStopResponse = zPortainerStack;
 
+export const zStackWebhookSecretPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Success
+ */
+export const zStackWebhookSecretResponse = zStacksStackWebhookSecretResponse;
+
 /**
  * stack config
  */
@@ -7574,6 +7780,7 @@ export const zStackCreateKubernetesUrlResponse =
 export const zStackCreateDockerStandaloneFileBody = z.object({
   Name: z.string(),
   Env: z.string().optional(),
+  Webhook: z.string().optional(),
   file: z.union([z.instanceof(Blob), z.instanceof(File)]).optional(),
 });
 
@@ -7620,6 +7827,7 @@ export const zStackCreateDockerSwarmFileBody = z.object({
   Name: z.string().optional(),
   SwarmID: z.string().optional(),
   Env: z.string().optional(),
+  Webhook: z.string().optional(),
   file: z.union([z.instanceof(Blob), z.instanceof(File)]).optional(),
 });
 
@@ -7884,6 +8092,50 @@ export const zUploadTlsPath = z.object({
  */
 export const zUploadTlsResponse = z.void();
 
+export const zAuthLogsListQuery = z.object({
+  offset: z.int().optional(),
+  limit: z.int().optional(),
+  sortBy: z
+    .enum(['Timestamp', 'Username', 'Origin', 'Context', 'Type'])
+    .optional(),
+  sortDesc: z.boolean().optional(),
+  keyword: z.string().optional(),
+  after: z.int().optional(),
+  before: z.int().optional(),
+  types: z.array(z.int()).optional(),
+  contexts: z.array(z.int()).optional(),
+});
+
+/**
+ * Success
+ */
+export const zAuthLogsListResponse = zUseractivityAuthLogsResponse;
+
+export const zActivityLogsListQuery = z.object({
+  offset: z.int().optional(),
+  limit: z.int().optional(),
+  sortBy: z
+    .enum([
+      'Timestamp',
+      'Username',
+      'Context',
+      'Action',
+      'Status',
+      'Source',
+      'Origin',
+    ])
+    .optional(),
+  sortDesc: z.boolean().optional(),
+  keyword: z.string().optional(),
+  after: z.int().optional(),
+  before: z.int().optional(),
+});
+
+/**
+ * Success
+ */
+export const zActivityLogsListResponse = zUseractivityActivityLogsResponse;
+
 export const zUserListQuery = z.object({
   environmentId: z.int().optional(),
 });
@@ -8058,7 +8310,7 @@ export const zUserAdminInitResponse = zPortainerUser;
 /**
  * Success
  */
-export const zCurrentUserInspectResponse = zPortainerUser;
+export const zCurrentUserInspectResponse = zUsersCurrentUserInspectResponse;
 
 export const zWebhookListQuery = z.object({
   filters: z.string().optional(),
@@ -8085,6 +8337,10 @@ export const zWebhookDeletePath = z.object({
 
 export const zWebhookExecutePath = z.object({
   id: z.string(),
+});
+
+export const zWebhookExecuteQuery = z.object({
+  tag: z.string().optional(),
 });
 
 /**

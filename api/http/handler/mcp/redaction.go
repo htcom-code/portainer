@@ -20,6 +20,9 @@ type redactOptions struct {
 	// objects carry the secret in a field named Data without saying that they
 	// are Secrets.
 	secretData bool
+	// environmentOnly covers the values of environment variables and nothing
+	// else, like portainer-mcp does.
+	environmentOnly bool
 }
 
 // redactSecrets replaces secret values in a decoded JSON document, in place.
@@ -32,6 +35,8 @@ type redactOptions struct {
 //     kubectl apply keeps in the last-applied-configuration annotation;
 //   - the credential fields of the Portainer API listed in credentialFields.
 //
+// With environmentOnly only the first applies.
+//
 // Kubernetes valueFrom references and template defaults are not secrets and
 // are kept. It does not look into ConfigMaps, Docker configs, stack files,
 // Helm values, container labels and command lines, logs or anything that is
@@ -41,12 +46,15 @@ type redactOptions struct {
 func redactSecrets(node any, options redactOptions) {
 	switch value := node.(type) {
 	case map[string]any:
-		kind, _ := value["kind"].(string)
+		kind := ""
+		if !options.environmentOnly {
+			kind, _ = value["kind"].(string)
+		}
 
 		switch {
 		case kind == "Secret":
 			redactSecretObject(value)
-		case options.secretData:
+		case options.secretData && !options.environmentOnly:
 			if _, ok := value["Data"].(map[string]any); ok {
 				redactMapValues(value["Data"])
 				redactAppliedConfiguration(value["Annotations"])
@@ -73,13 +81,13 @@ func redactSecrets(node any, options redactOptions) {
 				}
 			case map[string]any:
 				// The tokens with which a node joins a Docker swarm.
-				if key == "JoinTokens" {
+				if key == "JoinTokens" && !options.environmentOnly {
 					redactMapValues(typed)
 
 					continue
 				}
 			case string:
-				if credentialFields[key] && typed != "" {
+				if credentialFields[key] && typed != "" && !options.environmentOnly {
 					value[key] = redactionSentinel
 
 					continue

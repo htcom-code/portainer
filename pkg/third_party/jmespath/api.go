@@ -11,15 +11,20 @@ import (
 // anything is evaluated. The limits are a second line of defence; it stops
 // with the context's error when the context ends.
 //
-// This is the only entry point of this copy of go-jmespath: the upstream
-// functions that evaluate without a bound are removed.
+// Search and SearchAll are the only entry points of this copy of go-jmespath:
+// the upstream functions that evaluate without a bound are removed.
 func Search(ctx context.Context, expression string, data any, limits Limits) (any, error) {
 	return search(ctx, expression, data, limits, true)
 }
 
+// SearchAll is Search for the whole language. The cost of an expression then
+// is not linear in the data: only the limits and the context bound it.
+func SearchAll(ctx context.Context, expression string, data any, limits Limits) (any, error) {
+	return search(ctx, expression, data, limits, false)
+}
+
 // search evaluates an expression; restricted confines it to the subset of
-// subset.go. The whole language is only evaluated by the compliance tests,
-// which show that the interpreter still behaves like upstream.
+// subset.go.
 func search(ctx context.Context, expression string, data any, limits Limits, restricted bool) (result any, err error) {
 	// The interpreter asserts the types of function arguments in places and
 	// panics on an expression it did not expect. For a caller that passes on

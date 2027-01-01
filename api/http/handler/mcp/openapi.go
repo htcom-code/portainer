@@ -24,37 +24,50 @@ const (
 	defsRefPrefix   = "#/$defs/"
 
 	maxToolNameLength = 56
+
+	base64Suffix   = "_base64"
+	filenameSuffix = "_filename"
 )
 
-// Operations that never become tools.
+// Operations that do not become tools. Everything portainer-mcp offers and
+// this edition has becomes one, unless the additional protection is on: a test
+// compares the two lists. What is left out besides has its reason here.
 var (
-	// Protocol upgrades, the login flow (it sets cookies and revokes tokens)
-	// and the callbacks that only an Edge agent can make.
+	// websocket: a tool call cannot carry a connection that is upgraded to
+	// another protocol; a command runs through the exec operations of Docker.
+	// edge_agent: the callbacks that only an Edge agent can make.
 	// mcp_oauth: the consent and connected-application routes of the OAuth
 	// authorization server of this endpoint. A caller of the endpoint must not
 	// approve its own authorization request or manage grants.
-	// useractivity: the audit records are for administrators, not for a model.
-	excludedTags = []string{"websocket", "auth", "edge_agent", "mcp_oauth", "useractivity"}
+	excludedTags = []string{"websocket", "edge_agent", "mcp_oauth"}
 
-	excludedPathPrefixes = []string{"/websocket"}
+	// Not offered by portainer-mcp either.
+	excludedOperationIDs = []string{
+		// The superseded twin of UpdateKubernetesNamespace, which takes the
+		// namespace from the body.
+		"UpdateKubernetesNamespaceDeprecated",
+		// Sends a browser to the identity provider.
+		"OAuthLogin",
+		// Restarts the server that would have to answer.
+		"systemUpgrade",
+		// Returns a kubeconfig with a token that is accepted by the Kubernetes
+		// proxy route for every method and does not expire by default;
+		// kubernetes_proxy gives the same access with the caller's own key.
+		"GetKubernetesConfig",
+		// Returns what the calls to a stack webhook are signed with.
+		"StackWebhookSecret",
+	}
 
-	// Backup takes the offline gate and can run for minutes, restore replaces
-	// the database under the running call and upgrade restarts the server.
-	// None of them can report back through the request that started them.
-	guardedPathPrefixes = []string{"/backup", "/restore", "/system/upgrade"}
+	// With the additional protection, the tools below are withheld as well.
 
-	// UpdateKubernetesNamespaceDeprecated is the superseded twin of
-	// UpdateKubernetesNamespace and takes the namespace from the body;
-	// dropping it keeps the namespace update unambiguous for a model.
-	excludedOperationIDs = []string{"UpdateKubernetesNamespaceDeprecated"}
+	// auth: the login flow sets cookies and revokes tokens.
+	// useractivity: the audit records.
+	// backup: everything the instance knows, in one file.
+	protectedTags = []string{"auth", "useractivity", "backup"}
 
 	// Operations that return, mint or set a credential, or that exist for
-	// callers without one. A tool call must not be a way to obtain access
-	// that outlives or exceeds the settings of the endpoint.
+	// callers without one.
 	credentialOperationIDs = []string{
-		// Returns a kubeconfig with a token that is accepted by the Kubernetes
-		// proxy route for every method and does not expire by default.
-		"GetKubernetesConfig",
 		// Mints an API key.
 		"UserGenerateAPIKey",
 		// Set a password, which is a way into the UI and the whole API;
@@ -68,16 +81,23 @@ var (
 		// Public routes that act on a secret token in the URL, for CI systems.
 		"WebhookInvoke",
 		"WebhookExecute",
-		// Returns what the calls to a stack webhook are signed with.
-		"StackWebhookSecret",
 	}
 
-	// Body fields that are not offered as arguments. The settings handler
-	// and the user handlers refuse them from an in-process request as well.
-	hiddenBodyProperties = map[string][]string{
-		"SettingsUpdate": ProtectedSettingsFields,
-		// What is left of the user update is the name and the preferences.
-		"UserUpdate": {"Password", "NewPassword", "Role"},
+	// portainerMCPNames are the names under which portainer-mcp offers
+	// operations that are named otherwise in this edition's specification, so
+	// that instructions and permissions written for it keep working. An
+	// operation without an ID is listed by its method and path.
+	portainerMCPNames = map[string]string{
+		"BackupS3Execute":                           "BackupToS3",
+		"BackupS3Restore":                           "RestoreFromS3",
+		"BackupS3SettingsInspect":                   "BackupSettingsFetch",
+		"BackupS3SettingsUpdate":                    "UpdateS3Settings",
+		"BackupS3Status":                            "BackupStatusFetch",
+		"GetAllKubernetesApplicationsCount":         "getAllKubernetesApplicationsCount",
+		"WebhookInvoke":                             "StacksWebhookInvoke",
+		"ActivityLogsList":                          "LogsList",
+		"ActivityLogsCSV":                           "LogsCSV",
+		"POST /endpoints/{id}/docker/v2/browse/put": "EndpointDockerBrowsePut",
 	}
 
 	// The stack handlers need the stack's environment in the query although
@@ -93,12 +113,41 @@ const endpointIDDescription = "Environment (endpoint) identifier of the stack. M
 
 var httpMethods = []string{"get", "head", "post", "put", "patch", "delete"}
 
-// ProtectedSettingsFields are the fields of the settings update that a caller
-// of the MCP endpoint may not change: everything by which it could gain
-// access it does not have, or weaken a protection of the instance. The
-// settings handler refuses them from an in-process request, and a test there
-// fails when the payload gains a field that is in neither this list nor its
-// list of harmless fields.
+// endpointSettingsFields are the settings of the MCP endpoint itself. Its
+// callers never change them: they are what an administrator allows the callers
+// to do. portainer-mcp keeps its own settings out of reach as well.
+var endpointSettingsFields = []string{"EnableMCPServer", "MCPSettings"}
+
+// RefusedSettingsFields are the fields of the settings update that a caller of
+// the MCP endpoint may not change, without and with the additional protection.
+// The settings handler refuses them, and they are not offered as arguments.
+func RefusedSettingsFields(restricted bool) []string {
+	if restricted {
+		return ProtectedSettingsFields
+	}
+
+	return endpointSettingsFields
+}
+
+// hiddenBodyProperties returns the body fields of an operation that are not
+// offered as arguments, because its handler refuses them.
+func hiddenBodyProperties(operationID string, protected bool) []string {
+	switch {
+	case operationID == "SettingsUpdate":
+		return RefusedSettingsFields(protected)
+	case operationID == "UserUpdate" && protected:
+		// What is left of the user update is the name and the preferences.
+		return []string{"Password", "NewPassword", "Role"}
+	}
+
+	return nil
+}
+
+// ProtectedSettingsFields are the fields that the additional protection keeps
+// from the callers of the MCP endpoint: everything by which one could gain
+// access it does not have, or weaken a protection of the instance. A test of
+// the settings handler fails when the payload gains a field that is in neither
+// this list nor its list of harmless fields.
 var ProtectedSettingsFields = []string{
 	// The MCP endpoint itself.
 	"EnableMCPServer",
@@ -145,7 +194,8 @@ type argument struct {
 	name     string // name in the tool's input schema
 	integer  bool   // the specification declares an integer
 	wire     string // name on the wire
-	in       string // path, query, header or body
+	in       string // path, query, header, body or form
+	file     bool   // a file of a multipart form
 	required bool
 	explode  bool // query arrays as repeated keys instead of a comma-separated value
 }
@@ -164,6 +214,8 @@ type operation struct {
 	// wholeBody is set when the body is not an object with known properties:
 	// the "body" argument then is the request body itself.
 	wholeBody bool
+	// multipart is set when the body is a multipart form.
+	multipart bool
 }
 
 type specDocument struct {
@@ -196,7 +248,7 @@ type specOperation struct {
 
 // loadOperations turns an OpenAPI 3 document into the operations that are
 // exposed as tools, in a stable order.
-func loadOperations(spec []byte) ([]operation, error) {
+func loadOperations(spec []byte, protected bool) ([]operation, error) {
 	var doc specDocument
 	if err := yaml.Unmarshal(spec, &doc); err != nil {
 		return nil, fmt.Errorf("unable to parse the API specification: %w", err)
@@ -229,11 +281,11 @@ func loadOperations(spec []byte) ([]operation, error) {
 				return nil, fmt.Errorf("unable to parse %s %s: %w", method, path, err)
 			}
 
-			if isExcluded(path, &op) {
+			if isExcluded(&op, protected) {
 				continue
 			}
 
-			prepared, err := prepareOperation(strings.ToUpper(method), path, &op, doc.Components.Schemas)
+			prepared, err := prepareOperation(strings.ToUpper(method), path, &op, doc.Components.Schemas, protected)
 			if err != nil {
 				return nil, fmt.Errorf("%s %s: %w", method, path, err)
 			}
@@ -251,29 +303,16 @@ func loadOperations(spec []byte) ([]operation, error) {
 	return operations, nil
 }
 
-func isExcluded(path string, op *specOperation) bool {
-	if op.Deprecated || slices.Contains(excludedOperationIDs, op.OperationID) || slices.Contains(credentialOperationIDs, op.OperationID) {
+func isExcluded(op *specOperation, protected bool) bool {
+	hasTag := func(tags []string) bool {
+		return slices.ContainsFunc(op.Tags, func(tag string) bool { return slices.Contains(tags, tag) })
+	}
+
+	if slices.Contains(excludedOperationIDs, op.OperationID) || hasTag(excludedTags) {
 		return true
 	}
 
-	// Multipart operations need a file upload, which a tool call cannot carry.
-	if _, ok := op.RequestBody.Content[multipartMediaType]; ok {
-		return true
-	}
-
-	for _, tag := range op.Tags {
-		if slices.Contains(excludedTags, tag) {
-			return true
-		}
-	}
-
-	for _, prefix := range slices.Concat(excludedPathPrefixes, guardedPathPrefixes) {
-		if path == prefix || strings.HasPrefix(path, prefix+"/") {
-			return true
-		}
-	}
-
-	return false
+	return protected && (op.Deprecated || slices.Contains(credentialOperationIDs, op.OperationID) || hasTag(protectedTags))
 }
 
 var nonNameCharacters = regexp.MustCompile(`[^A-Za-z0-9_]+`)
@@ -281,6 +320,10 @@ var nonNameCharacters = regexp.MustCompile(`[^A-Za-z0-9_]+`)
 // toolName is the operation ID, or a name made from the summary for the
 // operations that have none.
 func toolName(op *specOperation, method, path string) string {
+	if name, ok := portainerMCPNames[cmpOr(op.OperationID, method+" "+path)]; ok {
+		return name
+	}
+
 	name := op.OperationID
 	if name == "" {
 		name = op.Summary
@@ -298,7 +341,7 @@ func toolName(op *specOperation, method, path string) string {
 	return name
 }
 
-func prepareOperation(method, path string, op *specOperation, schemas map[string]any) (*operation, error) {
+func prepareOperation(method, path string, op *specOperation, schemas map[string]any, protected bool) (*operation, error) {
 	prepared := &operation{
 		id:          toolName(op, method, path),
 		method:      method,
@@ -321,7 +364,7 @@ func prepareOperation(method, path string, op *specOperation, schemas map[string
 
 		bodyProperties, _ := schema["properties"].(map[string]any)
 		if schema["type"] == "object" && len(bodyProperties) > 0 {
-			hidden := hiddenBodyProperties[op.OperationID]
+			hidden := hiddenBodyProperties(op.OperationID, protected)
 
 			bodyRequired := slices.DeleteFunc(stringSlice(schema["required"]), func(name string) bool { return slices.Contains(hidden, name) })
 
@@ -340,6 +383,10 @@ func prepareOperation(method, path string, op *specOperation, schemas map[string
 			properties[bodyArgument] = convertSchema(body.Schema, schemas, defs)
 			prepared.arguments = append(prepared.arguments, argument{name: bodyArgument, in: "body"})
 		}
+	} else if form, ok := op.RequestBody.Content[multipartMediaType]; ok {
+		prepared.multipart = true
+
+		required = append(required, prepared.addFormArguments(resolveRef(form.Schema, schemas), properties, schemas, defs)...)
 	} else if len(op.RequestBody.Content) > 0 {
 		return nil, errors.New("unsupported request body media type")
 	}
@@ -390,7 +437,7 @@ func prepareOperation(method, path string, op *specOperation, schemas map[string
 		}
 	}
 
-	properties[selectArgument] = map[string]any{"type": "string", "description": selectDescription}
+	properties[selectArgument] = selectSchema(protected)
 
 	sort.Slice(prepared.arguments, func(i, j int) bool { return prepared.arguments[i].name < prepared.arguments[j].name })
 
@@ -413,6 +460,49 @@ func prepareOperation(method, path string, op *specOperation, schemas map[string
 	prepared.schema = encoded
 
 	return prepared, nil
+}
+
+// addFormArguments adds the fields of a multipart form as arguments and returns
+// the names of the required ones. A file is given as text, or as base64 in a
+// second argument.
+func (op *operation) addFormArguments(form, properties, schemas, defs map[string]any) []string {
+	fields, _ := form["properties"].(map[string]any)
+	formRequired := stringSlice(form["required"])
+
+	var required []string
+
+	for name, field := range fields {
+		isRequired := slices.Contains(formRequired, name)
+		arg := argument{name: name, wire: name, in: "form", required: isRequired}
+
+		schema, _ := convertSchema(field, schemas, defs).(map[string]any)
+
+		if schema["format"] == "binary" {
+			description, _ := schema["description"].(string)
+			schema = map[string]any{"type": "string", "description": strings.TrimSpace(description + " Content of the file, as text. For a binary file use " + name + base64Suffix + " instead.")}
+
+			properties[name+base64Suffix] = map[string]any{"type": "string", "description": "Content of the file " + name + ", base64-encoded."}
+			properties[name+filenameSuffix] = map[string]any{"type": "string", "description": "Name of the file " + name + ", if it matters."}
+
+			arg.file = true
+		} else if isRequired {
+			required = append(required, name)
+		}
+
+		properties[name] = schema
+		op.arguments = append(op.arguments, arg)
+	}
+
+	return required
+}
+
+func selectSchema(protected bool) map[string]any {
+	description := selectDescription
+	if protected {
+		description += selectSubsetDescription
+	}
+
+	return map[string]any{"type": "string", "description": description}
 }
 
 func resolveRef(schema map[string]any, schemas map[string]any) map[string]any {
