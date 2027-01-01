@@ -45,7 +45,9 @@ const columns = [
           {states[delivery.state].label}
         </Badge>
         {delivery.error && (
-          <div className="text-muted small break-words">{delivery.error}</div>
+          <div className="text-muted small min-w-52 whitespace-normal [overflow-wrap:anywhere]">
+            {delivery.error}
+          </div>
         )}
         {!!delivery.nextAttemptAt && delivery.attempts > 0 && (
           <div className="text-muted small">
