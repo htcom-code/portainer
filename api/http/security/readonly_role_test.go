@@ -45,6 +45,7 @@ func TestCheckReadOnlyRole(t *testing.T) {
 		{target: "/api/kubernetes/1/configmaps"},
 		{target: "/api/stacks/1"},
 		{target: "/api/stacks/1/webhook_secret", wantErr: ErrReadOnlyCredential},
+		{target: "/api/notifications/webhooks/1/secret", wantErr: ErrReadOnlyCredential},
 	}
 
 	for _, tt := range tests {

@@ -11,6 +11,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	httperrors "github.com/portainer/portainer/api/http/errors"
+	"github.com/portainer/portainer/api/notifications"
 	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/api/publicurl"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -326,8 +327,11 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 	attempt.username = info.Username
 
 	var user *portainer.User
+	isFirstSignIn := false
 	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
-		var err error
+		_, err := tx.OAuthIdentity().IdentityByProviderSubject(provider.ID, info.Subject)
+		isFirstSignIn = tx.IsErrObjectNotFound(err)
+
 		user, err = resolveOAuthUser(tx, provider, info)
 
 		return err
@@ -336,6 +340,15 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 	}
 
 	attempt.setUser(user)
+
+	// Once, and not each time that the user tries again
+	if isFirstSignIn && user.PendingApproval {
+		notifications.FromContext(r.Context()).Publish(
+			notifications.UserAwaitingApproval,
+			"The user "+user.Username+" is waiting for approval",
+			map[string]string{"user": user.Username, "provider": provider.Name},
+		)
+	}
 
 	return handler.writeToken(w, r, user, false, settings)
 }

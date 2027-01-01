@@ -54,8 +54,9 @@ var (
 	// GET routes of Portainer's own API that change stored configuration.
 	ingressControllersPath = regexp.MustCompile(`^/api/kubernetes/[^/]+/(namespaces/[^/]+/)?ingresscontrollers/?$`)
 
-	// The secret with which the calls to the webhook of a stack are signed.
-	webhookSecretPath = regexp.MustCompile(`^/api/stacks/[^/]+/webhook_secret/?$`)
+	// The secrets with which the calls to the webhook of a stack, and those of a
+	// notification webhook, are signed.
+	webhookSecretPath = regexp.MustCompile(`^/api/(stacks/[^/]+/webhook_secret|notifications/webhooks/[^/]+/secret)/?$`)
 
 	// Secrets in Portainer's own API. How many there are is not secret.
 	kubernetesSecretsPath = regexp.MustCompile(`^/api/kubernetes/[^/]+/(namespaces/[^/]+/)?secrets(/.*)?$`)

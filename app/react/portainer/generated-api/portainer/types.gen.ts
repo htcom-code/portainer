@@ -2315,6 +2315,106 @@ export type MotdMotd = {
   Title?: string;
 };
 
+export type NotificationsDelivery = {
+  attempts?: number;
+  error?: string;
+  eventId?: number;
+  eventType?: string;
+  id?: number;
+  /**
+   * Unix time in seconds of the last attempt
+   */
+  lastAttemptAt?: number;
+  /**
+   * Unix time in seconds, 0 if there is no further attempt
+   */
+  nextAttemptAt?: number;
+  state?: 'pending' | 'sent' | 'failed' | 'skipped';
+  /**
+   * Target is email, or the ID of a webhook
+   */
+  target?: string;
+  targetName?: string;
+  /**
+   * Unix time in seconds of the event
+   */
+  timestamp?: number;
+};
+
+export const NotificationsDeliveryState = {
+  /**
+   * DeliveryPending
+   */
+  DELIVERY_PENDING: 'pending',
+  /**
+   * DeliverySent
+   */
+  DELIVERY_SENT: 'sent',
+  /**
+   * DeliveryFailed
+   */
+  DELIVERY_FAILED: 'failed',
+  /**
+   * DeliverySkipped
+   */
+  DELIVERY_SKIPPED: 'skipped',
+} as const;
+
+export type NotificationsDeliveryState =
+  (typeof NotificationsDeliveryState)[keyof typeof NotificationsDeliveryState];
+
+export type NotificationsEvent = {
+  /**
+   * More about the event. The keys depend on the type
+   */
+  details?: {
+    [key: string]: string;
+  };
+  /**
+   * ID grows with every event, and is never used again
+   */
+  id?: number;
+  /**
+   * One sentence for people
+   */
+  summary?: string;
+  /**
+   * Unix time in seconds
+   */
+  timestamp?: number;
+  type?: string;
+};
+
+export type NotificationsTestResult = {
+  error?: string;
+  /**
+   * Time that it took
+   */
+  milliseconds?: number;
+  ok?: boolean;
+  /**
+   * Step that failed: connect, tls, auth, sender, recipient or send
+   */
+  step?: 'connect' | 'tls' | 'auth' | 'sender' | 'recipient' | 'send';
+};
+
+export type NotificationsSecretResponse = {
+  /**
+   * Secret that signs the calls of the webhook, and with which its receiver reads events
+   */
+  secret?: string;
+};
+
+export type NotificationsSettingsResponse = {
+  email?: PortainerNotificationEmail;
+  failedSignIns?: PortainerNotificationFailedSignIns;
+  /**
+   * Whether a password of the mail server is saved
+   */
+  hasEmailPassword?: boolean;
+  webhooks?: Array<PortainerNotificationWebhook>;
+};
+
 export const Oauth2AuthStyle = {
   /**
    * AuthStyleAutoDetect
@@ -3486,6 +3586,76 @@ export const PortainerMembershipRole = {
 
 export type PortainerMembershipRole =
   (typeof PortainerMembershipRole)[keyof typeof PortainerMembershipRole];
+
+export type PortainerNotificationEmail = {
+  /**
+   * Nothing is sent when it is off. The other values are kept
+   */
+  enabled?: boolean;
+  events?: Array<string>;
+  /**
+   * Address of the sender
+   */
+  fromAddress?: string;
+  /**
+   * Name of the sender
+   */
+  fromName?: string;
+  host?: string;
+  /**
+   * It is never returned, and an update without it keeps it
+   */
+  password?: string;
+  port?: number;
+  recipients?: Array<string>;
+  /**
+   * starttls requires STARTTLS, ssl is TLS from the start, and auto uses STARTTLS
+   * if the server offers it and no encryption otherwise
+   */
+  security?: 'starttls' | 'ssl' | 'auto';
+  /**
+   * Empty for a server without sign-in
+   */
+  username?: string;
+};
+
+export type PortainerNotificationFailedSignIns = {
+  /**
+   * Number of failed sign-ins
+   */
+  count?: number;
+  /**
+   * Time in which they happen, in minutes
+   */
+  minutes?: number;
+};
+
+export type PortainerNotificationSettings = {
+  email?: PortainerNotificationEmail;
+  failedSignIns?: PortainerNotificationFailedSignIns;
+  webhooks?: Array<PortainerNotificationWebhook>;
+};
+
+export type PortainerNotificationWebhook = {
+  enabled?: boolean;
+  events?: Array<string>;
+  /**
+   * reference sends where to read the event, full also the event itself, and slack
+   * and teams a message for these services
+   */
+  format?: 'reference' | 'full' | 'slack' | 'teams';
+  /**
+   * Set by the server
+   */
+  id?: string;
+  name?: string;
+  /**
+   * Signs the calls, and is the key to read the events. It is set by the server and
+   * only returned by a request of its own
+   */
+  secret?: string;
+  url?: string;
+};
 
 export type PortainerOAuthProvider = {
   AccessTokenURI?: string;
@@ -23352,6 +23522,475 @@ export type MotdResponses = {
 };
 
 export type MotdResponse = MotdResponses[keyof MotdResponses];
+
+export type NotificationDeliveriesListData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/notifications/deliveries';
+};
+
+export type NotificationDeliveriesListErrors = {
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationDeliveriesListResponses = {
+  /**
+   * Success
+   */
+  200: Array<NotificationsDelivery>;
+};
+
+export type NotificationDeliveriesListResponse =
+  NotificationDeliveriesListResponses[keyof NotificationDeliveriesListResponses];
+
+export type NotificationDeliveryRetryData = {
+  body?: never;
+  path: {
+    /**
+     * Delivery identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/notifications/deliveries/{id}/retry';
+};
+
+export type NotificationDeliveryRetryErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Delivery not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationDeliveryRetryResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type NotificationDeliveryRetryResponse =
+  NotificationDeliveryRetryResponses[keyof NotificationDeliveryRetryResponses];
+
+export type NotificationEmailTestData = {
+  /**
+   * E-mail settings
+   */
+  body: PortainerNotificationEmail;
+  path?: never;
+  query?: never;
+  url: '/notifications/email/test';
+};
+
+export type NotificationEmailTestErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationEmailTestResponses = {
+  /**
+   * Success
+   */
+  200: NotificationsTestResult;
+};
+
+export type NotificationEmailTestResponse =
+  NotificationEmailTestResponses[keyof NotificationEmailTestResponses];
+
+export type NotificationEventsListData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Only events with a larger ID
+     */
+    after?: number;
+    /**
+     * Number of events, at most 1000
+     */
+    limit?: number;
+  };
+  url: '/notifications/events';
+};
+
+export type NotificationEventsListErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationEventsListResponses = {
+  /**
+   * Success
+   */
+  200: Array<NotificationsEvent>;
+};
+
+export type NotificationEventsListResponse =
+  NotificationEventsListResponses[keyof NotificationEventsListResponses];
+
+export type NotificationEventInspectData = {
+  body?: never;
+  path: {
+    /**
+     * Event identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/notifications/events/{id}';
+};
+
+export type NotificationEventInspectErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Event not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationEventInspectResponses = {
+  /**
+   * Success
+   */
+  200: NotificationsEvent;
+};
+
+export type NotificationEventInspectResponse =
+  NotificationEventInspectResponses[keyof NotificationEventInspectResponses];
+
+export type NotificationSettingsInspectData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/notifications/settings';
+};
+
+export type NotificationSettingsInspectErrors = {
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationSettingsInspectResponses = {
+  /**
+   * Success
+   */
+  200: NotificationsSettingsResponse;
+};
+
+export type NotificationSettingsInspectResponse =
+  NotificationSettingsInspectResponses[keyof NotificationSettingsInspectResponses];
+
+export type NotificationSettingsUpdateData = {
+  /**
+   * Settings
+   */
+  body: PortainerNotificationSettings;
+  path?: never;
+  query?: never;
+  url: '/notifications/settings';
+};
+
+export type NotificationSettingsUpdateErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationSettingsUpdateResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type NotificationSettingsUpdateResponse =
+  NotificationSettingsUpdateResponses[keyof NotificationSettingsUpdateResponses];
+
+export type NotificationWebhookEventsListData = {
+  body?: never;
+  headers: {
+    /**
+     * Secret of the webhook
+     */
+    'X-Webhook-Secret': string;
+  };
+  path: {
+    /**
+     * Webhook identifier
+     */
+    id: string;
+  };
+  query?: {
+    /**
+     * Only events with a larger ID
+     */
+    after?: number;
+    /**
+     * Number of events, at most 1000
+     */
+    limit?: number;
+  };
+  url: '/notifications/webhooks/{id}/events';
+};
+
+export type NotificationWebhookEventsListErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Wrong secret, or the webhook does not exist or is off
+   */
+  403: unknown;
+  /**
+   * Too many requests
+   */
+  429: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationWebhookEventsListResponses = {
+  /**
+   * Success
+   */
+  200: Array<NotificationsEvent>;
+};
+
+export type NotificationWebhookEventsListResponse =
+  NotificationWebhookEventsListResponses[keyof NotificationWebhookEventsListResponses];
+
+export type NotificationWebhookEventInspectData = {
+  body?: never;
+  headers: {
+    /**
+     * Secret of the webhook
+     */
+    'X-Webhook-Secret': string;
+  };
+  path: {
+    /**
+     * Webhook identifier
+     */
+    id: string;
+    /**
+     * Event identifier
+     */
+    eventId: number;
+  };
+  query?: never;
+  url: '/notifications/webhooks/{id}/events/{eventId}';
+};
+
+export type NotificationWebhookEventInspectErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Wrong secret, or the webhook does not exist or is off
+   */
+  403: unknown;
+  /**
+   * Event not found, or the webhook is not set to it
+   */
+  404: unknown;
+  /**
+   * Too many requests
+   */
+  429: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationWebhookEventInspectResponses = {
+  /**
+   * Success
+   */
+  200: NotificationsEvent;
+};
+
+export type NotificationWebhookEventInspectResponse =
+  NotificationWebhookEventInspectResponses[keyof NotificationWebhookEventInspectResponses];
+
+export type NotificationWebhookSecretData = {
+  body?: never;
+  path: {
+    /**
+     * Webhook identifier
+     */
+    id: string;
+  };
+  query?: never;
+  url: '/notifications/webhooks/{id}/secret';
+};
+
+export type NotificationWebhookSecretErrors = {
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Webhook not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationWebhookSecretResponses = {
+  /**
+   * Success
+   */
+  200: NotificationsSecretResponse;
+};
+
+export type NotificationWebhookSecretResponse =
+  NotificationWebhookSecretResponses[keyof NotificationWebhookSecretResponses];
+
+export type NotificationWebhookSecretRenewData = {
+  body?: never;
+  path: {
+    /**
+     * Webhook identifier
+     */
+    id: string;
+  };
+  query?: never;
+  url: '/notifications/webhooks/{id}/secret';
+};
+
+export type NotificationWebhookSecretRenewErrors = {
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Webhook not found
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationWebhookSecretRenewResponses = {
+  /**
+   * Success
+   */
+  200: NotificationsSecretResponse;
+};
+
+export type NotificationWebhookSecretRenewResponse =
+  NotificationWebhookSecretRenewResponses[keyof NotificationWebhookSecretRenewResponses];
+
+export type NotificationWebhookTestData = {
+  /**
+   * Webhook
+   */
+  body: PortainerNotificationWebhook;
+  path?: never;
+  query?: never;
+  url: '/notifications/webhooks/test';
+};
+
+export type NotificationWebhookTestErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type NotificationWebhookTestResponses = {
+  /**
+   * Success
+   */
+  200: NotificationsTestResult;
+};
+
+export type NotificationWebhookTestResponse =
+  NotificationWebhookTestResponses[keyof NotificationWebhookTestResponses];
 
 export type McpoAuthConsentInspectData = {
   body?: never;

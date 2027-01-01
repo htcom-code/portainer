@@ -56,6 +56,12 @@ var (
 		"GetKubernetesConfig",
 		// Returns what the calls to a stack webhook are signed with.
 		"StackWebhookSecret",
+		// Return what the calls of a notification webhook are signed with.
+		"NotificationWebhookSecret",
+		"NotificationWebhookSecretRenew",
+		// Need that secret in a header; the same events have tools of their own.
+		"NotificationWebhookEventsList",
+		"NotificationWebhookEventInspect",
 	}
 
 	// With the additional protection, the tools below are withheld as well.
@@ -78,6 +84,14 @@ var (
 		"UserAdminInit",
 		// Mints the key that edge agents use to register themselves; public.
 		"EndpointCreateGlobalKey",
+		// Set the password of the mail server, and where events and the saved
+		// password are sent to.
+		"NotificationSettingsUpdate",
+		// Contains the addresses of the webhooks. For Slack and Teams, who knows the address
+		// can post.
+		"NotificationSettingsInspect",
+		"NotificationEmailTest",
+		"NotificationWebhookTest",
 		// Public routes that act on a secret token in the URL, for CI systems.
 		"WebhookInvoke",
 		"WebhookExecute",

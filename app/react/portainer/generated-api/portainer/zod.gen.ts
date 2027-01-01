@@ -923,6 +923,48 @@ export const zMotdMotd = z.object({
   Title: z.string().optional(),
 });
 
+export const zNotificationsDelivery = z.object({
+  attempts: z.int().optional(),
+  error: z.string().optional(),
+  eventId: z.int().optional(),
+  eventType: z.string().optional(),
+  id: z.int().optional(),
+  lastAttemptAt: z.int().optional(),
+  nextAttemptAt: z.int().optional(),
+  state: z.enum(['pending', 'sent', 'failed', 'skipped']).optional(),
+  target: z.string().optional(),
+  targetName: z.string().optional(),
+  timestamp: z.int().optional(),
+});
+
+export const zNotificationsDeliveryState = z.enum([
+  'pending',
+  'sent',
+  'failed',
+  'skipped',
+]);
+
+export const zNotificationsEvent = z.object({
+  details: z.record(z.string(), z.string()).optional(),
+  id: z.int().optional(),
+  summary: z.string().optional(),
+  timestamp: z.int().optional(),
+  type: z.string().optional(),
+});
+
+export const zNotificationsTestResult = z.object({
+  error: z.string().optional(),
+  milliseconds: z.int().optional(),
+  ok: z.boolean().optional(),
+  step: z
+    .enum(['connect', 'tls', 'auth', 'sender', 'recipient', 'send'])
+    .optional(),
+});
+
+export const zNotificationsSecretResponse = z.object({
+  secret: z.string().optional(),
+});
+
 export const zOauth2AuthStyle = z.union([
   z.literal(0),
   z.literal(1),
@@ -1348,6 +1390,47 @@ export const zPortainerMembershipRole = z.union([
   z.literal(1),
   z.literal(2),
 ]);
+
+export const zPortainerNotificationEmail = z.object({
+  enabled: z.boolean().optional(),
+  events: z.array(z.string()).optional(),
+  fromAddress: z.string().optional(),
+  fromName: z.string().optional(),
+  host: z.string().optional(),
+  password: z.string().optional(),
+  port: z.int().optional(),
+  recipients: z.array(z.string()).optional(),
+  security: z.enum(['starttls', 'ssl', 'auto']).optional(),
+  username: z.string().optional(),
+});
+
+export const zPortainerNotificationFailedSignIns = z.object({
+  count: z.int().optional(),
+  minutes: z.int().optional(),
+});
+
+export const zPortainerNotificationWebhook = z.object({
+  enabled: z.boolean().optional(),
+  events: z.array(z.string()).optional(),
+  format: z.enum(['reference', 'full', 'slack', 'teams']).optional(),
+  id: z.string().optional(),
+  name: z.string().optional(),
+  secret: z.string().optional(),
+  url: z.string().optional(),
+});
+
+export const zNotificationsSettingsResponse = z.object({
+  email: zPortainerNotificationEmail.optional(),
+  failedSignIns: zPortainerNotificationFailedSignIns.optional(),
+  hasEmailPassword: z.boolean().optional(),
+  webhooks: z.array(zPortainerNotificationWebhook).optional(),
+});
+
+export const zPortainerNotificationSettings = z.object({
+  email: zPortainerNotificationEmail.optional(),
+  failedSignIns: zPortainerNotificationFailedSignIns.optional(),
+  webhooks: z.array(zPortainerNotificationWebhook).optional(),
+});
 
 export const zPortainerOAuthProviderKind = z.enum([
   'google',
@@ -7380,6 +7463,129 @@ export const zLdapCheckResponse = z.void();
  * OK
  */
 export const zMotdResponse = zMotdMotd;
+
+/**
+ * Success
+ */
+export const zNotificationDeliveriesListResponse = z.array(
+  zNotificationsDelivery
+);
+
+export const zNotificationDeliveryRetryPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Success
+ */
+export const zNotificationDeliveryRetryResponse = z.void();
+
+/**
+ * E-mail settings
+ */
+export const zNotificationEmailTestBody = zPortainerNotificationEmail;
+
+/**
+ * Success
+ */
+export const zNotificationEmailTestResponse = zNotificationsTestResult;
+
+export const zNotificationEventsListQuery = z.object({
+  after: z.int().optional(),
+  limit: z.int().optional(),
+});
+
+/**
+ * Success
+ */
+export const zNotificationEventsListResponse = z.array(zNotificationsEvent);
+
+export const zNotificationEventInspectPath = z.object({
+  id: z.int(),
+});
+
+/**
+ * Success
+ */
+export const zNotificationEventInspectResponse = zNotificationsEvent;
+
+/**
+ * Success
+ */
+export const zNotificationSettingsInspectResponse =
+  zNotificationsSettingsResponse;
+
+/**
+ * Settings
+ */
+export const zNotificationSettingsUpdateBody = zPortainerNotificationSettings;
+
+/**
+ * Success
+ */
+export const zNotificationSettingsUpdateResponse = z.void();
+
+export const zNotificationWebhookEventsListHeaders = z.object({
+  'X-Webhook-Secret': z.string(),
+});
+
+export const zNotificationWebhookEventsListPath = z.object({
+  id: z.string(),
+});
+
+export const zNotificationWebhookEventsListQuery = z.object({
+  after: z.int().optional(),
+  limit: z.int().optional(),
+});
+
+/**
+ * Success
+ */
+export const zNotificationWebhookEventsListResponse =
+  z.array(zNotificationsEvent);
+
+export const zNotificationWebhookEventInspectHeaders = z.object({
+  'X-Webhook-Secret': z.string(),
+});
+
+export const zNotificationWebhookEventInspectPath = z.object({
+  id: z.string(),
+  eventId: z.int(),
+});
+
+/**
+ * Success
+ */
+export const zNotificationWebhookEventInspectResponse = zNotificationsEvent;
+
+export const zNotificationWebhookSecretPath = z.object({
+  id: z.string(),
+});
+
+/**
+ * Success
+ */
+export const zNotificationWebhookSecretResponse = zNotificationsSecretResponse;
+
+export const zNotificationWebhookSecretRenewPath = z.object({
+  id: z.string(),
+});
+
+/**
+ * Success
+ */
+export const zNotificationWebhookSecretRenewResponse =
+  zNotificationsSecretResponse;
+
+/**
+ * Webhook
+ */
+export const zNotificationWebhookTestBody = zPortainerNotificationWebhook;
+
+/**
+ * Success
+ */
+export const zNotificationWebhookTestResponse = zNotificationsTestResult;
 
 export const zMcpoAuthConsentInspectQuery = z.object({
   request: z.string(),

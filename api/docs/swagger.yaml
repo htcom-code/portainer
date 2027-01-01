@@ -3365,6 +3365,137 @@ definitions:
       Title:
         type: string
     type: object
+  notifications.Delivery:
+    properties:
+      attempts:
+        example: 1
+        type: integer
+      error:
+        example: the webhook answered with the status 503
+        type: string
+      eventId:
+        example: 12
+        type: integer
+      eventType:
+        example: redeploy.failed
+        type: string
+      id:
+        example: 31
+        type: integer
+      lastAttemptAt:
+        description: Unix time in seconds of the last attempt
+        example: 1798761601
+        type: integer
+      nextAttemptAt:
+        description: Unix time in seconds, 0 if there is no further attempt
+        example: 1798761660
+        type: integer
+      state:
+        allOf:
+        - $ref: '#/definitions/notifications.DeliveryState'
+        enum:
+        - pending
+        - sent
+        - failed
+        - skipped
+        example: sent
+      target:
+        description: Target is email, or the ID of a webhook
+        example: email
+        type: string
+      targetName:
+        example: E-mail
+        type: string
+      timestamp:
+        description: Unix time in seconds of the event
+        example: 1798761600
+        type: integer
+    type: object
+  notifications.DeliveryState:
+    enum:
+    - pending
+    - sent
+    - failed
+    - skipped
+    type: string
+    x-enum-varnames:
+    - DeliveryPending
+    - DeliverySent
+    - DeliveryFailed
+    - DeliverySkipped
+  notifications.Event:
+    properties:
+      details:
+        additionalProperties:
+          type: string
+        description: More about the event. The keys depend on the type
+        example:
+          environment: production
+          stack: web
+        type: object
+      id:
+        description: ID grows with every event, and is never used again
+        example: 12
+        type: integer
+      summary:
+        description: One sentence for people
+        example: The automatic redeployment of web failed
+        type: string
+      timestamp:
+        description: Unix time in seconds
+        example: 1798761600
+        type: integer
+      type:
+        example: redeploy.failed
+        type: string
+    type: object
+  notifications.TestResult:
+    properties:
+      error:
+        example: the mail server did not accept the user or the password
+        type: string
+      milliseconds:
+        description: Time that it took
+        example: 412
+        type: integer
+      ok:
+        example: false
+        type: boolean
+      step:
+        description: 'Step that failed: connect, tls, auth, sender, recipient or send'
+        enum:
+        - connect
+        - tls
+        - auth
+        - sender
+        - recipient
+        - send
+        example: auth
+        type: string
+    type: object
+  notifications.secretResponse:
+    properties:
+      secret:
+        description: Secret that signs the calls of the webhook, and with which its
+          receiver reads events
+        example: Q3M5Z...
+        type: string
+    type: object
+  notifications.settingsResponse:
+    properties:
+      email:
+        $ref: '#/definitions/portainer.NotificationEmail'
+      failedSignIns:
+        $ref: '#/definitions/portainer.NotificationFailedSignIns'
+      hasEmailPassword:
+        description: Whether a password of the mail server is saved
+        example: true
+        type: boolean
+      webhooks:
+        items:
+          $ref: '#/definitions/portainer.NotificationWebhook'
+        type: array
+    type: object
   oauth2.AuthStyle:
     enum:
     - 0
@@ -4784,6 +4915,116 @@ definitions:
     - _
     - TeamLeader
     - TeamMember
+  portainer.NotificationEmail:
+    properties:
+      enabled:
+        description: Nothing is sent when it is off. The other values are kept
+        example: true
+        type: boolean
+      events:
+        example:
+        - backup.failed
+        items:
+          type: string
+        type: array
+      fromAddress:
+        description: Address of the sender
+        example: portainer@example.com
+        type: string
+      fromName:
+        description: Name of the sender
+        example: Portainer
+        type: string
+      host:
+        example: smtp.example.com
+        type: string
+      password:
+        description: It is never returned, and an update without it keeps it
+        type: string
+      port:
+        example: 587
+        type: integer
+      recipients:
+        example:
+        - ops@example.com
+        items:
+          type: string
+        type: array
+      security:
+        description: |-
+          starttls requires STARTTLS, ssl is TLS from the start, and auto uses STARTTLS
+          if the server offers it and no encryption otherwise
+        enum:
+        - starttls
+        - ssl
+        - auto
+        example: starttls
+        type: string
+      username:
+        description: Empty for a server without sign-in
+        example: portainer
+        type: string
+    type: object
+  portainer.NotificationFailedSignIns:
+    properties:
+      count:
+        description: Number of failed sign-ins
+        example: 10
+        type: integer
+      minutes:
+        description: Time in which they happen, in minutes
+        example: 5
+        type: integer
+    type: object
+  portainer.NotificationSettings:
+    properties:
+      email:
+        $ref: '#/definitions/portainer.NotificationEmail'
+      failedSignIns:
+        $ref: '#/definitions/portainer.NotificationFailedSignIns'
+      webhooks:
+        items:
+          $ref: '#/definitions/portainer.NotificationWebhook'
+        type: array
+    type: object
+  portainer.NotificationWebhook:
+    properties:
+      enabled:
+        example: true
+        type: boolean
+      events:
+        example:
+        - redeploy.failed
+        items:
+          type: string
+        type: array
+      format:
+        description: |-
+          reference sends where to read the event, full also the event itself, and slack
+          and teams a message for these services
+        enum:
+        - reference
+        - full
+        - slack
+        - teams
+        example: reference
+        type: string
+      id:
+        description: Set by the server
+        example: 5b2f9f0e-8f0c-4a57-9a53-0f5b1a3b6c1d
+        type: string
+      name:
+        example: Operations
+        type: string
+      secret:
+        description: |-
+          Signs the calls, and is the key to read the events. It is set by the server and
+          only returned by a request of its own
+        type: string
+      url:
+        example: https://hooks.example.com/portainer
+        type: string
+    type: object
   portainer.OAuthProvider:
     properties:
       AccessTokenURI:
@@ -24725,6 +24966,395 @@ paths:
       summary: fetches the message of the day
       tags:
       - motd
+  /notifications/deliveries:
+    get:
+      description: |-
+        List the newest 200 deliveries of events by e-mail and to webhooks, newest first.
+        **Access policy**: administrator
+      operationId: NotificationDeliveriesList
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            items:
+              $ref: '#/definitions/notifications.Delivery'
+            type: array
+        "403":
+          description: Permission denied
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: List deliveries
+      tags:
+      - notifications
+  /notifications/deliveries/{id}/retry:
+    post:
+      description: |-
+        Send a delivery again that failed or was skipped.
+        **Access policy**: administrator
+      operationId: NotificationDeliveryRetry
+      parameters:
+      - description: Delivery identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: Success
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Delivery not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Send a failed delivery again
+      tags:
+      - notifications
+  /notifications/email/test:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Send a message to the recipients with the given settings, which are not saved. An empty password stands for the saved one. The status is 200 even if the message could not be sent; the response tells at which step it failed.
+        **Access policy**: administrator
+      operationId: NotificationEmailTest
+      parameters:
+      - description: E-mail settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/portainer.NotificationEmail'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/notifications.TestResult'
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Send a test e-mail
+      tags:
+      - notifications
+  /notifications/events:
+    get:
+      description: |-
+        List what happened in Portainer, oldest first. To read all events, ask again with after set to the last ID until the list is empty. Events are kept for 90 days.
+        **Access policy**: administrator
+      operationId: NotificationEventsList
+      parameters:
+      - description: Only events with a larger ID
+        in: query
+        name: after
+        type: integer
+      - description: Number of events, at most 1000
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            items:
+              $ref: '#/definitions/notifications.Event'
+            type: array
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: List events
+      tags:
+      - notifications
+  /notifications/events/{id}:
+    get:
+      description: '**Access policy**: administrator'
+      operationId: NotificationEventInspect
+      parameters:
+      - description: Event identifier
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/notifications.Event'
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "404":
+          description: Event not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Get an event
+      tags:
+      - notifications
+  /notifications/settings:
+    get:
+      description: |-
+        Get where events are sent to. The password of the mail server and the secrets of the webhooks are left out.
+        **Access policy**: administrator
+      operationId: NotificationSettingsInspect
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/notifications.settingsResponse'
+        "403":
+          description: Permission denied
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Get the notification settings
+      tags:
+      - notifications
+    put:
+      consumes:
+      - application/json
+      description: |-
+        Replace where events are sent to. An empty password keeps the saved one. A webhook without ID is a new one and gets its ID and secret from the server. With e-mail on, a mail server that changed is connected to first, and the settings are only saved if it accepts that.
+        **Access policy**: administrator
+      operationId: NotificationSettingsUpdate
+      parameters:
+      - description: Settings
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/portainer.NotificationSettings'
+      responses:
+        "204":
+          description: Success
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Update the notification settings
+      tags:
+      - notifications
+  /notifications/webhooks/{id}/events:
+    get:
+      description: |-
+        For the receiver of a webhook, which needs no account of Portainer. Lists the events that the webhook is set to, oldest first. To catch up on missed calls, ask with after set to the last known ID.
+        **Access policy**: public, with the secret of the webhook in the header X-Webhook-Secret
+      operationId: NotificationWebhookEventsList
+      parameters:
+      - description: Webhook identifier
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Secret of the webhook
+        in: header
+        name: X-Webhook-Secret
+        required: true
+        type: string
+      - description: Only events with a larger ID
+        in: query
+        name: after
+        type: integer
+      - description: Number of events, at most 1000
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            items:
+              $ref: '#/definitions/notifications.Event'
+            type: array
+        "400":
+          description: Invalid request
+        "403":
+          description: Wrong secret, or the webhook does not exist or is off
+        "429":
+          description: Too many requests
+        "500":
+          description: Server error
+      summary: List the events of a webhook
+      tags:
+      - notifications
+  /notifications/webhooks/{id}/events/{eventId}:
+    get:
+      description: |-
+        For the receiver of a webhook, which needs no account of Portainer. The calls of the webhook contain the address of this request.
+        **Access policy**: public, with the secret of the webhook in the header X-Webhook-Secret
+      operationId: NotificationWebhookEventInspect
+      parameters:
+      - description: Webhook identifier
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Event identifier
+        in: path
+        name: eventId
+        required: true
+        type: integer
+      - description: Secret of the webhook
+        in: header
+        name: X-Webhook-Secret
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/notifications.Event'
+        "400":
+          description: Invalid request
+        "403":
+          description: Wrong secret, or the webhook does not exist or is off
+        "404":
+          description: Event not found, or the webhook is not set to it
+        "429":
+          description: Too many requests
+        "500":
+          description: Server error
+      summary: Get an event of a webhook
+      tags:
+      - notifications
+  /notifications/webhooks/{id}/secret:
+    get:
+      description: |-
+        Get the secret with which the calls are signed in the header X-Hub-Signature-256, and with which the receiver reads events. Not available through the MCP endpoint.
+        **Access policy**: administrator
+      operationId: NotificationWebhookSecret
+      parameters:
+      - description: Webhook identifier
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/notifications.secretResponse'
+        "403":
+          description: Permission denied
+        "404":
+          description: Webhook not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Get the secret of a notification webhook
+      tags:
+      - notifications
+    post:
+      description: |-
+        The old secret stops working at once. Not available through the MCP endpoint.
+        **Access policy**: administrator
+      operationId: NotificationWebhookSecretRenew
+      parameters:
+      - description: Webhook identifier
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/notifications.secretResponse'
+        "403":
+          description: Permission denied
+        "404":
+          description: Webhook not found
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Replace the secret of a notification webhook
+      tags:
+      - notifications
+  /notifications/webhooks/test:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Call a webhook with the given settings, which are not saved. The status is 200 even if the call failed; the response tells why.
+        **Access policy**: administrator
+      operationId: NotificationWebhookTest
+      parameters:
+      - description: Webhook
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/portainer.NotificationWebhook'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Success
+          schema:
+            $ref: '#/definitions/notifications.TestResult'
+        "400":
+          description: Invalid request
+        "403":
+          description: Permission denied
+        "500":
+          description: Server error
+      security:
+      - ApiKeyAuth: []
+      - jwt: []
+      summary: Send a test call to a webhook
+      tags:
+      - notifications
   /oauth/consent:
     get:
       description: |-
@@ -28200,6 +28830,7 @@ x-tagGroups:
   - backup
   - ldap
   - motd
+  - notifications
   - settings
   - status
   - system

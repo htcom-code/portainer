@@ -467,6 +467,16 @@ angular
         },
       };
 
+      var settingsNotifications = {
+        name: 'portainer.settings.notifications',
+        url: '/notifications',
+        views: {
+          'content@': {
+            component: 'settingsNotificationsView',
+          },
+        },
+      };
+
       var tags = {
         name: 'portainer.tags',
         url: '/tags',
@@ -536,6 +546,7 @@ angular
       $stateRegistryProvider.register(settingsAuthentication);
       $stateRegistryProvider.register(settingsEdgeCompute);
       $stateRegistryProvider.register(settingsMcp);
+      $stateRegistryProvider.register(settingsNotifications);
       $stateRegistryProvider.register(tags);
       $stateRegistryProvider.register(users);
       $stateRegistryProvider.register(user);

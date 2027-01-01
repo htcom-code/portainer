@@ -174,6 +174,13 @@ var readOnlyRoutes = map[string]routeClass{
 	"/api/backup/s3/settings":                                                     read, // says only whether the secrets are set
 	"/api/backup/s3/status":                                                       read,
 	"/api/settings":                                                               read,
+	"/api/notifications/deliveries":                                               read,
+	"/api/notifications/events":                                                   read,
+	"/api/notifications/events/{id}":                                              read,
+	"/api/notifications/settings":                                                 read,       // without the password and the secrets
+	"/api/notifications/webhooks/{id}/events":                                     public,     // needs the secret of the webhook
+	"/api/notifications/webhooks/{id}/events/{eventId}":                           public,     // needs the secret of the webhook
+	"/api/notifications/webhooks/{id}/secret":                                     credential, // signs the calls, and reads the events
 	"/api/settings/public":                                                        public,
 	"/api/ssl":                                                                    read,
 	"/api/stacks":                                                                 read,

@@ -43,6 +43,7 @@ import (
 	kubecli "github.com/portainer/portainer/api/kubernetes/cli"
 	"github.com/portainer/portainer/api/ldap"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/notifications"
 	"github.com/portainer/portainer/api/oauth"
 	"github.com/portainer/portainer/api/pendingactions"
 	"github.com/portainer/portainer/api/pendingactions/actions"
@@ -199,6 +200,20 @@ func initAuditService(ctx context.Context, dataStore dataservices.DataStore, dat
 	return service
 }
 
+// initNotificationService opens the database of the notifications and sends events for as
+// long as ctx is active.
+func initNotificationService(ctx context.Context, dataStore dataservices.DataStore, dataPath string, encryptionKey []byte) *notifications.Service {
+	service, err := notifications.Open(dataPath, encryptionKey, dataStore)
+	if err != nil {
+		log.Error().Err(err).Msg("failed to open the notification database, no events are sent")
+		return nil
+	}
+
+	go service.Run(ctx)
+
+	return service
+}
+
 func auditRetention(dataStore dataservices.DataStore) (time.Duration, error) {
 	var days int
 
@@ -267,7 +282,7 @@ func initSnapshotService(
 	dockerClientFactory *dockerclient.ClientFactory,
 	kubernetesClientFactory *kubecli.ClientFactory,
 	pendingActionsService *pendingactions.PendingActionsService,
-) (portainer.SnapshotService, error) {
+) (*snapshot.Service, error) {
 	dockerSnapshotter := docker.NewSnapshotter(dockerClientFactory)
 	kubernetesSnapshotter := kubernetes.NewSnapshotter(kubernetesClientFactory)
 
@@ -558,6 +573,9 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		log.Fatal().Err(err).Msg("failed initializing snapshot service")
 	}
 
+	notificationService := initNotificationService(shutdownCtx, dataStore, *flags.Data, encryptionKey)
+
+	snapshotService.OnResult(notificationService.ObserveEnvironment)
 	snapshotService.Start(shutdownCtx)
 
 	proxyManager.NewProxyFactory(dataStore, signatureService, reverseTunnelService, dockerClientFactory, kubernetesClientFactory, kubernetesTokenCacheManager, gitService, snapshotService, jwtService)
@@ -635,6 +653,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 	sourceScheduler := scheduling.NewSourceScheduler(sched, dataStore, scheduling.Deployers{
 		Stack: func(ctx context.Context, stackID portainer.StackID) error {
 			ctx = audit.WithAutomation(ctx, auditService, audit.ChannelGitOps)
+			ctx = notifications.WithService(ctx, notificationService)
 
 			return deployments.RedeployWhenChanged(ctx, stackID, stackDeployer, dataStore, gitService, fileService)
 		},
@@ -728,6 +747,7 @@ func buildServer(flags *portainer.CLIFlags, shutdownCtx context.Context, shutdow
 		TrustedProxies:              trustedProxies,
 		SetupToken:                  setupToken,
 		AuditService:                auditService,
+		NotificationService:         notificationService,
 	}
 }
 

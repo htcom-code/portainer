@@ -6,6 +6,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/audit"
+	"github.com/portainer/portainer/api/notifications"
 	"github.com/portainer/portainer/pkg/libhttp"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 )
@@ -58,6 +59,10 @@ func (handler *Handler) recordLogin(next httperror.LoggerHandler) httperror.Logg
 			Username: attempt.username,
 			Origin:   libhttp.ClientIP(r, handler.TrustedProxies),
 		})
+
+		if event == audit.AuthFailure {
+			notifications.FromContext(r.Context()).ObserveFailedSignIn(libhttp.ClientIP(r, handler.TrustedProxies))
+		}
 
 		return httpErr
 	}
