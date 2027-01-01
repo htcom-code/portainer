@@ -13,6 +13,7 @@ import (
 	"github.com/portainer/portainer/api/docker"
 	"github.com/portainer/portainer/api/docker/consts"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/notifications"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/response"
 
@@ -31,14 +32,19 @@ func (handler *Handler) executeContainerWebhook(w http.ResponseWriter, r *http.R
 	defer cancel()
 
 	// Checked for every call: the environment may have changed since the creation
-	if _, httpErr := handler.webhookContainer(ctx, endpoint, webhook.ResourceID); httpErr != nil {
+	inspect, httpErr := handler.webhookContainer(ctx, endpoint, webhook.ResourceID)
+	if httpErr != nil {
 		return httpErr
 	}
 
 	newContainer, err := handler.ContainerService.Recreate(ctx, endpoint, webhook.ResourceID, true, imageTag, "")
 	if errors.Is(err, docker.ErrRecreateInProgress) {
 		return httperror.Conflict("Unable to recreate the container", err)
-	} else if err != nil {
+	}
+
+	notifications.FromContext(ctx).PublishRedeploy("container", strings.TrimPrefix(inspect.Name, "/"), endpoint.Name, "", err != nil)
+
+	if err != nil {
 		// The error may name internal hosts, and the caller may be anybody with the URL
 		log.Error().Err(err).Int("webhook_id", int(webhook.ID)).Str("container_id", webhook.ResourceID).Msg("a webhook failed to recreate a container")
 
@@ -64,34 +70,39 @@ func (handler *Handler) checkContainer(r *http.Request, endpointID portainer.End
 		return "", httperror.InternalServerError("Unable to find an environment with the specified identifier inside the database", err)
 	}
 
-	return handler.webhookContainer(r.Context(), endpoint, containerID)
+	inspect, httpErr := handler.webhookContainer(r.Context(), endpoint, containerID)
+	if httpErr != nil {
+		return "", httpErr
+	}
+
+	return inspect.ID, nil
 }
 
-// webhookContainer returns the full ID of a container, if a webhook can recreate it.
-func (handler *Handler) webhookContainer(ctx context.Context, endpoint *portainer.Endpoint, containerID string) (string, *httperror.HandlerError) {
+// webhookContainer returns a container, if a webhook can recreate it.
+func (handler *Handler) webhookContainer(ctx context.Context, endpoint *portainer.Endpoint, containerID string) (*container.InspectResponse, *httperror.HandlerError) {
 	if endpoint.ContainerEngine == portainer.ContainerEnginePodman {
-		return "", httperror.BadRequest("Unable to use a webhook for this container", errors.New("containers of Podman can't be recreated"))
+		return nil, httperror.BadRequest("Unable to use a webhook for this container", errors.New("containers of Podman can't be recreated"))
 	}
 
 	dockerClient, err := handler.DockerClientFactory.CreateClient(endpoint, "", nil)
 	if err != nil {
-		return "", httperror.InternalServerError("Error creating docker client", err)
+		return nil, httperror.InternalServerError("Error creating docker client", err)
 	}
 	defer logs.CloseAndLogErr(dockerClient)
 
 	inspect, err := dockerClient.ContainerInspect(ctx, containerID)
 	if errdefs.IsNotFound(err) {
-		return "", httperror.NotFound("Unable to find the container", errors.New("the container does not exist anymore"))
+		return nil, httperror.NotFound("Unable to find the container", errors.New("the container does not exist anymore"))
 	} else if err != nil {
-		return "", httperror.InternalServerError("Unable to inspect the container", err)
+		return nil, httperror.InternalServerError("Unable to inspect the container", err)
 	}
 
 	hostname, _ := os.Hostname()
 	if err := checkRecreatable(&inspect, hostname); err != nil {
-		return "", httperror.BadRequest("Unable to use a webhook for this container", err)
+		return nil, httperror.BadRequest("Unable to use a webhook for this container", err)
 	}
 
-	return inspect.ID, nil
+	return &inspect, nil
 }
 
 func checkRecreatable(inspect *container.InspectResponse, hostname string) error {

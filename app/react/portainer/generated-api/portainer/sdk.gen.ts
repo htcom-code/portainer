@@ -614,6 +614,42 @@ import type {
   McpoAuthGrantListResponses,
   MotdData,
   MotdResponses,
+  NotificationDeliveriesListData,
+  NotificationDeliveriesListErrors,
+  NotificationDeliveriesListResponses,
+  NotificationDeliveryRetryData,
+  NotificationDeliveryRetryErrors,
+  NotificationDeliveryRetryResponses,
+  NotificationEmailTestData,
+  NotificationEmailTestErrors,
+  NotificationEmailTestResponses,
+  NotificationEventInspectData,
+  NotificationEventInspectErrors,
+  NotificationEventInspectResponses,
+  NotificationEventsListData,
+  NotificationEventsListErrors,
+  NotificationEventsListResponses,
+  NotificationSettingsInspectData,
+  NotificationSettingsInspectErrors,
+  NotificationSettingsInspectResponses,
+  NotificationSettingsUpdateData,
+  NotificationSettingsUpdateErrors,
+  NotificationSettingsUpdateResponses,
+  NotificationWebhookEventInspectData,
+  NotificationWebhookEventInspectErrors,
+  NotificationWebhookEventInspectResponses,
+  NotificationWebhookEventsListData,
+  NotificationWebhookEventsListErrors,
+  NotificationWebhookEventsListResponses,
+  NotificationWebhookSecretData,
+  NotificationWebhookSecretErrors,
+  NotificationWebhookSecretRenewData,
+  NotificationWebhookSecretRenewErrors,
+  NotificationWebhookSecretRenewResponses,
+  NotificationWebhookSecretResponses,
+  NotificationWebhookTestData,
+  NotificationWebhookTestErrors,
+  NotificationWebhookTestResponses,
   OAuthLoginData,
   OAuthLoginErrors,
   PatchKubernetesDeploymentData,
@@ -1361,6 +1397,31 @@ import {
   zMcpoAuthGrantListQuery,
   zMcpoAuthGrantListResponse,
   zMotdResponse,
+  zNotificationDeliveriesListResponse,
+  zNotificationDeliveryRetryPath,
+  zNotificationDeliveryRetryResponse,
+  zNotificationEmailTestBody,
+  zNotificationEmailTestResponse,
+  zNotificationEventInspectPath,
+  zNotificationEventInspectResponse,
+  zNotificationEventsListQuery,
+  zNotificationEventsListResponse,
+  zNotificationSettingsInspectResponse,
+  zNotificationSettingsUpdateBody,
+  zNotificationSettingsUpdateResponse,
+  zNotificationWebhookEventInspectHeaders,
+  zNotificationWebhookEventInspectPath,
+  zNotificationWebhookEventInspectResponse,
+  zNotificationWebhookEventsListHeaders,
+  zNotificationWebhookEventsListPath,
+  zNotificationWebhookEventsListQuery,
+  zNotificationWebhookEventsListResponse,
+  zNotificationWebhookSecretPath,
+  zNotificationWebhookSecretRenewPath,
+  zNotificationWebhookSecretRenewResponse,
+  zNotificationWebhookSecretResponse,
+  zNotificationWebhookTestBody,
+  zNotificationWebhookTestResponse,
   zOAuthLoginQuery,
   zPatchKubernetesDeploymentBody,
   zPatchKubernetesDeploymentPath,
@@ -9353,6 +9414,461 @@ export const motd = <ThrowOnError extends boolean = true>(
     ],
     url: '/motd',
     ...options,
+  });
+
+/**
+ * List deliveries
+ *
+ * List the newest 200 deliveries of events by e-mail and to webhooks, newest first.
+ * **Access policy**: administrator
+ */
+export const notificationDeliveriesList = <ThrowOnError extends boolean = true>(
+  options?: Options<NotificationDeliveriesListData, ThrowOnError>
+): RequestResult<
+  NotificationDeliveriesListResponses,
+  NotificationDeliveriesListErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    NotificationDeliveriesListResponses,
+    NotificationDeliveriesListErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zNotificationDeliveriesListResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/notifications/deliveries',
+    ...options,
+  });
+
+/**
+ * Send a failed delivery again
+ *
+ * Send a delivery again that failed or was skipped.
+ * **Access policy**: administrator
+ */
+export const notificationDeliveryRetry = <ThrowOnError extends boolean = true>(
+  options: Options<NotificationDeliveryRetryData, ThrowOnError>
+): RequestResult<
+  NotificationDeliveryRetryResponses,
+  NotificationDeliveryRetryErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    NotificationDeliveryRetryResponses,
+    NotificationDeliveryRetryErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zNotificationDeliveryRetryPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zNotificationDeliveryRetryResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/notifications/deliveries/{id}/retry',
+    ...options,
+  });
+
+/**
+ * Send a test e-mail
+ *
+ * Send a message to the recipients with the given settings, which are not saved. An empty password stands for the saved one. The status is 200 even if the message could not be sent; the response tells at which step it failed.
+ * **Access policy**: administrator
+ */
+export const notificationEmailTest = <ThrowOnError extends boolean = true>(
+  options: Options<NotificationEmailTestData, ThrowOnError>
+): RequestResult<
+  NotificationEmailTestResponses,
+  NotificationEmailTestErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    NotificationEmailTestResponses,
+    NotificationEmailTestErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zNotificationEmailTestBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zNotificationEmailTestResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/notifications/email/test',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * List events
+ *
+ * List what happened in Portainer, oldest first. To read all events, ask again with after set to the last ID until the list is empty. Events are kept for 90 days.
+ * **Access policy**: administrator
+ */
+export const notificationEventsList = <ThrowOnError extends boolean = true>(
+  options?: Options<NotificationEventsListData, ThrowOnError>
+): RequestResult<
+  NotificationEventsListResponses,
+  NotificationEventsListErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    NotificationEventsListResponses,
+    NotificationEventsListErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: zNotificationEventsListQuery.optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zNotificationEventsListResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/notifications/events',
+    ...options,
+  });
+
+/**
+ * Get an event
+ *
+ * **Access policy**: administrator
+ */
+export const notificationEventInspect = <ThrowOnError extends boolean = true>(
+  options: Options<NotificationEventInspectData, ThrowOnError>
+): RequestResult<
+  NotificationEventInspectResponses,
+  NotificationEventInspectErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    NotificationEventInspectResponses,
+    NotificationEventInspectErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zNotificationEventInspectPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zNotificationEventInspectResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/notifications/events/{id}',
+    ...options,
+  });
+
+/**
+ * Get the notification settings
+ *
+ * Get where events are sent to. The password of the mail server and the secrets of the webhooks are left out.
+ * **Access policy**: administrator
+ */
+export const notificationSettingsInspect = <
+  ThrowOnError extends boolean = true,
+>(
+  options?: Options<NotificationSettingsInspectData, ThrowOnError>
+): RequestResult<
+  NotificationSettingsInspectResponses,
+  NotificationSettingsInspectErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    NotificationSettingsInspectResponses,
+    NotificationSettingsInspectErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zNotificationSettingsInspectResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/notifications/settings',
+    ...options,
+  });
+
+/**
+ * Update the notification settings
+ *
+ * Replace where events are sent to. An empty password keeps the saved one. A webhook without ID is a new one and gets its ID and secret from the server. With e-mail on, a mail server that changed is connected to first, and the settings are only saved if it accepts that.
+ * **Access policy**: administrator
+ */
+export const notificationSettingsUpdate = <ThrowOnError extends boolean = true>(
+  options: Options<NotificationSettingsUpdateData, ThrowOnError>
+): RequestResult<
+  NotificationSettingsUpdateResponses,
+  NotificationSettingsUpdateErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).put<
+    NotificationSettingsUpdateResponses,
+    NotificationSettingsUpdateErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zNotificationSettingsUpdateBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zNotificationSettingsUpdateResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/notifications/settings',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * List the events of a webhook
+ *
+ * For the receiver of a webhook, which needs no account of Portainer. Lists the events that the webhook is set to, oldest first. To catch up on missed calls, ask with after set to the last known ID.
+ * **Access policy**: public, with the secret of the webhook in the header X-Webhook-Secret
+ */
+export const notificationWebhookEventsList = <
+  ThrowOnError extends boolean = true,
+>(
+  options: Options<NotificationWebhookEventsListData, ThrowOnError>
+): RequestResult<
+  NotificationWebhookEventsListResponses,
+  NotificationWebhookEventsListErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    NotificationWebhookEventsListResponses,
+    NotificationWebhookEventsListErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          headers: zNotificationWebhookEventsListHeaders,
+          path: zNotificationWebhookEventsListPath,
+          query: zNotificationWebhookEventsListQuery.optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zNotificationWebhookEventsListResponse.parseAsync(data),
+    url: '/notifications/webhooks/{id}/events',
+    ...options,
+  });
+
+/**
+ * Get an event of a webhook
+ *
+ * For the receiver of a webhook, which needs no account of Portainer. The calls of the webhook contain the address of this request.
+ * **Access policy**: public, with the secret of the webhook in the header X-Webhook-Secret
+ */
+export const notificationWebhookEventInspect = <
+  ThrowOnError extends boolean = true,
+>(
+  options: Options<NotificationWebhookEventInspectData, ThrowOnError>
+): RequestResult<
+  NotificationWebhookEventInspectResponses,
+  NotificationWebhookEventInspectErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    NotificationWebhookEventInspectResponses,
+    NotificationWebhookEventInspectErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          headers: zNotificationWebhookEventInspectHeaders,
+          path: zNotificationWebhookEventInspectPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zNotificationWebhookEventInspectResponse.parseAsync(data),
+    url: '/notifications/webhooks/{id}/events/{eventId}',
+    ...options,
+  });
+
+/**
+ * Get the secret of a notification webhook
+ *
+ * Get the secret with which the calls are signed in the header X-Hub-Signature-256, and with which the receiver reads events. Not available through the MCP endpoint.
+ * **Access policy**: administrator
+ */
+export const notificationWebhookSecret = <ThrowOnError extends boolean = true>(
+  options: Options<NotificationWebhookSecretData, ThrowOnError>
+): RequestResult<
+  NotificationWebhookSecretResponses,
+  NotificationWebhookSecretErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    NotificationWebhookSecretResponses,
+    NotificationWebhookSecretErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zNotificationWebhookSecretPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zNotificationWebhookSecretResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/notifications/webhooks/{id}/secret',
+    ...options,
+  });
+
+/**
+ * Replace the secret of a notification webhook
+ *
+ * The old secret stops working at once. Not available through the MCP endpoint.
+ * **Access policy**: administrator
+ */
+export const notificationWebhookSecretRenew = <
+  ThrowOnError extends boolean = true,
+>(
+  options: Options<NotificationWebhookSecretRenewData, ThrowOnError>
+): RequestResult<
+  NotificationWebhookSecretRenewResponses,
+  NotificationWebhookSecretRenewErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    NotificationWebhookSecretRenewResponses,
+    NotificationWebhookSecretRenewErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zNotificationWebhookSecretRenewPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zNotificationWebhookSecretRenewResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/notifications/webhooks/{id}/secret',
+    ...options,
+  });
+
+/**
+ * Send a test call to a webhook
+ *
+ * Call a webhook with the given settings, which are not saved. The status is 200 even if the call failed; the response tells why.
+ * **Access policy**: administrator
+ */
+export const notificationWebhookTest = <ThrowOnError extends boolean = true>(
+  options: Options<NotificationWebhookTestData, ThrowOnError>
+): RequestResult<
+  NotificationWebhookTestResponses,
+  NotificationWebhookTestErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    NotificationWebhookTestResponses,
+    NotificationWebhookTestErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zNotificationWebhookTestBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zNotificationWebhookTestResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/notifications/webhooks/test',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
   });
 
 /**

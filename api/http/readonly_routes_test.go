@@ -36,6 +36,7 @@ import (
 	"github.com/portainer/portainer/api/http/handler/mcp"
 	mcpoauthhandler "github.com/portainer/portainer/api/http/handler/mcpoauth"
 	"github.com/portainer/portainer/api/http/handler/motd"
+	"github.com/portainer/portainer/api/http/handler/notifications"
 	"github.com/portainer/portainer/api/http/handler/registries"
 	"github.com/portainer/portainer/api/http/handler/resourcecontrols"
 	"github.com/portainer/portainer/api/http/handler/roles"
@@ -152,6 +153,7 @@ func newRouteWalkHandler(t *testing.T) *handler.Handler {
 		// walk sends more requests than a client may.
 		MCPOAuthHandler:        mcpoauthhandler.NewHandler(bouncer, mcpoauth.NewService(store), mcpoauthhandler.Limits{PerSecond: 1e6, Burst: 1e6, TokenPerSecond: 1e6, TokenBurst: 1e6}),
 		MOTDHandler:            motd.NewHandler(bouncer, nil),
+		NotificationHandler:    notifications.NewHandler(bouncer, nil, nil),
 		RegistryHandler:        registries.NewHandler(bouncer),
 		ResourceControlHandler: resourcecontrols.NewHandler(bouncer),
 		RoleHandler:            roles.NewHandler(bouncer),

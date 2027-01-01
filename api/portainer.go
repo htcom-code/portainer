@@ -1507,6 +1507,61 @@ type (
 		Wilds []string // stored as ".foo.com" ("*." prefix stripped)
 	}
 
+	// NotificationEventType names what a notification is about
+	NotificationEventType string
+
+	// NotificationSettings represents where events are sent to
+	NotificationSettings struct {
+		Email         NotificationEmail         `json:"email"`
+		Webhooks      []NotificationWebhook     `json:"webhooks"`
+		FailedSignIns NotificationFailedSignIns `json:"failedSignIns"`
+	}
+
+	// NotificationFailedSignIns represents how many sign-ins have to fail for an event
+	NotificationFailedSignIns struct {
+		// Number of failed sign-ins
+		Count int `json:"count" example:"10"`
+		// Time in which they happen, in minutes
+		Minutes int `json:"minutes" example:"5"`
+	}
+
+	// NotificationEmail represents the mail server and who gets which events by e-mail
+	NotificationEmail struct {
+		// Nothing is sent when it is off. The other values are kept
+		Enabled bool   `json:"enabled" example:"true"`
+		Host    string `json:"host" example:"smtp.example.com"`
+		Port    int    `json:"port" example:"587"`
+		// starttls requires STARTTLS, ssl is TLS from the start, and auto uses STARTTLS
+		// if the server offers it and no encryption otherwise
+		Security string `json:"security" example:"starttls" enums:"starttls,ssl,auto"`
+		// Empty for a server without sign-in
+		Username string `json:"username" example:"portainer"`
+		// It is never returned, and an update without it keeps it
+		Password string `json:"password,omitempty"`
+		// Name of the sender
+		FromName string `json:"fromName" example:"Portainer"`
+		// Address of the sender
+		FromAddress string                  `json:"fromAddress" example:"portainer@example.com"`
+		Recipients  []string                `json:"recipients" example:"ops@example.com"`
+		Events      []NotificationEventType `json:"events" example:"backup.failed"`
+	}
+
+	// NotificationWebhook represents an address that is called for events
+	NotificationWebhook struct {
+		// Set by the server
+		ID      string `json:"id" example:"5b2f9f0e-8f0c-4a57-9a53-0f5b1a3b6c1d"`
+		Name    string `json:"name" example:"Operations"`
+		Enabled bool   `json:"enabled" example:"true"`
+		URL     string `json:"url" example:"https://hooks.example.com/portainer"`
+		// reference sends where to read the event, full also the event itself, and slack
+		// and teams a message for these services
+		Format string                  `json:"format" example:"reference" enums:"reference,full,slack,teams"`
+		Events []NotificationEventType `json:"events" example:"redeploy.failed"`
+		// Signs the calls, and is the key to read the events. It is set by the server and
+		// only returned by a request of its own
+		Secret string `json:"secret,omitempty"`
+	}
+
 	// S3BackupSettings represents the settings of the backups to AWS S3 or a compatible service
 	S3BackupSettings struct {
 		// When a backup is created, as a cron rule in the time zone of the server. Empty for no schedule

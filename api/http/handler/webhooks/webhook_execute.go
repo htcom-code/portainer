@@ -10,6 +10,7 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/registryutils"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/notifications"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -70,7 +71,7 @@ func (handler *Handler) webhookExecute(w http.ResponseWriter, r *http.Request) *
 
 	switch webhookType {
 	case portainer.ServiceWebhook:
-		return handler.executeServiceWebhook(w, endpoint, resourceID, registryID, imageTag)
+		return handler.executeServiceWebhook(w, r, endpoint, resourceID, registryID, imageTag)
 	case portainer.ContainerWebhook:
 		return handler.executeContainerWebhook(w, r, endpoint, webhook, imageTag)
 	default:
@@ -80,6 +81,7 @@ func (handler *Handler) webhookExecute(w http.ResponseWriter, r *http.Request) *
 
 func (handler *Handler) executeServiceWebhook(
 	w http.ResponseWriter,
+	r *http.Request,
 	endpoint *portainer.Endpoint,
 	resourceID string,
 	registryID portainer.RegistryID,
@@ -94,6 +96,10 @@ func (handler *Handler) executeServiceWebhook(
 	service, _, err := dockerClient.ServiceInspectWithRaw(context.Background(), resourceID, dockertypes.ServiceInspectOptions{InsertDefaults: true})
 	if err != nil {
 		return httperror.InternalServerError("Error looking up service", err)
+	}
+
+	publish := func(err error) {
+		notifications.FromContext(r.Context()).PublishRedeploy("service", service.Spec.Name, endpoint.Name, "", err != nil)
 	}
 
 	service.Spec.TaskTemplate.ForceUpdate++
@@ -135,12 +141,17 @@ func (handler *Handler) executeServiceWebhook(
 	if imageTag != "" {
 		rc, err := dockerClient.ImagePull(context.Background(), service.Spec.TaskTemplate.ContainerSpec.Image, image.PullOptions{RegistryAuth: serviceUpdateOptions.EncodedRegistryAuth})
 		if err != nil {
+			publish(err)
+
 			return httperror.NotFound("Error pulling image with the specified tag", err)
 		}
 		defer logs.CloseAndLogErr(rc)
 	}
 
-	if _, err := dockerClient.ServiceUpdate(context.Background(), resourceID, service.Version, service.Spec, serviceUpdateOptions); err != nil {
+	_, err = dockerClient.ServiceUpdate(context.Background(), resourceID, service.Version, service.Spec, serviceUpdateOptions)
+	publish(err)
+
+	if err != nil {
 		return httperror.InternalServerError("Error updating service", err)
 	}
 

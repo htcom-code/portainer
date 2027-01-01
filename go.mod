@@ -57,6 +57,7 @@ require (
 	github.com/sirupsen/logrus v1.9.4
 	github.com/stretchr/testify v1.12.1
 	github.com/viney-shih/go-lock v1.1.1
+	github.com/wneessen/go-mail v0.8.2
 	go.etcd.io/bbolt v1.5.0
 	go.podman.io/image/v5 v5.37.0
 	go.yaml.in/yaml/v3 v3.0.5

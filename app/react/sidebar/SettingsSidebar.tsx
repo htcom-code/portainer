@@ -183,6 +183,7 @@ export function SettingsSidebar({
               'portainer.settings.sharedcredentials',
               'portainer.settings.edgeCompute',
               'portainer.settings.mcp',
+              'portainer.settings.notifications',
             ]}
             data-cy="portainerSidebar-generalSettings"
           />
@@ -215,6 +216,13 @@ export function SettingsSidebar({
             label="MCP"
             isSubMenu
             data-cy="portainerSidebar-mcp"
+          />
+
+          <SidebarItem
+            to="portainer.settings.notifications"
+            label="Notifications"
+            isSubMenu
+            data-cy="portainerSidebar-notificationSettings"
           />
 
           <SidebarItem.Wrapper label="Get Help">

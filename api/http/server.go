@@ -42,6 +42,7 @@ import (
 	"github.com/portainer/portainer/api/http/handler/mcp"
 	mcpoauthhandler "github.com/portainer/portainer/api/http/handler/mcpoauth"
 	"github.com/portainer/portainer/api/http/handler/motd"
+	notificationhandler "github.com/portainer/portainer/api/http/handler/notifications"
 	"github.com/portainer/portainer/api/http/handler/registries"
 	"github.com/portainer/portainer/api/http/handler/resourcecontrols"
 	"github.com/portainer/portainer/api/http/handler/roles"
@@ -74,6 +75,7 @@ import (
 	"github.com/portainer/portainer/api/kubernetes/cli"
 	"github.com/portainer/portainer/api/mcpoauth"
 	motdservice "github.com/portainer/portainer/api/motd"
+	"github.com/portainer/portainer/api/notifications"
 	"github.com/portainer/portainer/api/pendingactions"
 	"github.com/portainer/portainer/api/platform"
 	"github.com/portainer/portainer/api/scheduler"
@@ -131,6 +133,14 @@ type Server struct {
 	TrustedProxies              []*net.IPNet
 	SetupToken                  string
 	AuditService                *audit.Service
+	NotificationService         *notifications.Service
+}
+
+// withNotifications lets the handlers publish events through the context of a request.
+func (server *Server) withNotifications(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(notifications.WithService(r.Context(), server.NotificationService)))
+	})
 }
 
 // Start starts the HTTP server
@@ -173,6 +183,7 @@ func (server *Server) Start(ctx context.Context) error {
 	)
 	backupHandler.SetupToken = server.SetupToken
 	backupHandler.S3BackupService = s3.NewService(ctx, server.DataStore, offlineGate, server.FileService.GetDatastorePath(), server.Scheduler)
+	backupHandler.S3BackupService.Notifications = server.NotificationService
 	if err := backupHandler.S3BackupService.Start(); err != nil {
 		// Backups can still be started by hand, and saving the settings schedules them again
 		log.Error().Err(err).Msg("failed to schedule the backups to S3")
@@ -377,6 +388,7 @@ func (server *Server) Start(ctx context.Context) error {
 		SSLHandler:             sslHandler,
 		StackHandler:           stackHandler,
 		StorybookHandler:       storybookHandler,
+		NotificationHandler:    notificationhandler.NewHandler(requestBouncer, server.NotificationService, webhookLimiter),
 		SystemHandler:          systemHandler,
 		TagHandler:             tagHandler,
 		TeamHandler:            teamHandler,
@@ -391,7 +403,7 @@ func (server *Server) Start(ctx context.Context) error {
 
 	errorLogger := NewHTTPLogger()
 
-	handler := adminMonitor.WithRedirect(offlineGate.WaitingMiddleware(time.Minute, activity.Record(server.Handler, server.AuditService, server.DataStore, server.TrustedProxies)))
+	handler := adminMonitor.WithRedirect(offlineGate.WaitingMiddleware(time.Minute, activity.Record(server.withNotifications(server.Handler), server.AuditService, server.DataStore, server.TrustedProxies)))
 
 	handler = middlewares.WithPanicLogger(middlewares.WithSlowRequestsLogger(agentidentity.StripPrivilegedReason(handler)))
 

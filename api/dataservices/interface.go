@@ -26,6 +26,7 @@ type (
 		APIKeyRepository() APIKeyRepository
 		Settings() SettingsService
 		Snapshot() SnapshotService
+		Notification() NotificationService
 		S3Backup() S3BackupService
 		SSLSettings() SSLSettingsService
 		Source() SourceService
@@ -209,6 +210,13 @@ type (
 	SnapshotService interface {
 		BaseCRUD[portainer.Snapshot, portainer.EndpointID]
 		ReadWithoutSnapshotRaw(ID portainer.EndpointID) (*portainer.Snapshot, error)
+	}
+
+	// NotificationService stores where events are sent to
+	NotificationService interface {
+		Settings() (*portainer.NotificationSettings, error)
+		UpdateSettings(settings *portainer.NotificationSettings) error
+		BucketName() string
 	}
 
 	// S3BackupService stores the settings and the last result of the backups to S3

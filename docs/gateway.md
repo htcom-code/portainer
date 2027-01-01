@@ -154,6 +154,7 @@ login page, and each of them has its own authentication in Portainer.
 | `/api/mcp`                                                                                    | MCP clients                                  | API key (`X-API-KEY`); OAuth access token once the embedded authorization server exists |
 | OAuth authorization server endpoints (planned: metadata, `authorize`, `token`, registration)  | MCP clients, and the browser for `authorize` | Defined with that feature; this table will list the exact paths                         |
 | `/api/webhooks/*`, `/api/stacks/webhooks/*`                                                   | CI systems, registries                       | The secret webhook identifier in the URL; for stacks also a signature, if required      |
+| `/api/notifications/webhooks/<id>/events*`                                                    | Receivers of notification webhooks           | The secret of the webhook in the `X-Webhook-Secret` header                              |
 | `/api/endpoints/<id>/edge/*` and the tunnel server port (8000 by default, not HTTP)           | Edge agents                                  | Edge key                                                                                |
 | `/api/*` calls carrying a valid `X-API-KEY` (optional, see "Letting API key clients through") | Scripts, Terraform, CLIs                     | API key                                                                                 |
 
@@ -232,6 +233,13 @@ server {
 
     location ^~ /portainer/api/stacks/webhooks/ {
         proxy_pass http://portainer.internal.example.com:9000/api/stacks/webhooks/;
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+    }
+
+    location ^~ /portainer/api/notifications/webhooks/ {
+        proxy_pass http://portainer.internal.example.com:9000/api/notifications/webhooks/;
         proxy_set_header Host              $http_host;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-For   $remote_addr;

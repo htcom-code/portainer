@@ -25,6 +25,7 @@ type Service struct {
 	dockerSnapshotter         portainer.DockerSnapshotter
 	kubernetesSnapshotter     portainer.KubernetesSnapshotter
 	pendingActionsService     *pendingactions.PendingActionsService
+	onResult                  func(endpoint *portainer.Endpoint, down bool)
 }
 
 // NewService creates a new instance of a service
@@ -100,6 +101,12 @@ func parseSnapshotFrequency(snapshotInterval string, dataStore dataservices.Data
 	}
 
 	return snapshotFrequency.Seconds(), nil
+}
+
+// OnResult sets what is called with each environment after a periodic snapshot. It must be
+// called before Start.
+func (service *Service) OnResult(onResult func(endpoint *portainer.Endpoint, down bool)) {
+	service.onResult = onResult
 }
 
 // Start will start a background routine to execute periodic snapshots of environments(endpoints)
@@ -261,6 +268,10 @@ func (service *Service) snapshotEndpoints() error {
 				Err(err).
 				Int("endpoint_id", int(endpoint.ID)).
 				Msg("unable to update environment status")
+		}
+
+		if service.onResult != nil {
+			service.onResult(&endpoint, snapshotError != nil)
 		}
 	}
 

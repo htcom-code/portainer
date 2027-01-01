@@ -20,6 +20,7 @@ import (
 	"github.com/portainer/portainer/api/git/update"
 	"github.com/portainer/portainer/api/gitops/workflows"
 	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/notifications"
 	"github.com/portainer/portainer/api/scheduler"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/pkg/authorization"
@@ -427,6 +428,13 @@ func deployStackAs(
 		Action:   action,
 		Status:   status,
 	})
+
+	commit := ""
+	if info := stack.CurrentDeploymentInfo; info != nil {
+		commit = info.ConfigHash
+	}
+
+	notifications.FromContext(ctx).PublishRedeploy("stack", stack.Name, endpoint.Name, commit, err != nil)
 
 	return err
 }

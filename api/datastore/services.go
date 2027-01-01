@@ -21,6 +21,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices/extension"
 	"github.com/portainer/portainer/api/dataservices/helmuserrepository"
 	"github.com/portainer/portainer/api/dataservices/mcpoauthgrant"
+	"github.com/portainer/portainer/api/dataservices/notification"
 	"github.com/portainer/portainer/api/dataservices/oauthidentity"
 	"github.com/portainer/portainer/api/dataservices/pendingactions"
 	"github.com/portainer/portainer/api/dataservices/registry"
@@ -75,6 +76,7 @@ type Store struct {
 	SettingsService           *settings.Service
 	SnapshotService           *snapshot.Service
 	SourceService             *source.Service
+	NotificationService       *notification.Service
 	S3BackupService           *s3backup.Service
 	SSLSettingsService        *ssl.Service
 	StackService              *stack.Service
@@ -214,6 +216,12 @@ func (store *Store) initServices() error {
 		return err
 	}
 	store.StackService = stackService
+
+	notificationService, err := notification.NewService(store.connection)
+	if err != nil {
+		return err
+	}
+	store.NotificationService = notificationService
 
 	s3BackupService, err := s3backup.NewService(store.connection)
 	if err != nil {
@@ -400,6 +408,11 @@ func (store *Store) Source() dataservices.SourceService {
 	return store.SourceService
 }
 
+// Notification is only available within a transaction
+func (store *Store) Notification() dataservices.NotificationService {
+	return nil
+}
+
 // S3Backup is only available within a transaction
 func (store *Store) S3Backup() dataservices.S3BackupService {
 	return nil
@@ -456,36 +469,37 @@ func (store *Store) Workflow() dataservices.WorkflowService {
 }
 
 type storeExport struct {
-	CustomTemplate     []portainer.CustomTemplate     `json:"customtemplates,omitempty"`
-	EdgeGroup          []portainer.EdgeGroup          `json:"edgegroups,omitempty"`
-	EdgeJob            []portainer.EdgeJob            `json:"edgejobs,omitempty"`
-	EdgeStack          []portainer.EdgeStack          `json:"edge_stack,omitempty"`
-	Endpoint           []portainer.Endpoint           `json:"endpoints,omitempty"`
-	EndpointGroup      []portainer.EndpointGroup      `json:"endpoint_groups,omitempty"`
-	EndpointRelation   []portainer.EndpointRelation   `json:"endpoint_relations,omitempty"`
-	Extensions         []portainer.Extension          `json:"extension,omitempty"`
-	HelmUserRepository []portainer.HelmUserRepository `json:"helm_user_repository,omitempty"`
-	OAuthIdentity      []portainer.OAuthIdentity      `json:"oauth_identities,omitempty"`
-	Registry           []portainer.Registry           `json:"registries,omitempty"`
-	ResourceControl    []portainer.ResourceControl    `json:"resource_control,omitempty"`
-	Role               []portainer.Role               `json:"roles,omitempty"`
-	S3BackupSettings   *portainer.S3BackupSettings    `json:"s3_backup_settings,omitempty"`
-	S3BackupStatus     *portainer.S3BackupStatus      `json:"s3_backup_status,omitempty"`
-	Schedules          []portainer.Schedule           `json:"schedules,omitempty"`
-	Settings           portainer.Settings             `json:"settings,omitzero"`
-	Snapshot           []portainer.Snapshot           `json:"snapshots,omitempty"`
-	SSLSettings        portainer.SSLSettings          `json:"ssl,omitzero"`
-	Source             []portainer.Source             `json:"sources,omitempty"`
-	Stack              []portainer.Stack              `json:"stacks,omitempty"`
-	Tag                []portainer.Tag                `json:"tags,omitempty"`
-	TeamMembership     []portainer.TeamMembership     `json:"team_membership,omitempty"`
-	Team               []portainer.Team               `json:"teams,omitempty"`
-	TunnelServer       portainer.TunnelServerInfo     `json:"tunnel_server,omitzero"`
-	User               []portainer.User               `json:"users,omitempty"`
-	Version            models.Version                 `json:"version,omitzero"`
-	Webhook            []portainer.Webhook            `json:"webhooks,omitempty"`
-	Workflow           []portainer.Workflow           `json:"workflows,omitempty"`
-	Metadata           map[string]any                 `json:"metadata,omitempty"`
+	CustomTemplate     []portainer.CustomTemplate      `json:"customtemplates,omitempty"`
+	EdgeGroup          []portainer.EdgeGroup           `json:"edgegroups,omitempty"`
+	EdgeJob            []portainer.EdgeJob             `json:"edgejobs,omitempty"`
+	EdgeStack          []portainer.EdgeStack           `json:"edge_stack,omitempty"`
+	Endpoint           []portainer.Endpoint            `json:"endpoints,omitempty"`
+	EndpointGroup      []portainer.EndpointGroup       `json:"endpoint_groups,omitempty"`
+	EndpointRelation   []portainer.EndpointRelation    `json:"endpoint_relations,omitempty"`
+	Extensions         []portainer.Extension           `json:"extension,omitempty"`
+	HelmUserRepository []portainer.HelmUserRepository  `json:"helm_user_repository,omitempty"`
+	OAuthIdentity      []portainer.OAuthIdentity       `json:"oauth_identities,omitempty"`
+	Registry           []portainer.Registry            `json:"registries,omitempty"`
+	ResourceControl    []portainer.ResourceControl     `json:"resource_control,omitempty"`
+	Role               []portainer.Role                `json:"roles,omitempty"`
+	Notification       *portainer.NotificationSettings `json:"notification_settings,omitempty"`
+	S3BackupSettings   *portainer.S3BackupSettings     `json:"s3_backup_settings,omitempty"`
+	S3BackupStatus     *portainer.S3BackupStatus       `json:"s3_backup_status,omitempty"`
+	Schedules          []portainer.Schedule            `json:"schedules,omitempty"`
+	Settings           portainer.Settings              `json:"settings,omitzero"`
+	Snapshot           []portainer.Snapshot            `json:"snapshots,omitempty"`
+	SSLSettings        portainer.SSLSettings           `json:"ssl,omitzero"`
+	Source             []portainer.Source              `json:"sources,omitempty"`
+	Stack              []portainer.Stack               `json:"stacks,omitempty"`
+	Tag                []portainer.Tag                 `json:"tags,omitempty"`
+	TeamMembership     []portainer.TeamMembership      `json:"team_membership,omitempty"`
+	Team               []portainer.Team                `json:"teams,omitempty"`
+	TunnelServer       portainer.TunnelServerInfo      `json:"tunnel_server,omitzero"`
+	User               []portainer.User                `json:"users,omitempty"`
+	Version            models.Version                  `json:"version,omitzero"`
+	Webhook            []portainer.Webhook             `json:"webhooks,omitempty"`
+	Workflow           []portainer.Workflow            `json:"workflows,omitempty"`
+	Metadata           map[string]any                  `json:"metadata,omitempty"`
 }
 
 func (store *Store) Export(filename string) (err error) {
@@ -665,6 +679,17 @@ func (store *Store) Export(filename string) (err error) {
 		}
 	} else {
 		backup.Team = t
+	}
+
+	if err := store.ViewTx(func(tx dataservices.DataStoreTx) error {
+		var err error
+		if backup.Notification, err = tx.Notification().Settings(); err != nil && !tx.IsErrObjectNotFound(err) {
+			return err
+		}
+
+		return nil
+	}); err != nil {
+		log.Error().Err(err).Msg("exporting the notification settings")
 	}
 
 	if err := store.ViewTx(func(tx dataservices.DataStoreTx) error {
@@ -871,6 +896,14 @@ func (store *Store) Import(filename string) (err error) {
 	for _, v := range backup.Team {
 		if err := store.Team().Update(v.ID, &v); err != nil {
 			log.Warn().Err(err).Msg("failed to update the team in the database")
+		}
+	}
+
+	if backup.Notification != nil {
+		if err := store.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			return tx.Notification().UpdateSettings(backup.Notification)
+		}); err != nil {
+			log.Warn().Err(err).Msg("failed to update the notification settings in the database")
 		}
 	}
 

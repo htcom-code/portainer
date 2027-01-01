@@ -20,6 +20,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/http/offlinegate"
 	"github.com/portainer/portainer/api/logs"
+	"github.com/portainer/portainer/api/notifications"
 	"github.com/portainer/portainer/api/scheduler"
 
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
@@ -48,6 +49,9 @@ type Service struct {
 	gate          *offlinegate.OfflineGate
 	filestorePath string
 	scheduler     *scheduler.Scheduler
+
+	// Notifications is told about backups that fail. nil tells nobody
+	Notifications *notifications.Service
 
 	running sync.Mutex
 
@@ -218,6 +222,13 @@ func (s *Service) run(settings portainer.S3BackupSettings) (portainer.S3BackupSt
 		return tx.S3Backup().UpdateStatus(&status)
 	}); saveErr != nil {
 		log.Error().Err(saveErr).Msg("failed to save the result of the backup to S3")
+	}
+
+	if err != nil {
+		s.Notifications.Publish(notifications.BackupFailed, "The backup to S3 failed", map[string]string{
+			"bucket": settings.BucketName,
+			"error":  status.Error,
+		})
 	}
 
 	return status, err
