@@ -91,11 +91,11 @@ func (handler *Handler) userUpdate(w http.ResponseWriter, r *http.Request) *http
 		return httperror.BadRequest("Invalid request payload", err)
 	}
 
-	// A caller that reaches the API through the MCP endpoint must not hand
-	// out administrator rights or set a password, which is a way into the UI
-	// and the whole API.
-	if inprocess.IsInProcess(r) && (payload.NewPassword != "" || payload.Role != 0 || payload.PendingApproval != nil) {
-		return httperror.Forbidden("Passwords, roles and approvals cannot be changed through the MCP endpoint", httperrors.ErrResourceAccessDenied)
+	// With the additional protection of the MCP endpoint, its callers do not
+	// hand out administrator rights or set a password, which is a way into
+	// the UI and the whole API.
+	if inprocess.IsRestricted(r) && (payload.NewPassword != "" || payload.Role != 0 || payload.PendingApproval != nil) {
+		return httperror.Forbidden("Passwords, roles and approvals cannot be changed through the MCP endpoint while its additional protection is on", httperrors.ErrResourceAccessDenied)
 	}
 
 	if tokenData.Role != portainer.AdministratorRole && payload.Role != 0 {

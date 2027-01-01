@@ -83,6 +83,32 @@ describe('McpSettingsView', () => {
     }
   );
 
+  it('saves extra tags and limits, and refuses a limit out of range', async () => {
+    const saved = setup(restrictive);
+    const user = userEvent.setup();
+
+    await switchInput('mcp-settings-enabled');
+    await user.type(
+      screen.getByLabelText('Extra API tags'),
+      'webhooks, custom_templates'
+    );
+
+    const timeout = screen.getByLabelText('Time limit (seconds)');
+    await user.type(timeout, '9999');
+    expect(saveButton()).toBeDisabled();
+
+    await user.clear(timeout);
+    await user.type(timeout, '600');
+    await user.click(saveButton());
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0].MCPSettings).toMatchObject({
+      ExtraTags: ['webhooks', 'custom_templates'],
+      TimeoutSeconds: 600,
+      MaxCalls: 0,
+    });
+  });
+
   it('names every switch that is being turned on', async () => {
     setup(restrictive);
     const user = userEvent.setup();

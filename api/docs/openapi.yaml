@@ -247,18 +247,15 @@ paths:
         - backup
   /backup/s3/execute:
     post:
-      description: |-
-        Create a backup with the given settings, which are not saved. An empty secret access key or password stands for the saved one. The response is sent when the backup is stored.
+      description: >-
+        Create a backup with the given settings, which are not saved. An empty
+        secret access key or password stands for the saved one. The response is
+        sent when the backup is stored.
 
         **Access policy**: administrator
       operationId: BackupS3Execute
       requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/portainer.S3BackupSettings"
-        description: Settings
-        required: true
+        $ref: "#/components/requestBodies/portainer.S3BackupSettings"
       responses:
         "200":
           description: Success
@@ -282,8 +279,9 @@ paths:
         - backup
   /backup/s3/restore:
     post:
-      description: |-
-        Download a backup from AWS S3 or a compatible service, and restore it. Only possible before the instance is initialized.
+      description: >-
+        Download a backup from AWS S3 or a compatible service, and restore it.
+        Only possible before the instance is initialized.
 
         **Access policy**: public (requires the X-Setup-Token header, not available if --no-setup-token is set)
       operationId: BackupS3Restore
@@ -315,8 +313,9 @@ paths:
         - backup
   /backup/s3/settings:
     get:
-      description: |-
-        Get the settings of the backups to AWS S3 or a compatible service. The secret access key and the password are always empty.
+      description: >-
+        Get the settings of the backups to AWS S3 or a compatible service. The
+        secret access key and the password are always empty.
 
         **Access policy**: administrator
       operationId: BackupS3SettingsInspect
@@ -338,18 +337,14 @@ paths:
       tags:
         - backup
     post:
-      description: |-
-        Update the settings of the backups to AWS S3 or a compatible service. An empty secret access key or password keeps the saved one.
+      description: >-
+        Update the settings of the backups to AWS S3 or a compatible service. An
+        empty secret access key or password keeps the saved one.
 
         **Access policy**: administrator
       operationId: BackupS3SettingsUpdate
       requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/portainer.S3BackupSettings"
-        description: Settings
-        required: true
+        $ref: "#/components/requestBodies/portainer.S3BackupSettings"
       responses:
         "204":
           description: Success
@@ -367,8 +362,9 @@ paths:
         - backup
   /backup/s3/status:
     get:
-      description: |-
-        Get the result of the last backup to S3, whether it was started by hand or on schedule. The time is empty if there was none.
+      description: >-
+        Get the result of the last backup to S3, whether it was started by hand
+        or on schedule. The time is empty if there was none.
 
         **Access policy**: administrator
       operationId: BackupS3Status
@@ -10312,8 +10308,10 @@ paths:
         - stacks
   "/stacks/{id}/webhook_secret":
     get:
-      description: |-
-        Get the secret with which calls to the webhook of the stack are signed. It changes with the webhook identifier. Not available through the MCP endpoint.
+      description: >-
+        Get the secret with which calls to the webhook of the stack are signed.
+        It changes with the webhook identifier. Not available through the MCP
+        endpoint.
 
         **Access policy**: restricted
       operationId: StackWebhookSecret
@@ -10493,7 +10491,8 @@ paths:
                     JSON array [{'name': 'name', 'value': 'value'}]."
                   type: string
                 Webhook:
-                  description: A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+                  description: A UUID to identify the webhook of the stack. A call pulls the
+                    images and redeploys the stack
                   type: string
                 file:
                   description: Stack file
@@ -10631,7 +10630,8 @@ paths:
                     JSON array [{'name': 'name', 'value': 'value'}]. Optional"
                   type: string
                 Webhook:
-                  description: A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+                  description: A UUID to identify the webhook of the stack. A call pulls the
+                    images and redeploys the stack
                   type: string
                 file:
                   description: Stack file
@@ -10778,7 +10778,10 @@ paths:
         - stacks
   "/stacks/webhooks/{webhookID}":
     post:
-      description: "**Access policy**: public"
+      description: >-
+        **Access policy**: public
+
+        A variable that the webhook of the stack may set is given in the query, as in ?IMAGE_TAG=1.2.3
       operationId: WebhookInvoke
       parameters:
         - description: Stack identifier
@@ -10791,7 +10794,10 @@ paths:
         "200":
           description: Success
         "400":
-          description: Invalid request
+          description: Invalid request, or a variable that the webhook may not set
+        "403":
+          description: The signature is missing or not valid, or the settings accept calls
+            from private networks only
         "409":
           description: Autoupdate for the stack isn't available" or "Stack deployment is
             already in progress
@@ -11535,7 +11541,6 @@ paths:
     get:
       description: |-
         List sign-ins, failed sign-ins and sign-outs.
-
         **Access policy**: administrator
       operationId: AuthLogsList
       parameters:
@@ -11553,13 +11558,13 @@ paths:
           in: query
           name: sortBy
           schema:
+            type: string
             enum:
               - Timestamp
               - Username
               - Origin
               - Context
               - Type
-            type: string
         - description: Sort in descending order
           in: query
           name: sortDesc
@@ -11586,18 +11591,18 @@ paths:
           style: form
           explode: false
           schema:
+            type: array
             items:
               type: integer
-            type: array
         - description: Only these sign-in methods
           in: query
           name: contexts
           style: form
           explode: false
           schema:
+            type: array
             items:
               type: integer
-            type: array
       responses:
         "200":
           description: Success
@@ -11621,7 +11626,6 @@ paths:
     get:
       description: |-
         Takes the same parameters as the list.
-
         **Access policy**: administrator
       operationId: AuthLogsCSV
       responses:
@@ -11641,8 +11645,9 @@ paths:
         - useractivity
   /useractivity/logs:
     get:
-      description: |-
-        List the requests that changed something, opened a console or handed out files, all MCP tool calls, and the automatic redeployments of stacks.
+      description: >-
+        List the requests that changed something, opened a console or handed out
+        files, all MCP tool calls, and the automatic redeployments of stacks.
 
         **Access policy**: administrator
       operationId: ActivityLogsList
@@ -11661,6 +11666,7 @@ paths:
           in: query
           name: sortBy
           schema:
+            type: string
             enum:
               - Timestamp
               - Username
@@ -11669,13 +11675,13 @@ paths:
               - Status
               - Source
               - Origin
-            type: string
         - description: Sort in descending order
           in: query
           name: sortDesc
           schema:
             type: boolean
-        - description: Text to search in the username, environment, action, values, API key name, tool and origin
+        - description: Text to search in the username, environment, action, values, API
+            key name, tool and origin
           in: query
           name: keyword
           schema:
@@ -11713,7 +11719,6 @@ paths:
     get:
       description: |-
         Takes the same parameters as the list.
-
         **Access policy**: administrator
       operationId: ActivityLogsCSV
       responses:
@@ -12403,8 +12408,10 @@ paths:
       tags:
         - webhooks
     post:
-      description: |-
-        Pulls the image of the docker service or container of the webhook, and updates the service or recreates the container
+      description: >-
+        Pulls the image of the docker service or container of the webhook, and
+        updates the service or recreates the container
+
         **Access policy**: public
       operationId: WebhookExecute
       parameters:
@@ -12424,6 +12431,8 @@ paths:
           description: Webhook executed
         "400":
           description: Bad Request
+        "403":
+          description: The settings accept calls from private networks only
         "409":
           description: The container is already being recreated
         "429":
@@ -12760,6 +12769,7 @@ x-tagGroups:
       - system
       - ssl
       - upload
+      - useractivity
   - name: Docker
     tags:
       - templates
@@ -12793,6 +12803,13 @@ servers:
   - url: /api
 components:
   requestBodies:
+    portainer.S3BackupSettings:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/portainer.S3BackupSettings"
+      description: Settings
+      required: true
     kubernetes.K8sDeploymentWriteRequest:
       content:
         application/json:
@@ -12865,7 +12882,8 @@ components:
     audit.ActivityLog:
       properties:
         action:
-          description: Action is the method and the path of the request, or a text for an automatic redeployment
+          description: Action is the method and the path of the request, or a text for an
+            automatic redeployment
           example: POST /stacks/1/stop
           type: string
         apiKeyId:
@@ -12876,6 +12894,8 @@ components:
           example: ci
           type: string
         channel:
+          allOf:
+            - $ref: "#/components/schemas/audit.Channel"
           enum:
             - ui
             - api
@@ -12884,7 +12904,6 @@ components:
             - kubeconfig
             - gitops
           example: ui
-          type: string
         context:
           description: Context is the name of the environment, if the request is about one
           example: production
@@ -12897,7 +12916,8 @@ components:
           example: 192.0.2.10
           type: string
         status:
-          description: Status is the HTTP status of the response. An automatic redeployment has 200 or 500
+          description: Status is the HTTP status of the response. An automatic
+            redeployment has 200 or 500
           example: 200
           type: integer
         timestamp:
@@ -12908,28 +12928,47 @@ components:
           example: StackStop
           type: string
         userId:
-          description: UserID is 0 for the call of a webhook. An automatic redeployment has the user in whose name it runs
+          description: UserID is 0 for the call of a webhook. An automatic redeployment
+            has the user in whose name it runs
           example: 1
           type: integer
         username:
           example: admin
           type: string
         values:
-          description: Values is the JSON body with its text masked, if the settings say that it is recorded. It is cut off when it is long.
+          description: >-
+            Values is the JSON body with its text masked, if the settings say
+            that it is recorded.
+
+            It is cut off when it is long.
           example: '{"Prune":true}'
           type: string
       type: object
+    audit.AuthEvent:
+      enum:
+        - 0
+        - 1
+        - 2
+        - 3
+      type: integer
+      x-enum-varnames:
+        - _
+        - AuthSuccess
+        - AuthFailure
+        - Logout
     audit.AuthLog:
       properties:
         context:
-          description: "Context is how the user signed in: 1 for a password, 2 for LDAP, 3 for OAuth, 0 when it is not known"
+          allOf:
+            - $ref: "#/components/schemas/portainer.AuthenticationMethod"
+          description: "Context is how the user signed in: 1 for a password, 2 for LDAP, 3
+            for OAuth, 0 when it is not known"
           enum:
             - 0
             - 1
             - 2
             - 3
           example: 1
-          type: integer
         id:
           example: 1
           type: integer
@@ -12941,22 +12980,40 @@ components:
           example: 1766824800
           type: integer
         type:
+          allOf:
+            - $ref: "#/components/schemas/audit.AuthEvent"
           description: Type is 1 for a sign-in, 2 for a failed sign-in and 3 for a sign-out
           enum:
             - 1
             - 2
             - 3
           example: 1
-          type: integer
         userId:
           description: UserID is 0 when the sign-in did not lead to a user
           example: 1
           type: integer
         username:
-          description: Username is empty for a failed sign-in with a name that no user has, because people type passwords in that field
+          description: Username is empty for a failed sign-in with a name that no user
+            has, because people type passwords in that field
           example: admin
           type: string
       type: object
+    audit.Channel:
+      enum:
+        - ui
+        - api
+        - mcp
+        - webhook
+        - kubeconfig
+        - gitops
+      type: string
+      x-enum-varnames:
+        - ChannelUI
+        - ChannelAPI
+        - ChannelMCP
+        - ChannelWebhook
+        - ChannelKubeconfig
+        - ChannelGitOps
     auth.authenticatePayload:
       properties:
         Password:
@@ -13045,7 +13102,8 @@ components:
           example: backups
           type: string
         cronRule:
-          description: When a backup is created, as a cron rule in the time zone of the server. Empty for no schedule
+          description: When a backup is created, as a cron rule in the time zone of the
+            server. Empty for no schedule
           example: 0 2 * * *
           type: string
         hasPassword:
@@ -13057,7 +13115,8 @@ components:
           example: true
           type: boolean
         password:
-          description: Password that encrypts the backups. It is never returned, and an update without it keeps it
+          description: Password that encrypts the backups. It is never returned, and an
+            update without it keeps it
           type: string
         prefix:
           description: Folder in the bucket
@@ -13076,7 +13135,8 @@ components:
           example: https://s3.example.com
           type: string
         secretAccessKey:
-          description: Secret access key. It is never returned, and an update without it keeps it
+          description: Secret access key. It is never returned, and an update without it
+            keeps it
           type: string
       type: object
     build.BuildInfo:
@@ -16331,9 +16391,12 @@ components:
         ExpiresAt:
           type: integer
         LoopbackOnly:
-          description: |-
-            LoopbackOnly is true when the client only ever returns to this
-            computer: any program on it can present itself as this client.
+          description: >-
+            LoopbackOnly is true when this request returns to an address on the
+
+            computer the browser runs on: any program there can present itself as
+
+            this client.
           type: boolean
         RedirectHost:
           description: RedirectHost is where the browser is sent after the decision.
@@ -16533,15 +16596,16 @@ components:
           example: 05de31a2-79fa-4644-9c12-faa67e5c49f0
           type: string
         WebhookSignature:
-          description: >-
-            Refuse webhook calls without a valid signature. An update without this
-            field keeps the current value
+          description: Refuse webhook calls without a valid signature. An update without
+            this field keeps the current value
           example: false
           type: boolean
         WebhookVariables:
-          description: Environment variables that a webhook call may set to an image tag, as in ?IMAGE_TAG=1.2.3. An update without this field keeps the current value
+          description: Environment variables that a webhook call may set to an image tag,
+            as in ?IMAGE_TAG=1.2.3. An update without this field keeps the
+            current value
           example:
-          - IMAGE_TAG
+            - IMAGE_TAG
           items:
             type: string
           type: array
@@ -17695,8 +17759,14 @@ components:
             deploy arbitrary workloads, so the other restrictions no longer
             bound what it can reach: it can start a container or run a command
             that prints secrets, whatever ExposeSecretValues says.
-          example: false
+          example: true
           type: boolean
+        DefaultsVersion:
+          description: |-
+            DefaultsVersion tells which defaults have been applied to these
+            settings; see DefaultMCPSettings. It is not changed through the API.
+          example: 1
+          type: integer
         DisableGuidance:
           description: |-
             DisableGuidance stops the operating guide from being delivered in
@@ -17707,23 +17777,65 @@ components:
           description: |-
             EnableProxy serves the docker_proxy and kubernetes_proxy tools,
             which forward arbitrary requests to the Docker and Kubernetes API
-            of an environment.
-          example: false
+            of an environment. Container logs, commands in containers and file
+            transfer go through them.
+          example: true
           type: boolean
         ExposeSecretValues:
           description: |-
             ExposeSecretValues returns secret values instead of replacing them
             with [REDACTED]. Redaction covers the values of environment
-            variables, the data of Kubernetes Secrets, edge keys and webhook
-            tokens in JSON responses. It does not cover ConfigMaps, Docker
-            configs, stack and compose files, Helm values, container labels and
-            command arguments (visible in inspect, list and events), logs or any
-            response that is not JSON: those are returned as the API returns
-            them, whatever this setting. While values are hidden the proxy tools
-            refuse the requests that would return process environments or
-            container files unredacted.
+            variables in JSON responses, and with ExtraProtection also the data
+            of Kubernetes Secrets, edge keys and webhook tokens. It does not
+            cover ConfigMaps, Docker configs, stack and compose files, Helm
+            values, container labels and command arguments (visible in inspect,
+            list and events), logs or any response that is not JSON: those are
+            returned as the API returns them, whatever this setting.
           example: false
           type: boolean
+        ExtraProtection:
+          description: |-
+            ExtraProtection withholds more than portainer-mcp does: the tools
+            that sign in, mint or set a credential, take a backup or read the
+            audit log, the settings that concern sign-in, requests for the
+            files and the process arguments of containers, the proxy
+            subresources and watch requests of Kubernetes, and select
+            expressions whose cost is not linear. It also widens what is
+            redacted; see ExposeSecretValues.
+          example: false
+          type: boolean
+        ExtraTags:
+          description: ExtraTags adds the operations with these API tags to the profiles.
+          example:
+            - custom_templates
+            - webhooks
+          items:
+            type: string
+          type: array
+        GuidanceTTLSeconds:
+          description: |-
+            GuidanceTTLSeconds is after how long without a call the operating
+            guide is delivered again. 0 means the default of 1800.
+          example: 1800
+          type: integer
+        MaxCalls:
+          description: |-
+            MaxCalls is how many tool calls may be in progress in all. 0 means
+            the default of 32.
+          example: 32
+          type: integer
+        MaxCallsPerUser:
+          description: |-
+            MaxCallsPerUser is how many tool calls one user may have in
+            progress. 0 means the default of 16.
+          example: 16
+          type: integer
+        MaxResponseCharacters:
+          description: |-
+            MaxResponseCharacters is the length at which the response of a tool
+            is cut. 0 means the default of 50000.
+          example: 50000
+          type: integer
         OAuth:
           allOf:
             - $ref: "#/components/schemas/portainer.MCPOAuthSettings"
@@ -17741,6 +17853,10 @@ components:
           items:
             type: string
           type: array
+        TimeoutSeconds:
+          description: TimeoutSeconds bounds one tool call. 0 means the default of 120.
+          example: 120
+          type: integer
       type: object
     portainer.MembershipRole:
       enum:
@@ -18173,11 +18289,13 @@ components:
           example: backups
           type: string
         cronRule:
-          description: When a backup is created, as a cron rule in the time zone of the server. Empty for no schedule
+          description: When a backup is created, as a cron rule in the time zone of the
+            server. Empty for no schedule
           example: 0 2 * * *
           type: string
         password:
-          description: Password that encrypts the backups. It is never returned, and an update without it keeps it
+          description: Password that encrypts the backups. It is never returned, and an
+            update without it keeps it
           type: string
         prefix:
           description: Folder in the bucket
@@ -18196,7 +18314,8 @@ components:
           example: https://s3.example.com
           type: string
         secretAccessKey:
-          description: Secret access key. It is never returned, and an update without it keeps it
+          description: Secret access key. It is never returned, and an update without it
+            keeps it
           type: string
       type: object
     portainer.S3BackupStatus:
@@ -18220,7 +18339,7 @@ components:
           type: integer
         TimestampUTC:
           description: When the backup started. Empty if there was none yet
-          example: "2024-01-31T02:00:00Z"
+          example: 2024-01-31T02:00:00Z
           type: string
         Warning:
           description: What went wrong after the backup was stored
@@ -18257,8 +18376,7 @@ components:
         AllowVolumeBrowserForRegularUsers:
           type: boolean
         AuditLogRetentionDays:
-          description: >-
-            AuditLogRetentionDays is for how many days authentication and
+          description: AuditLogRetentionDays is for how many days authentication and
             activity logs are kept, 0 means 90 days.
           example: 90
           type: integer
@@ -18371,9 +18489,8 @@ components:
           example: https://gateway.example.com/portainer
           type: string
         RecordActivityValues:
-          description: >-
-            RecordActivityValues records the values of requests in the
-            activity log, with their text masked.
+          description: RecordActivityValues records the values of requests in the activity
+            log, with their text masked.
           example: false
           type: boolean
         SnapshotInterval:
@@ -18395,8 +18512,8 @@ components:
           example: 5m
           type: string
         WebhooksFromPrivateNetworksOnly:
-          description: WebhooksFromPrivateNetworksOnly refuses webhook calls
-            from public addresses
+          description: WebhooksFromPrivateNetworksOnly refuses webhook calls from public
+            addresses.
           example: false
           type: boolean
       type: object
@@ -19016,8 +19133,8 @@ components:
           example: 1
           type: integer
         PendingApproval:
-          description: The user was created by a first sign-in and cannot sign in until
-            an administrator approves it
+          description: The user was created by a first sign-in and cannot sign in until an
+            administrator approves it
           example: false
           type: boolean
         Role:
@@ -19769,7 +19886,7 @@ components:
             endpoint is read-only. With writes allowed a caller can start
             containers or run commands that print secrets, whatever
             ExposeSecretValues says
-          example: false
+          example: true
           type: boolean
         DisableGuidance:
           description: DisableGuidance stops the operating guide from being delivered in
@@ -19778,16 +19895,51 @@ components:
           type: boolean
         EnableProxy:
           description: EnableProxy serves the docker_proxy and kubernetes_proxy tools
-          example: false
+          example: true
           type: boolean
         ExposeSecretValues:
-          description: ExposeSecretValues returns environment variable values, Kubernetes
-            Secret data, edge keys and webhook tokens instead of [REDACTED];
-            ConfigMaps, Docker configs, stack files, Helm values, container
-            labels and command arguments, logs and non-JSON responses are never
-            redacted
+          description: ExposeSecretValues returns environment variable values, and with
+            ExtraProtection Kubernetes Secret data, edge keys and webhook
+            tokens, instead of [REDACTED]; ConfigMaps, Docker configs, stack
+            files, Helm values, container labels and command arguments, logs and
+            non-JSON responses are never redacted
           example: false
           type: boolean
+        ExtraProtection:
+          description: ExtraProtection also withholds the tools and settings that concern
+            credentials and sign-in, the files and processes of containers,
+            Kubernetes Secret data, edge keys and webhook tokens
+          example: false
+          type: boolean
+        ExtraTags:
+          description: ExtraTags adds the operations with these API tags to the profiles
+          example:
+            - custom_templates
+            - webhooks
+          items:
+            type: string
+          type: array
+        GuidanceTTLSeconds:
+          description: GuidanceTTLSeconds is after how long without a call the operating
+            guide is delivered again, up to 604800; 0 restores the default of
+            1800
+          example: 1800
+          type: integer
+        MaxCalls:
+          description: MaxCalls is how many tool calls may be in progress in all, up to
+            1000; 0 restores the default of 32
+          example: 32
+          type: integer
+        MaxCallsPerUser:
+          description: MaxCallsPerUser is how many tool calls one user may have in
+            progress, up to 1000; 0 restores the default of 16
+          example: 16
+          type: integer
+        MaxResponseCharacters:
+          description: MaxResponseCharacters is the length at which the response of a tool
+            is cut, from 1000 to 1000000; 0 restores the default of 50000
+          example: 50000
+          type: integer
         OAuth:
           allOf:
             - $ref: "#/components/schemas/settings.mcpOAuthSettingsUpdatePayload"
@@ -19803,6 +19955,11 @@ components:
           items:
             type: string
           type: array
+        TimeoutSeconds:
+          description: TimeoutSeconds bounds one tool call, up to 3600; 0 restores the
+            default of 120
+          example: 120
+          type: integer
       type: object
     settings.publicOAuthProvider:
       properties:
@@ -19937,10 +20094,9 @@ components:
     settings.settingsUpdatePayload:
       properties:
         AuditLogRetentionDays:
-          description: >-
-            AuditLogRetentionDays is for how many days authentication and
-            activity logs are kept, from 1 to 3650. Older records
-            are removed for good
+          description: AuditLogRetentionDays is for how many days authentication and
+            activity logs are kept, from 1 to 3650. Older records are removed
+            for good
           example: 90
           type: integer
         AuthenticationMethod:
@@ -20033,10 +20189,8 @@ components:
           example: https://gateway.example.com/portainer
           type: string
         RecordActivityValues:
-          description: >-
-            RecordActivityValues records the values of requests in the
-            activity log. Text is masked, except for names, images and
-            other descriptions
+          description: RecordActivityValues records the values of requests in the activity
+            log. Text is masked, except for names, images and other descriptions
           example: false
           type: boolean
         SnapshotInterval:
@@ -20058,8 +20212,8 @@ components:
           example: 5m
           type: string
         WebhooksFromPrivateNetworksOnly:
-          description: WebhooksFromPrivateNetworksOnly refuses webhook calls
-            from public addresses. Behind a reverse proxy it needs --trusted-proxies,
+          description: WebhooksFromPrivateNetworksOnly refuses webhook calls from public
+            addresses. Behind a reverse proxy it needs --trusted-proxies,
             without which all calls through the proxy are refused
           example: false
           type: boolean
@@ -20310,7 +20464,8 @@ components:
              image:nginx
           type: string
         Webhook:
-          description: A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+          description: A UUID to identify the webhook of the stack. A call pulls the
+            images and redeploys the stack
           example: 05de31a2-79fa-4644-9c12-faa67e5c49f0
           type: string
       required:
@@ -20740,7 +20895,8 @@ components:
           example: jpofkc0i9uo9wtx1zesuk649w
           type: string
         Webhook:
-          description: A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+          description: A UUID to identify the webhook of the stack. A call pulls the
+            images and redeploys the stack
           example: 05de31a2-79fa-4644-9c12-faa67e5c49f0
           type: string
       required:
@@ -20856,17 +21012,22 @@ components:
              image:nginx
           type: string
         Webhook:
-          description: A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack. An update without this field keeps the webhook, an empty value removes it
+          description: A UUID to identify the webhook of the stack. A call pulls the
+            images and redeploys the stack. An update without this field keeps
+            the webhook, an empty value removes it
           example: 05de31a2-79fa-4644-9c12-faa67e5c49f0
           type: string
         WebhookSignature:
-          description: Refuse webhook calls without a valid signature. An update without this field keeps the current value
+          description: Refuse webhook calls without a valid signature. An update without
+            this field keeps the current value
           example: false
           type: boolean
         WebhookVariables:
-          description: Environment variables that a webhook call may set to an image tag, as in ?IMAGE_TAG=1.2.3. An update without this field keeps the current value
+          description: Environment variables that a webhook call may set to an image tag,
+            as in ?IMAGE_TAG=1.2.3. An update without this field keeps the
+            current value
           example:
-          - IMAGE_TAG
+            - IMAGE_TAG
           items:
             type: string
           type: array
@@ -21073,18 +21234,6 @@ components:
           example: 42
           type: integer
       type: object
-    users.CurrentUserInspectResponse:
-      allOf:
-        - $ref: "#/components/schemas/portainer.User"
-        - type: object
-          properties:
-            forceChangePassword:
-              type: boolean
-            readOnlyEndpoints:
-              description: Environments for which the user has the read-only role
-              type: array
-              items:
-                type: integer
     users.AccessLocation:
       enum:
         - environment
@@ -21093,6 +21242,47 @@ components:
       x-enum-varnames:
         - AccessLocationEnvironment
         - AccessLocationEnvironmentGroup
+    users.CurrentUserInspectResponse:
+      properties:
+        Id:
+          description: User Identifier
+          example: 1
+          type: integer
+        PendingApproval:
+          description: The user was created by a first sign-in and cannot sign in until an
+            administrator approves it
+          example: false
+          type: boolean
+        Role:
+          allOf:
+            - $ref: "#/components/schemas/portainer.UserRole"
+          description: User role (1 for administrator account and 2 for regular account)
+          example: 1
+        ThemeSettings:
+          $ref: "#/components/schemas/portainer.UserThemeSettings"
+        TokenIssueAt:
+          example: 1
+          type: integer
+        UseCache:
+          example: true
+          type: boolean
+        Username:
+          example: bob
+          type: string
+        forceChangePassword:
+          type: boolean
+        readOnlyEndpoints:
+          description: Environments for which the user has the read-only role
+          example:
+            - 1
+          items:
+            type: integer
+          type: array
+      required:
+        - Id
+        - Role
+        - Username
+      type: object
     users.EffectiveAccessEntry:
       properties:
         accessLocation:
@@ -31230,7 +31420,8 @@ components:
         RegistryID:
           type: integer
         ResourceID:
-          description: Container that replaces the one of the webhook. Only for the webhook of a container
+          description: Container that replaces the one of the webhook. Only for the
+            webhook of a container
           type: string
       type: object
     workflows.ArtifactDetail:

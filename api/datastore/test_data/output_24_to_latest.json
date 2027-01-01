@@ -638,16 +638,24 @@
     },
     "LogoURL": "",
     "MCPSettings": {
-      "AllowWrites": false,
+      "AllowWrites": true,
+      "DefaultsVersion": 1,
       "DisableGuidance": false,
-      "EnableProxy": false,
+      "EnableProxy": true,
       "ExposeSecretValues": false,
+      "ExtraProtection": false,
+      "ExtraTags": null,
+      "GuidanceTTLSeconds": 0,
+      "MaxCalls": 0,
+      "MaxCallsPerUser": 0,
+      "MaxResponseCharacters": 0,
       "OAuth": {
         "ClientDocumentHosts": null,
         "Clients": null,
         "Enabled": false
       },
-      "Profiles": null
+      "Profiles": null,
+      "TimeoutSeconds": 0
     },
     "OAuthProviders": [],
     "OAuthSettings": {
@@ -943,7 +951,7 @@
     }
   ],
   "version": {
-    "VERSION": "{\"SchemaVersion\":\"2.45.6\",\"MigratorCount\":1,\"Edition\":1,\"InstanceID\":\"463d5c47-0ea5-4aca-85b1-405ceefee254\"}"
+    "VERSION": "{\"SchemaVersion\":\"2.45.6\",\"MigratorCount\":2,\"Edition\":1,\"InstanceID\":\"463d5c47-0ea5-4aca-85b1-405ceefee254\"}"
   },
   "webhooks": null,
   "workflows": null

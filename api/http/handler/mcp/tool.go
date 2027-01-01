@@ -54,14 +54,23 @@ type Tool struct {
 // of a Kubernetes Secret in a field named Data.
 var secretOperations = []string{"GetKubernetesSecret", "GetKubernetesSecrets", "CreateKubernetesSecret", "UpdateKubernetesSecret"}
 
-// generatedTools builds the tools for the operations of the embedded API
-// specification once per process.
-var generatedTools = sync.OnceValues(func() ([]Tool, error) {
-	return toolsFromSpec(docs.OpenAPI)
-})
+// The tools for the operations of the embedded API specification are built once
+// per process, for an endpoint without and with the additional protection.
+var (
+	allTools       = sync.OnceValues(func() ([]Tool, error) { return toolsFromSpec(docs.OpenAPI, false) })
+	protectedTools = sync.OnceValues(func() ([]Tool, error) { return toolsFromSpec(docs.OpenAPI, true) })
+)
 
-func toolsFromSpec(spec []byte) ([]Tool, error) {
-	operations, err := loadOperations(spec)
+func generatedTools(protected bool) ([]Tool, error) {
+	if protected {
+		return protectedTools()
+	}
+
+	return allTools()
+}
+
+func toolsFromSpec(spec []byte, protected bool) ([]Tool, error) {
+	operations, err := loadOperations(spec, protected)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +154,7 @@ func (h *Handler) callTool(ctx context.Context, tool *Tool, rawArguments json.Ra
 		}
 	}
 
-	if !call.settings.DisableGuidance && !h.gate.admit(call.credential.Fingerprint(), tool.Name) {
+	if !call.settings.DisableGuidance && !h.gate.admit(call.credential.Fingerprint(), tool.Name, seconds(call.settings.GuidanceTTLSeconds, defaultGuidanceTTL)) {
 		// Without this record a bounced write would look like an executed one.
 		log.Info().Str("event", "guidance_bounce").Str("tool", tool.Name).Str("remote_addr", call.remoteAddr).Msg("MCP guide delivered instead of the tool call")
 
@@ -160,7 +169,7 @@ func (h *Handler) callTool(ctx context.Context, tool *Tool, rawArguments json.Ra
 
 	// Serving the guide costs nothing; everything else takes a slot.
 	if tool.local == nil {
-		release, limited := h.limiter.acquire(call.user)
+		release, limited := h.limiter.acquire(call.user, orDefault(call.settings.MaxCallsPerUser, defaultMaxCallsPerUser), orDefault(call.settings.MaxCalls, defaultMaxCalls))
 		if limited != nil {
 			return errorResult(limited.Error())
 		}
@@ -175,6 +184,19 @@ func (h *Handler) callTool(ctx context.Context, tool *Tool, rawArguments json.Ra
 		texts, partial, err = h.callProxy(ctx, call, tool, arguments)
 	default:
 		texts, partial, err = h.callOperation(ctx, call, tool, arguments)
+
+		// Like portainer-mcp, a tool that reads does without an argument it
+		// does not have, but it says so: a filter that is dropped in silence
+		// makes the answer wrong. A change is not carried out on a guess.
+		var unknown unknownArgumentsError
+		if errors.As(err, &unknown) && tool.ReadOnly && !call.settings.ExtraProtection {
+			for _, name := range unknown {
+				delete(arguments, name)
+			}
+
+			texts, partial, err = h.callOperation(ctx, call, tool, arguments)
+			texts = append(texts, "["+unknown.Error()+" ignored: the result does not take them into account]")
+		}
 	}
 
 	if err != nil {
@@ -185,7 +207,7 @@ func (h *Handler) callTool(ctx context.Context, tool *Tool, rawArguments json.Ra
 
 	if !tool.uncapped {
 		for i := range texts {
-			texts[i] = capText(texts[i], maxResponseCharacters, partial && i == 0)
+			texts[i] = capText(texts[i], maxResponseCharacters(call.settings), partial && i == 0)
 		}
 	}
 
@@ -204,7 +226,7 @@ func (h *Handler) callOperation(ctx context.Context, call callInfo, tool *Tool, 
 	}
 
 	body := string(resp.Body)
-	redact := redactOptions{secretData: tool.secretData}
+	redact := redactOptions{secretData: tool.secretData, environmentOnly: !call.settings.ExtraProtection}
 
 	// Anything but 2xx is an error: a redirect was not followed and says
 	// nothing about the operation.
@@ -216,13 +238,21 @@ func (h *Handler) callOperation(ctx context.Context, call callInfo, tool *Tool, 
 		return []string{emptyBodyText(resp)}, false, nil
 	}
 
+	if isBinary(resp) {
+		text, err := binaryText(resp, formatBase64, maxResponseCharacters(call.settings))
+
+		return []string{text}, false, err
+	}
+
 	selectExpression := scalarText(arguments[selectArgument])
 
-	result, err := h.shape(ctx, call.user, body, shapeOptions{
+	result, err := h.shape(ctx, body, shapeOptions{
 		selectExpression:   selectExpression,
 		exposeSecretValues: call.settings.ExposeSecretValues,
 		redact:             redact,
 		unwrapResult:       true,
+		subset:             call.settings.ExtraProtection,
+		maxCharacters:      maxResponseCharacters(call.settings),
 	})
 
 	switch {
@@ -242,7 +272,7 @@ func (h *Handler) callOperation(ctx context.Context, call callInfo, tool *Tool, 
 }
 
 func (h *Handler) callProxy(ctx context.Context, call callInfo, tool *Tool, arguments map[string]json.RawMessage) ([]string, bool, error) {
-	proxied, err := tool.proxy.buildRequest(arguments, !call.settings.ExposeSecretValues)
+	proxied, err := tool.proxy.buildRequest(arguments, call.settings.ExtraProtection, !call.settings.ExposeSecretValues)
 	if err != nil {
 		return nil, false, err
 	}
@@ -256,16 +286,37 @@ func (h *Handler) callProxy(ctx context.Context, call callInfo, tool *Tool, argu
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		// A failed call must not look like empty data.
-		return nil, false, fmt.Errorf("%s API request failed (HTTP %d) for %s %s: %s", tool.proxy.kind, resp.StatusCode, proxied.method, proxied.path, h.errorBody(ctx, body, call, redactOptions{}))
+		return nil, false, fmt.Errorf("%s API request failed (HTTP %d) for %s %s: %s", tool.proxy.kind, resp.StatusCode, proxied.method, proxied.path, h.errorBody(ctx, body, call, redactOptions{environmentOnly: !call.settings.ExtraProtection}))
 	}
 
 	if body == "" {
 		return []string{emptyBodyText(resp)}, false, nil
 	}
 
-	result, err := h.shape(ctx, call.user, body, shapeOptions{
+	// A JSON document is always returned as one, so that what is redacted in
+	// it does not depend on the format that was asked for.
+	document := looksLikeJSON(body)
+
+	if isBinary(resp) || (!document && proxied.format != formatText) {
+		text, err := binaryText(resp, proxied.format, maxResponseCharacters(call.settings))
+
+		return []string{text}, false, err
+	}
+
+	if resp.Partial {
+		if document {
+			return nil, false, fmt.Errorf("the response is larger than %d MiB; ask for less, e.g. with query_params", MaxResponseBytes>>20)
+		}
+
+		return []string{body}, true, nil
+	}
+
+	result, err := h.shape(ctx, body, shapeOptions{
 		selectExpression:   scalarText(arguments[selectArgument]),
 		exposeSecretValues: call.settings.ExposeSecretValues,
+		redact:             redactOptions{environmentOnly: !call.settings.ExtraProtection},
+		subset:             call.settings.ExtraProtection,
+		maxCharacters:      maxResponseCharacters(call.settings),
 	})
 
 	switch {
@@ -294,56 +345,21 @@ const largeBodyBytes = 1 << 20
 // One large response at a time is shaped in the whole process, so that the
 // calls in progress hold their bodies and no more. A call that waits for its
 // turn gives up when its request ends.
-func (h *Handler) shape(ctx context.Context, user, body string, options shapeOptions) (shaped, error) {
+func (h *Handler) shape(ctx context.Context, body string, options shapeOptions) (shaped, error) {
 	passedThrough := options.exposeSecretValues && options.selectExpression == ""
 
 	if h.largeShaping == nil || len(body) < largeBodyBytes || passedThrough {
 		return shapeBody(ctx, body, options)
 	}
 
-	// One waiting call per user: a waiting call holds its response, and a
-	// user who could queue several would hold as many of them as there are
-	// slots, and keep everyone else's large responses waiting behind them.
-	if !h.startWaiting(user) {
-		return shaped{}, errors.New("Another large response of yours is still being processed; wait for that call to finish, then try again")
-	}
-
 	select {
 	case h.largeShaping <- struct{}{}:
-		h.stopWaiting(user)
-
 		defer func() { <-h.largeShaping }()
 	case <-ctx.Done():
-		h.stopWaiting(user)
-
 		return shaped{}, fmt.Errorf("gave up waiting to process a large response: %w", ctx.Err())
 	}
 
 	return shapeBody(ctx, body, options)
-}
-
-func (h *Handler) startWaiting(user string) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if h.waitingLarge[user] {
-		return false
-	}
-
-	if h.waitingLarge == nil {
-		h.waitingLarge = map[string]bool{}
-	}
-
-	h.waitingLarge[user] = true
-
-	return true
-}
-
-func (h *Handler) stopWaiting(user string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	delete(h.waitingLarge, user)
 }
 
 // errorBody prepares the body of a failed response for an error text: secret
@@ -352,7 +368,7 @@ func (h *Handler) stopWaiting(user string) {
 // megabytes of upstream output.
 func (h *Handler) errorBody(ctx context.Context, body string, call callInfo, redact redactOptions) string {
 	if !call.settings.ExposeSecretValues {
-		if result, err := h.shape(ctx, call.user, body, shapeOptions{redact: redact}); err == nil {
+		if result, err := h.shape(ctx, body, shapeOptions{redact: redact}); err == nil {
 			body = result.text
 		}
 	}
@@ -372,6 +388,8 @@ func (h *Handler) dispatch(ctx context.Context, call callInfo, tool *Tool, apiRe
 	apiRequest.RemoteAddr = call.remoteAddr
 	apiRequest.Host = call.host
 	apiRequest.Tool = tool.Name
+	apiRequest.Restricted = call.settings.ExtraProtection
+	apiRequest.Timeout = seconds(call.settings.TimeoutSeconds, h.dispatcher.Timeout())
 
 	resp, err := h.dispatcher.Do(ctx, apiRequest)
 
@@ -379,7 +397,7 @@ func (h *Handler) dispatch(ctx context.Context, call callInfo, tool *Tool, apiRe
 	case errors.Is(err, context.DeadlineExceeded):
 		log.Warn().Err(err).Str("tool", tool.Name).Msg("MCP tool call timed out")
 
-		return nil, timeoutError(tool.Name, h.dispatcher.Timeout().Seconds())
+		return nil, timeoutError(tool.Name, apiRequest.Timeout.Seconds())
 	case err != nil:
 		log.Warn().Err(err).Str("tool", tool.Name).Msg("MCP tool call failed")
 

@@ -12,12 +12,39 @@ import {
 } from './client';
 import { client } from './client.gen';
 import type {
+  ActivityLogsCsvData,
+  ActivityLogsCsvErrors,
+  ActivityLogsCsvResponses,
+  ActivityLogsListData,
+  ActivityLogsListErrors,
+  ActivityLogsListResponses,
   AuthenticateUserData,
   AuthenticateUserErrors,
   AuthenticateUserResponses,
+  AuthLogsCsvData,
+  AuthLogsCsvErrors,
+  AuthLogsCsvResponses,
+  AuthLogsListData,
+  AuthLogsListErrors,
+  AuthLogsListResponses,
   BackupData,
   BackupErrors,
   BackupResponses,
+  BackupS3ExecuteData,
+  BackupS3ExecuteErrors,
+  BackupS3ExecuteResponses,
+  BackupS3RestoreData,
+  BackupS3RestoreErrors,
+  BackupS3RestoreResponses,
+  BackupS3SettingsInspectData,
+  BackupS3SettingsInspectErrors,
+  BackupS3SettingsInspectResponses,
+  BackupS3SettingsUpdateData,
+  BackupS3SettingsUpdateErrors,
+  BackupS3SettingsUpdateResponses,
+  BackupS3StatusData,
+  BackupS3StatusErrors,
+  BackupS3StatusResponses,
   CreateKubernetesConfigMapData,
   CreateKubernetesConfigMapErrors,
   CreateKubernetesConfigMapResponses,
@@ -721,6 +748,9 @@ import type {
   StackUpdateGitErrors,
   StackUpdateGitResponses,
   StackUpdateResponses,
+  StackWebhookSecretData,
+  StackWebhookSecretErrors,
+  StackWebhookSecretResponses,
   SystemInfoData,
   SystemInfoErrors,
   SystemInfoResponses,
@@ -876,9 +906,21 @@ import type {
   WebhookUpdateResponses,
 } from './types.gen';
 import {
+  zActivityLogsListQuery,
+  zActivityLogsListResponse,
   zAuthenticateUserBody,
   zAuthenticateUserResponse,
+  zAuthLogsListQuery,
+  zAuthLogsListResponse,
   zBackupBody,
+  zBackupS3ExecuteBody,
+  zBackupS3ExecuteResponse,
+  zBackupS3RestoreBody,
+  zBackupS3RestoreHeaders,
+  zBackupS3SettingsInspectResponse,
+  zBackupS3SettingsUpdateBody,
+  zBackupS3SettingsUpdateResponse,
+  zBackupS3StatusResponse,
   zCreateKubernetesConfigMapBody,
   zCreateKubernetesConfigMapPath,
   zCreateKubernetesConfigMapResponse,
@@ -1431,6 +1473,8 @@ import {
   zStackUpdatePath,
   zStackUpdateQuery,
   zStackUpdateResponse,
+  zStackWebhookSecretPath,
+  zStackWebhookSecretResponse,
   zSystemInfoResponse,
   zSystemNodesCountResponse2,
   zSystemStatusResponse,
@@ -1536,6 +1580,7 @@ import {
   zWebhookCreateResponse,
   zWebhookDeletePath,
   zWebhookExecutePath,
+  zWebhookExecuteQuery,
   zWebhookInvokePath,
   zWebhookListQuery,
   zWebhookListResponse,
@@ -1715,6 +1760,192 @@ export const backup = <ThrowOnError extends boolean = true>(
       },
     }
   );
+
+/**
+ * Create a backup in S3
+ *
+ * Create a backup with the given settings, which are not saved. An empty secret access key or password stands for the saved one. The response is sent when the backup is stored.
+ * **Access policy**: administrator
+ */
+export const backupS3Execute = <ThrowOnError extends boolean = true>(
+  options: Options<BackupS3ExecuteData, ThrowOnError>
+): RequestResult<
+  BackupS3ExecuteResponses,
+  BackupS3ExecuteErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    BackupS3ExecuteResponses,
+    BackupS3ExecuteErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zBackupS3ExecuteBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zBackupS3ExecuteResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/backup/s3/execute',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Restore a backup from S3
+ *
+ * Download a backup from AWS S3 or a compatible service, and restore it. Only possible before the instance is initialized.
+ * **Access policy**: public (requires the X-Setup-Token header, not available if --no-setup-token is set)
+ */
+export const backupS3Restore = <ThrowOnError extends boolean = true>(
+  options: Options<BackupS3RestoreData, ThrowOnError>
+): RequestResult<
+  BackupS3RestoreResponses,
+  BackupS3RestoreErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    BackupS3RestoreResponses,
+    BackupS3RestoreErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zBackupS3RestoreBody,
+          headers: zBackupS3RestoreHeaders,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    url: '/backup/s3/restore',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Get the settings of the backups to S3
+ *
+ * Get the settings of the backups to AWS S3 or a compatible service. The secret access key and the password are always empty.
+ * **Access policy**: administrator
+ */
+export const backupS3SettingsInspect = <ThrowOnError extends boolean = true>(
+  options?: Options<BackupS3SettingsInspectData, ThrowOnError>
+): RequestResult<
+  BackupS3SettingsInspectResponses,
+  BackupS3SettingsInspectErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    BackupS3SettingsInspectResponses,
+    BackupS3SettingsInspectErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zBackupS3SettingsInspectResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/backup/s3/settings',
+    ...options,
+  });
+
+/**
+ * Update the settings of the backups to S3
+ *
+ * Update the settings of the backups to AWS S3 or a compatible service. An empty secret access key or password keeps the saved one.
+ * **Access policy**: administrator
+ */
+export const backupS3SettingsUpdate = <ThrowOnError extends boolean = true>(
+  options: Options<BackupS3SettingsUpdateData, ThrowOnError>
+): RequestResult<
+  BackupS3SettingsUpdateResponses,
+  BackupS3SettingsUpdateErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    BackupS3SettingsUpdateResponses,
+    BackupS3SettingsUpdateErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zBackupS3SettingsUpdateBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) =>
+      await zBackupS3SettingsUpdateResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/backup/s3/settings',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Get the result of the last backup to S3
+ *
+ * Get the result of the last backup to S3, whether it was started by hand or on schedule. The time is empty if there was none.
+ * **Access policy**: administrator
+ */
+export const backupS3Status = <ThrowOnError extends boolean = true>(
+  options?: Options<BackupS3StatusData, ThrowOnError>
+): RequestResult<BackupS3StatusResponses, BackupS3StatusErrors, ThrowOnError> =>
+  (options?.client ?? client).get<
+    BackupS3StatusResponses,
+    BackupS3StatusErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zBackupS3StatusResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/backup/s3/status',
+    ...options,
+  });
 
 /**
  * List available custom templates
@@ -10220,6 +10451,43 @@ export const stackStop = <ThrowOnError extends boolean = true>(
   });
 
 /**
+ * Get the secret of a stack webhook
+ *
+ * Get the secret with which calls to the webhook of the stack are signed. It changes with the webhook identifier. Not available through the MCP endpoint.
+ * **Access policy**: restricted
+ */
+export const stackWebhookSecret = <ThrowOnError extends boolean = true>(
+  options: Options<StackWebhookSecretData, ThrowOnError>
+): RequestResult<
+  StackWebhookSecretResponses,
+  StackWebhookSecretErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).get<
+    StackWebhookSecretResponses,
+    StackWebhookSecretErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zStackWebhookSecretPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zStackWebhookSecretResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/stacks/{id}/webhook_secret',
+    ...options,
+  });
+
+/**
  * Deploy a new kubernetes stack from a git repository
  *
  * Deploy a new stack into a Docker environment specified via the environment identifier.
@@ -10642,6 +10910,7 @@ export const stackDeleteKubernetesByName = <
  * Webhook for triggering stack updates from git
  *
  * **Access policy**: public
+ * A variable that the webhook of the stack may set is given in the query, as in ?IMAGE_TAG=1.2.3
  */
 export const webhookInvoke = <ThrowOnError extends boolean = true>(
   options: Options<WebhookInvokeData, ThrowOnError>
@@ -11452,6 +11721,146 @@ export const uploadTls = <ThrowOnError extends boolean = true>(
   });
 
 /**
+ * List authentication logs
+ *
+ * List sign-ins, failed sign-ins and sign-outs.
+ * **Access policy**: administrator
+ */
+export const authLogsList = <ThrowOnError extends boolean = true>(
+  options?: Options<AuthLogsListData, ThrowOnError>
+): RequestResult<AuthLogsListResponses, AuthLogsListErrors, ThrowOnError> =>
+  (options?.client ?? client).get<
+    AuthLogsListResponses,
+    AuthLogsListErrors,
+    ThrowOnError
+  >({
+    querySerializer: {
+      parameters: {
+        types: { array: { explode: false } },
+        contexts: { array: { explode: false } },
+      },
+    },
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: zAuthLogsListQuery.optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zAuthLogsListResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/useractivity/authlogs',
+    ...options,
+  });
+
+/**
+ * Download authentication logs as CSV
+ *
+ * Takes the same parameters as the list.
+ * **Access policy**: administrator
+ */
+export const authLogsCsv = <ThrowOnError extends boolean = true>(
+  options?: Options<AuthLogsCsvData, ThrowOnError>
+): RequestResult<AuthLogsCsvResponses, AuthLogsCsvErrors, ThrowOnError> =>
+  (options?.client ?? client).get<
+    AuthLogsCsvResponses,
+    AuthLogsCsvErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/useractivity/authlogs.csv',
+    ...options,
+  });
+
+/**
+ * List activity logs
+ *
+ * List the requests that changed something, opened a console or handed out files, all MCP tool calls, and the automatic redeployments of stacks.
+ * **Access policy**: administrator
+ */
+export const activityLogsList = <ThrowOnError extends boolean = true>(
+  options?: Options<ActivityLogsListData, ThrowOnError>
+): RequestResult<
+  ActivityLogsListResponses,
+  ActivityLogsListErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ActivityLogsListResponses,
+    ActivityLogsListErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: zActivityLogsListQuery.optional(),
+        })
+        .parseAsync(data),
+    responseType: 'json',
+    responseValidator: async (data) =>
+      await zActivityLogsListResponse.parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/useractivity/logs',
+    ...options,
+  });
+
+/**
+ * Download activity logs as CSV
+ *
+ * Takes the same parameters as the list.
+ * **Access policy**: administrator
+ */
+export const activityLogsCsv = <ThrowOnError extends boolean = true>(
+  options?: Options<ActivityLogsCsvData, ThrowOnError>
+): RequestResult<
+  ActivityLogsCsvResponses,
+  ActivityLogsCsvErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ActivityLogsCsvResponses,
+    ActivityLogsCsvErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    security: [
+      { name: 'X-API-KEY', type: 'apiKey' },
+      { name: 'Authorization', type: 'apiKey' },
+    ],
+    url: '/useractivity/logs.csv',
+    ...options,
+  });
+
+/**
  * List users
  *
  * List Portainer users.
@@ -12168,7 +12577,7 @@ export const webhookDelete = <ThrowOnError extends boolean = true>(
 /**
  * Execute a webhook
  *
- * Acts on a passed in token UUID to restart the docker service
+ * Pulls the image of the docker service or container of the webhook, and updates the service or recreates the container
  * **Access policy**: public
  */
 export const webhookExecute = <ThrowOnError extends boolean = true>(
@@ -12184,7 +12593,7 @@ export const webhookExecute = <ThrowOnError extends boolean = true>(
         .object({
           body: z.never().optional(),
           path: zWebhookExecutePath,
-          query: z.never().optional(),
+          query: zWebhookExecuteQuery.optional(),
         })
         .parseAsync(data),
     url: '/webhooks/{id}',

@@ -283,7 +283,16 @@ What each part is for:
 
 ### MCP clients that sign in
 
-The MCP endpoint is off unless it is switched on in the settings. With an access token (`X-API-KEY`) the
+The MCP endpoint is off unless it is switched on in the settings. Once it is on, it offers by default what
+the separate portainer-mcp server offers by default: tools that change things, and the proxies to the
+Docker and Kubernetes API, which logs, commands in containers, file transfer and image builds go through.
+A call never has more than the permissions of its user. Settings > MCP can turn writes and proxies off,
+and has an _Additional protection_ that also withholds the tools for sign-in, API keys, passwords,
+backups and the audit log, refuses to read container files, and redacts more. An instance that already
+had the endpoint on when it was updated to this version keeps its settings and gets the additional
+protection switched on, so that nothing opens by itself; switch it off for the full set.
+
+With an access token (`X-API-KEY`) the
 block above is all a client needs: its address is `https://host.example.com/portainer/api/mcp`.
 
 Signing in with OAuth instead of a token (Settings > MCP, off by default) needs the public URL, and

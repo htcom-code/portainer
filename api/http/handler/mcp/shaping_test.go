@@ -44,7 +44,7 @@ func TestProject(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		got, err := project(t.Context(), data, tt.expression, 1000)
+		got, err := project(t.Context(), data, tt.expression, 1000, true)
 
 		if tt.wantErr != nil {
 			require.Error(t, err, tt.expression)
@@ -91,56 +91,56 @@ func TestShapeBody(t *testing.T) {
 			// A select of the env field must not read around the redaction.
 			name:     "redacts before the projection",
 			body:     stack,
-			options:  shapeOptions{selectExpression: "Env[0].value"},
+			options:  shapeOptions{subset: true, selectExpression: "Env[0].value"},
 			want:     `"[REDACTED]"`,
 			wantHint: "[1 secret value(s) redacted; an administrator can enable ExposeSecretValues in the Portainer MCP settings to disclose them]",
 		},
 		{
 			name:    "no hint when the projection drops every redacted value",
 			body:    stack,
-			options: shapeOptions{selectExpression: "{id:Id,name:Name}"},
+			options: shapeOptions{subset: true, selectExpression: "{id:Id,name:Name}"},
 			want:    `{"id":4,"name":"web"}`,
 		},
 		{
 			name:    "exposes the values when allowed",
 			body:    stack,
-			options: shapeOptions{exposeSecretValues: true, selectExpression: "Env[0].value"},
+			options: shapeOptions{subset: true, exposeSecretValues: true, selectExpression: "Env[0].value"},
 			want:    `"s3cret"`,
 		},
 		{
 			name:    "exposed and no select: the body is returned untouched",
 			body:    `{"a" :  1}`,
-			options: shapeOptions{exposeSecretValues: true},
+			options: shapeOptions{subset: true, exposeSecretValues: true},
 			want:    `{"a" :  1}`,
 		},
 		{
 			name:    "unwraps a result envelope around a list",
 			body:    `{"result": [{"Id": 1}, {"Id": 2}]}`,
-			options: shapeOptions{selectExpression: "[].Id", unwrapResult: true},
+			options: shapeOptions{subset: true, selectExpression: "[].Id", unwrapResult: true},
 			want:    `[1,2]`,
 		},
 		{
 			name:     "redacts inside an unwrapped envelope",
 			body:     `{"result": [{"Env": ["A=1"]}]}`,
-			options:  shapeOptions{unwrapResult: true},
+			options:  shapeOptions{subset: true, unwrapResult: true},
 			want:     `[{"Env":["A=[REDACTED]"]}]`,
 			wantHint: "[1 secret value(s) redacted; an administrator can enable ExposeSecretValues in the Portainer MCP settings to disclose them]",
 		},
 		{
 			name:    "an object with more than the result key is not an envelope",
 			body:    `{"result": [1], "total": 1}`,
-			options: shapeOptions{selectExpression: "total", unwrapResult: true},
+			options: shapeOptions{subset: true, selectExpression: "total", unwrapResult: true},
 			want:    `1`,
 		},
 		{
 			name:    "the proxies do not unwrap",
 			body:    `{"result": [1]}`,
-			options: shapeOptions{selectExpression: "result[0]"},
+			options: shapeOptions{subset: true, selectExpression: "result[0]"},
 			want:    `1`,
 		},
-		{name: "list root", body: `[{"Id": 1}]`, options: shapeOptions{selectExpression: "[0].Id"}, want: `1`},
+		{name: "list root", body: `[{"Id": 1}]`, options: shapeOptions{subset: true, selectExpression: "[0].Id"}, want: `1`},
 		{name: "not JSON", body: "plain text", wantErr: errNotJSON},
-		{name: "not JSON with select", body: "plain text", options: shapeOptions{selectExpression: "a"}, wantErr: errNotJSON},
+		{name: "not JSON with select", body: "plain text", options: shapeOptions{subset: true, selectExpression: "a"}, wantErr: errNotJSON},
 	}
 
 	for _, tt := range tests {
@@ -170,7 +170,7 @@ func TestShapeBody(t *testing.T) {
 		})
 	}
 
-	_, err := shapeBody(t.Context(), stack, shapeOptions{selectExpression: "["})
+	_, err := shapeBody(t.Context(), stack, shapeOptions{subset: true, selectExpression: "["})
 	require.ErrorContains(t, err, "invalid JMESPath expression")
 	require.NotErrorIs(t, err, errNotJSON)
 }
@@ -202,7 +202,7 @@ func TestCapText(t *testing.T) {
 	assert.Equal(t, "1234567890"+strings.Replace(hint, "was 12 chars", "was more than 12 chars", 1), capText("123456789012", 10, true))
 	assert.Contains(t, capText("12345", 10, true), "was more than 5 chars")
 
-	assert.Equal(t, 50_000, maxResponseCharacters)
+	assert.Equal(t, 50_000, defaultMaxResponseCharacters)
 }
 
 // A select must not be able to exhaust the server. Only the part of JMESPath
@@ -243,7 +243,7 @@ func TestProject_expensiveExpressions(t *testing.T) {
 
 			start := time.Now()
 
-			_, err := project(t.Context(), decode(t, `[1, 2, 3]`), tt.expression, 9)
+			_, err := project(t.Context(), decode(t, `[1, 2, 3]`), tt.expression, 9, true)
 			require.ErrorContains(t, err, "`select` is not supported as written: ")
 			require.ErrorContains(t, err, "Examples: `[].{id:Id,name:Name}`")
 			assert.Less(t, time.Since(start), 10*time.Second)
@@ -265,23 +265,23 @@ func TestProject_expensiveExpressions(t *testing.T) {
 		"sort_by(@, &Name)[0:10].Name",
 		"length(@)",
 	} {
-		_, err := project(t.Context(), large, expression, len(largeText))
+		_, err := project(t.Context(), large, expression, len(largeText), true)
 		require.NoError(t, err, expression)
 	}
 
 	// The length limit stays: it bounds what is parsed at all.
-	_, err := project(t.Context(), large, strings.Repeat("a", maxSelectLength+1), len(largeText))
-	require.EqualError(t, err, "`select` is longer than 2000 characters")
+	_, err := project(t.Context(), large, strings.Repeat("a", maxSelectLength+1), len(largeText), true)
+	require.EqualError(t, err, "`select` is longer than 10000 characters")
 
 	// It counts characters, not bytes.
-	_, err = project(t.Context(), large, `"`+strings.Repeat("é", maxSelectLength-2)+`"`, len(largeText))
+	_, err = project(t.Context(), large, `"`+strings.Repeat("é", maxSelectLength-2)+`"`, len(largeText), true)
 	require.NoError(t, err)
 
 	// A caller that is gone stops the evaluation.
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err = project(ctx, large, "[].{id:Id,name:Name}", len(largeText))
+	_, err = project(ctx, large, "[].{id:Id,name:Name}", len(largeText), true)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -303,13 +303,13 @@ func TestShapeBody_hostileInput(t *testing.T) {
 		"[?@ == `2` || @ == `3`]": "[]",
 		"length(reverse(@))":      "1000000",
 	} {
-		result, err := shapeBody(t.Context(), numbers, shapeOptions{selectExpression: expression})
+		result, err := shapeBody(t.Context(), numbers, shapeOptions{subset: true, selectExpression: expression})
 		require.NoError(t, err, expression)
 		assert.Equal(t, want, result.text, expression)
 	}
 
 	for _, expression := range []string{"[*].{a:@}", "[*].[@,@,@]", "sort(@)", strings.Repeat("reverse(@)|", 20) + "length(@)"} {
-		_, err := shapeBody(t.Context(), numbers, shapeOptions{selectExpression: expression})
+		_, err := shapeBody(t.Context(), numbers, shapeOptions{subset: true, selectExpression: expression})
 		require.ErrorContains(t, err, "`select` is too expensive to evaluate: expression exceeds the limit of ", expression)
 	}
 
@@ -318,7 +318,7 @@ func TestShapeBody_hostileInput(t *testing.T) {
 	deep := strings.Repeat("[", 100_000) + strings.Repeat("]", 100_000)
 
 	for _, expression := range []string{"", "[0]"} {
-		_, err := shapeBody(t.Context(), deep, shapeOptions{selectExpression: expression})
+		_, err := shapeBody(t.Context(), deep, shapeOptions{subset: true, selectExpression: expression})
 		require.ErrorContains(t, err, "nested more than 200 levels deep", expression)
 		require.NotErrorIs(t, err, errNotJSON)
 	}
@@ -327,11 +327,11 @@ func TestShapeBody_hostileInput(t *testing.T) {
 	// the callers pass through or refuse as before.
 	binary := "\x00tar\x00" + strings.Repeat("[", 1000)
 
-	_, err := shapeBody(t.Context(), binary, shapeOptions{})
+	_, err := shapeBody(t.Context(), binary, shapeOptions{subset: true})
 	require.ErrorIs(t, err, errNotJSON)
 
 	// Brackets inside strings are text, not nesting.
-	result, err := shapeBody(t.Context(), `{"a": "`+strings.Repeat("[", 1000)+`", "b": "\"[[["}`, shapeOptions{selectExpression: "b"})
+	result, err := shapeBody(t.Context(), `{"a": "`+strings.Repeat("[", 1000)+`", "b": "\"[[["}`, shapeOptions{subset: true, selectExpression: "b"})
 	require.NoError(t, err)
 	assert.Equal(t, `"\"[[["`, result.text)
 }
@@ -363,14 +363,14 @@ func TestProject_timeLimit(t *testing.T) {
 	const expression = "[?Id == `2` || Name == 'x'].Name"
 
 	// In time.
-	result, err := projectWithin(t.Context(), data, expression, len(items), time.Minute)
+	result, err := projectWithin(t.Context(), data, expression, len(items), true, time.Minute)
 	require.NoError(t, err)
 	assert.Empty(t, result)
 
 	// Out of time: the evaluation notices within a few thousand steps.
 	start := time.Now()
 
-	_, err = projectWithin(t.Context(), data, expression, len(items), time.Nanosecond)
+	_, err = projectWithin(t.Context(), data, expression, len(items), true, time.Nanosecond)
 	require.EqualError(t, err, "`select` took longer than 1ns to evaluate. Select fewer fields at once, or filter less")
 	assert.Less(t, time.Since(start), time.Second)
 
@@ -378,7 +378,7 @@ func TestProject_timeLimit(t *testing.T) {
 	expired, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 	defer cancel()
 
-	_, err = projectWithin(expired, data, expression, len(items), time.Minute)
+	_, err = projectWithin(expired, data, expression, len(items), true, time.Minute)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	assert.NotContains(t, err.Error(), "took longer")
 

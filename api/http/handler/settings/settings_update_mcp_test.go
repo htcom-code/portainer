@@ -59,6 +59,30 @@ func TestSettingsUpdatePayload_everyFieldIsClassifiedForMCP(t *testing.T) {
 	}
 }
 
+func TestSettingsUpdate_mcpLimits(t *testing.T) {
+	t.Parallel()
+
+	handler, dataStore := newSettingsTestHandler(t)
+
+	_, status := update(t, handler, `{"MCPSettings": {"ExtraTags": ["webhooks"], "TimeoutSeconds": 600, "MaxResponseCharacters": 100000, "GuidanceTTLSeconds": 60, "MaxCallsPerUser": 4, "MaxCalls": 40, "ExtraProtection": true}}`)
+	require.Equal(t, http.StatusOK, status)
+
+	stored := storedSettings(t, dataStore).MCPSettings
+	assert.Equal(t, []string{"webhooks"}, stored.ExtraTags)
+	assert.Equal(t, []int{600, 100_000, 60, 4, 40}, []int{stored.TimeoutSeconds, stored.MaxResponseCharacters, stored.GuidanceTTLSeconds, stored.MaxCallsPerUser, stored.MaxCalls})
+	assert.True(t, stored.ExtraProtection)
+
+	// 0 goes back to the default; anything else out of range is refused.
+	_, status = update(t, handler, `{"MCPSettings": {"TimeoutSeconds": 0}}`)
+	require.Equal(t, http.StatusOK, status)
+	assert.Zero(t, storedSettings(t, dataStore).MCPSettings.TimeoutSeconds)
+
+	for _, body := range []string{`{"TimeoutSeconds": 3601}`, `{"TimeoutSeconds": -1}`, `{"MaxResponseCharacters": 10}`, `{"GuidanceTTLSeconds": 604801}`, `{"MaxCallsPerUser": 1001}`, `{"MaxCalls": -5}`} {
+		_, status = update(t, handler, `{"MCPSettings": `+body+`}`)
+		assert.Equal(t, http.StatusBadRequest, status, body)
+	}
+}
+
 // Every protected field is refused when the request comes through the
 // in-process dispatcher, whatever value it carries, and nothing is stored.
 func TestSettingsUpdate_protectedFieldsAreRefusedInProcess(t *testing.T) {
@@ -96,6 +120,7 @@ func TestSettingsUpdate_protectedFieldsAreRefusedInProcess(t *testing.T) {
 			Method:     http.MethodPut,
 			Path:       "/settings",
 			Body:       body,
+			Restricted: true,
 			Credential: inprocess.APIKeyCredential("ptr_test"),
 		})
 		require.NoError(t, err)
@@ -115,6 +140,23 @@ func TestSettingsUpdate_protectedFieldsAreRefusedInProcess(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(resp.Body))
 	assert.Equal(t, "https://example.com/logo.png", storedSettings(t, dataStore).LogoURL)
+
+	// Without the additional protection only the settings of the endpoint
+	// itself are out of reach.
+	for body, want := range map[string]int{
+		`{"AuthenticationMethod": 1}`:            http.StatusOK,
+		`{"MCPSettings": {"AllowWrites": true}}`: http.StatusForbidden,
+		`{"EnableMCPServer": true}`:              http.StatusForbidden,
+	} {
+		resp, err = dispatcher.Do(t.Context(), &inprocess.Request{
+			Method:     http.MethodPut,
+			Path:       "/settings",
+			Body:       []byte(body),
+			Credential: inprocess.APIKeyCredential("ptr_test"),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, want, resp.StatusCode, "%s: %s", body, resp.Body)
+	}
 
 	// The same protected field sent to the API directly is accepted.
 	_, status := update(t, handler, `{"MCPSettings": {"EnableProxy": true}, "InternalAuthPolicy": "everyone", "TrustOnFirstConnect": true}`)

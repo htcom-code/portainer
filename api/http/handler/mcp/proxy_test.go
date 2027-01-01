@@ -94,8 +94,8 @@ func TestProxyBuildRequest(t *testing.T) {
 		{name: "invalid encoding", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/%zz"}`, wantErr: "path has an invalid percent-encoding"},
 		{name: "encoded query separator", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/json%3Fall=1"}`, wantErr: "path must not contain an encoded '?' or '#'"},
 		{name: "encoded control character", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/a%0Ab"}`, wantErr: "path must not contain control characters"},
-		{name: "kubernetes: encoded legacy watch path", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/%77atch/%73ecrets"}`, wantErr: "watch requests are not supported"},
-		{name: "kubernetes: encoded group watch path", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/apis/apps/v1/watc%68/deployments"}`, wantErr: "watch requests are not supported"},
+		{name: "kubernetes: encoded legacy watch path", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/%77atch/%73ecrets"}`, wantErr: "watch requests are not available with the additional protection"},
+		{name: "kubernetes: encoded group watch path", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/apis/apps/v1/watc%68/deployments"}`, wantErr: "watch requests are not available with the additional protection"},
 		// An encoded character that is legitimate keeps working: it reaches
 		// the API in the canonical encoding of what was checked.
 		{name: "encoded slash in an image name", kind: "docker", arguments: `{"environment_id": 3, "path": "/images/registry.example.com%2Fteam%2Fapp/json"}`, wantMethod: http.MethodGet, wantPath: "/endpoints/3/docker/images/registry.example.com/team/app/json"},
@@ -116,12 +116,12 @@ func TestProxyBuildRequest(t *testing.T) {
 		// Secret as YAML, as protobuf or as a stream of watch events could
 		// not be redacted.
 		{name: "kubernetes: Accept is set for the caller", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/default/secrets/web"}`, wantMethod: http.MethodGet, wantPath: "/endpoints/2/kubernetes/api/v1/namespaces/default/secrets/web", wantHeaders: map[string]string{"Accept": "application/json"}},
-		{name: "kubernetes: Accept YAML", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/default/secrets/web", "headers": {"Accept": "application/yaml"}}`, wantErr: `header "Accept" is not allowed: the Kubernetes API is always asked for JSON`},
+		{name: "kubernetes: Accept YAML", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/default/secrets/web", "headers": {"Accept": "application/yaml"}}`, wantErr: `header "Accept" is not allowed with the additional protection: the Kubernetes API is always asked for JSON`},
 		{name: "kubernetes: Accept protobuf, any case", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/secrets", "headers": {"accept": "application/vnd.kubernetes.protobuf"}}`, wantErr: `header "Accept" is not allowed`},
-		{name: "kubernetes: watch", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/default/secrets", "query_params": {"watch": true, "timeoutSeconds": 1}}`, wantErr: "watch requests are not supported; list the resources instead"},
-		{name: "kubernetes: watch=1", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/secrets", "query_params": {"watch": "1"}}`, wantErr: "watch requests are not supported"},
-		{name: "kubernetes: legacy watch path", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/watch/namespaces/default/secrets"}`, wantErr: "watch requests are not supported"},
-		{name: "kubernetes: legacy watch path of a group", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/apis/apps/v1/watch/deployments"}`, wantErr: "watch requests are not supported"},
+		{name: "kubernetes: watch", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/default/secrets", "query_params": {"watch": true, "timeoutSeconds": 1}}`, wantErr: "watch requests are not available with the additional protection; list the resources instead"},
+		{name: "kubernetes: watch=1", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/secrets", "query_params": {"watch": "1"}}`, wantErr: "watch requests are not available with the additional protection"},
+		{name: "kubernetes: legacy watch path", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/watch/namespaces/default/secrets"}`, wantErr: "watch requests are not available with the additional protection"},
+		{name: "kubernetes: legacy watch path of a group", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/apis/apps/v1/watch/deployments"}`, wantErr: "watch requests are not available with the additional protection"},
 		{name: "kubernetes: watch=false is a list", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/pods", "query_params": {"watch": false}}`, wantMethod: http.MethodGet, wantPath: "/endpoints/2/kubernetes/api/v1/pods", wantQuery: "watch=false", wantHeaders: map[string]string{"Accept": "application/json"}},
 		{name: "kubernetes: a namespace named watch", kind: "kubernetes", arguments: `{"environment_id": 2, "path": "/api/v1/namespaces/watch/pods"}`, wantMethod: http.MethodGet, wantPath: "/endpoints/2/kubernetes/api/v1/namespaces/watch/pods", wantHeaders: map[string]string{"Accept": "application/json"}},
 		{name: "docker: Accept is the caller's business", kind: "docker", arguments: `{"environment_id": 3, "path": "/containers/abc/archive", "headers": {"Accept": "application/x-tar"}}`, wantMethod: http.MethodGet, wantPath: "/endpoints/3/docker/containers/abc/archive", wantHeaders: map[string]string{"Accept": "application/x-tar"}},
@@ -138,7 +138,7 @@ func TestProxyBuildRequest(t *testing.T) {
 
 			target := &proxyTarget{kind: tt.kind, readOnly: tt.readOnly}
 
-			call, err := target.buildRequest(rawArguments(t, tt.arguments), false)
+			call, err := target.buildRequest(rawArguments(t, tt.arguments), true, false)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 
@@ -163,7 +163,7 @@ func TestProxyTools(t *testing.T) {
 	t.Parallel()
 
 	for _, readOnly := range []bool{true, false} {
-		tools := proxyTools(readOnly)
+		tools := proxyTools(readOnly, true)
 		require.Len(t, tools, 2)
 
 		for _, tool := range tools {
@@ -235,16 +235,16 @@ func TestProxyBuildRequest_unredactableResponses(t *testing.T) {
 
 			target := &proxyTarget{kind: tt.kind, readOnly: true}
 
-			_, err := target.buildRequest(rawArguments(t, tt.arguments), true)
+			_, err := target.buildRequest(rawArguments(t, tt.arguments), true, true)
 			if tt.wantErr == "" {
 				require.NoError(t, err)
 			} else {
 				require.ErrorContains(t, err, tt.wantErr)
 				// The refusal names the setting an administrator would change.
-				require.ErrorContains(t, err, "A Portainer administrator can lift this by enabling ExposeSecretValues in the MCP settings")
+				require.ErrorContains(t, err, "A Portainer administrator can lift this by turning off ExtraProtection or enabling ExposeSecretValues in the MCP settings")
 			}
 
-			_, err = target.buildRequest(rawArguments(t, tt.arguments), false)
+			_, err = target.buildRequest(rawArguments(t, tt.arguments), true, false)
 			require.NoError(t, err, "with secret values exposed nothing is refused")
 		})
 	}

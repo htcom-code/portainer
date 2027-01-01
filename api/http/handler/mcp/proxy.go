@@ -36,21 +36,51 @@ const proxyBodyDescription = "Request body for POST/PUT/PATCH: pass the JSON obj
 	"string forwarded as-is. Content-Type defaults to application/json when a " +
 	"body is sent without one; set `headers` to override (e.g. merge-patch)."
 
-var proxyInputSchema = mustJSON(map[string]any{
-	"type": "object",
-	"properties": map[string]any{
-		"environment_id": map[string]any{"type": "integer", "description": "Portainer environment ID"},
-		"path":           map[string]any{"type": "string", "description": "API path with leading slash, e.g. /containers/json or /api/v1/pods"},
-		"method":         map[string]any{"type": "string", "description": "HTTP method", "default": http.MethodGet},
-		"query_params":   map[string]any{"type": "object", "description": "Query parameters", "additionalProperties": true},
-		"headers":        map[string]any{"type": "object", "description": "Extra request headers", "additionalProperties": true},
-		"body":           map[string]any{"description": proxyBodyDescription},
-		selectArgument:   map[string]any{"type": "string", "description": selectDescription},
-	},
-	"required": []string{"environment_id", "path"},
-})
+const (
+	bodyBase64Description = "Binary request body, base64-encoded, instead of `body`. Set its media type in `headers`."
 
-func proxyTools(readOnly bool) []Tool {
+	filesDescription = "Files to send as a tar archive, instead of `body`: to copy files into a container " +
+		"(PUT /containers/{id}/archive with query_params {\"path\": \"/target/dir\"}) or as a build context (POST /build)."
+
+	responseFormatDescription = "How to return the response. `text` (default), `base64` for binary data, or `files` to read the files " +
+		"of a tar archive, such as the response of GET /containers/{id}/archive, as a JSON list."
+)
+
+func proxyInputSchema(protected bool) json.RawMessage {
+	return mustJSON(map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"environment_id": map[string]any{"type": "integer", "description": "Portainer environment ID"},
+			"path":           map[string]any{"type": "string", "description": "API path with leading slash, e.g. /containers/json or /api/v1/pods"},
+			"method":         map[string]any{"type": "string", "description": "HTTP method", "default": http.MethodGet},
+			"query_params":   map[string]any{"type": "object", "description": "Query parameters", "additionalProperties": true},
+			"headers":        map[string]any{"type": "object", "description": "Extra request headers", "additionalProperties": true},
+			"body":           map[string]any{"description": proxyBodyDescription},
+			"body_base64":    map[string]any{"type": "string", "description": bodyBase64Description},
+			"files": map[string]any{
+				"type":        "array",
+				"description": filesDescription,
+				"items": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"path":           map[string]any{"type": "string", "description": "Path in the archive, e.g. app/config.yml"},
+						"content":        map[string]any{"type": "string", "description": "Content, as text"},
+						"content_base64": map[string]any{"type": "string", "description": "Content, base64-encoded"},
+						"mode":           map[string]any{"type": "string", "description": "Permissions in octal", "default": "0644"},
+					},
+					"required": []string{"path"},
+				},
+			},
+			"response_format": map[string]any{"type": "string", "enum": responseFormats, "default": formatText, "description": responseFormatDescription},
+			selectArgument:    selectSchema(protected),
+		},
+		"required": []string{"environment_id", "path"},
+	})
+}
+
+func proxyTools(readOnly, protected bool) []Tool {
+	inputSchema := proxyInputSchema(protected)
+
 	return []Tool{
 		{
 			Name:  dockerProxyToolName,
@@ -59,8 +89,11 @@ func proxyTools(readOnly bool) []Tool {
 				"The `path` is forwarded as-is to the Docker daemon (e.g. /containers/json, " +
 				"/images/json, /containers/{id}/json). Pass a JMESPath `select` to project just " +
 				"the fields you need — raw Docker payloads are large. " +
+				"Container logs: /containers/{id}/logs with query_params stdout=1, stderr=1, tail=200. " +
+				"Commands: POST /containers/{id}/exec, then POST /exec/{id}/start. " +
+				"File transfer: /containers/{id}/archive with `files` or `response_format`. " +
 				"Example for /containers/json: `[].{id:Id,name:Names[0],state:State,image:Image}`.",
-			InputSchema: proxyInputSchema,
+			InputSchema: inputSchema,
 			// Honest only because read-only mode rejects everything but GET.
 			ReadOnly: readOnly,
 			proxy:    &proxyTarget{kind: "docker", readOnly: readOnly},
@@ -74,7 +107,7 @@ func proxyTools(readOnly bool) []Tool {
 				"`metadata.managedFields` alone is often 30-70% of an object — so pass a " +
 				"JMESPath `select` to project just what you need. Example for /api/v1/pods: " +
 				"`items[].{name:metadata.name,ns:metadata.namespace,phase:status.phase,node:spec.nodeName}`.",
-			InputSchema: proxyInputSchema,
+			InputSchema: inputSchema,
 			ReadOnly:    readOnly,
 			proxy:       &proxyTarget{kind: "kubernetes", readOnly: readOnly},
 		},
@@ -95,12 +128,15 @@ type proxyCall struct {
 	// secrets is set when the request addresses Kubernetes Secrets: its
 	// response is only returned in a form that can be redacted.
 	secrets bool
+	// format is how the response is returned.
+	format string
 }
 
 // buildRequest maps the arguments of a proxy call to the request for the
-// environment proxy. With hideSecrets, requests whose response would carry
-// secret values in a form that cannot be redacted are refused.
-func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage, hideSecrets bool) (*proxyCall, error) {
+// environment proxy. With protected, the additional protection, responses stay
+// in a form that can be redacted, and with hideSecrets as well the requests are
+// refused whose response would carry secret values in another form.
+func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage, protected, hideSecrets bool) (*proxyCall, error) {
 	var environmentID int
 	if err := json.Unmarshal(arguments["environment_id"], &environmentID); err != nil || isAbsent(arguments["environment_id"]) {
 		return nil, errors.New("environment_id must be an integer")
@@ -130,7 +166,12 @@ func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage, hideSec
 		return nil, fmt.Errorf("headers: %w", err)
 	}
 
-	body, err := coerceProxyBody(arguments["body"])
+	body, contentType, err := proxyBody(arguments)
+	if err != nil {
+		return nil, err
+	}
+
+	format, err := responseFormat(arguments["response_format"])
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +183,8 @@ func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage, hideSec
 		Query:  url.Values{},
 		Header: http.Header{},
 		Body:   body,
+		// The beginning of a long log is of use; of a document it is not.
+		AllowPartial: true,
 	}
 
 	for key, value := range query {
@@ -158,10 +201,14 @@ func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage, hideSec
 
 	// Docker refuses a body without a media type rather than assuming JSON.
 	if len(body) > 0 && req.Header.Get("Content-Type") == "" {
-		req.Header.Set("Content-Type", jsonMediaType)
+		req.Header.Set("Content-Type", contentType)
 	}
 
-	call := &proxyCall{method: method, path: path, req: req}
+	call := &proxyCall{method: method, path: path, req: req, format: format}
+
+	if !protected {
+		return call, nil
+	}
 
 	if p.kind == "kubernetes" {
 		err = restrictKubernetesRequest(call, hideSecrets)
@@ -177,13 +224,13 @@ func (p *proxyTarget) buildRequest(arguments map[string]json.RawMessage, hideSec
 }
 
 var (
-	errKubernetesAccept = errors.New("header \"Accept\" is not allowed: the Kubernetes API is always asked for JSON")
-	errKubernetesWatch  = errors.New("watch requests are not supported; list the resources instead")
+	errKubernetesAccept = errors.New("header \"Accept\" is not allowed with the additional protection: the Kubernetes API is always asked for JSON")
+	errKubernetesWatch  = errors.New("watch requests are not available with the additional protection; list the resources instead")
 )
 
 // howToExpose ends the refusals that only apply while secret values are
 // hidden: it names the setting, which is not the caller's to change.
-const howToExpose = ". A Portainer administrator can lift this by enabling ExposeSecretValues in the MCP settings"
+const howToExpose = ". A Portainer administrator can lift this by turning off ExtraProtection or enabling ExposeSecretValues in the MCP settings"
 
 // restrictKubernetesRequest keeps the response of the Kubernetes API in the
 // one form that redaction understands: a single JSON document. The API would
@@ -232,8 +279,9 @@ var psArgsWithoutEnvironment = []string{"aux", "ax", "-ef", "-A"}
 
 // restrictDockerRequest refuses the Docker API requests whose response
 // carries secret values in a form that cannot be redacted: the environment of
-// processes, files of a container, and the swarm unlock key. It applies while
-// secret values are hidden. The path may start with an API version.
+// processes, files of a container, and the swarm unlock key. It applies with
+// the additional protection while secret values are hidden. Sending files into
+// a container reveals nothing and is not refused. The path may start with an API version.
 func restrictDockerRequest(call *proxyCall) error {
 	segments := strings.Split(strings.Trim(call.path, "/"), "/")
 	if len(segments) > 0 && isDockerAPIVersion(segments[0]) {
@@ -260,7 +308,7 @@ func restrictDockerRequest(call *proxyCall) error {
 				}
 			}
 		}
-	case underContainers && (last == "archive" || last == "export"):
+	case underContainers && ((last == "archive" && call.method != http.MethodPut) || last == "export"):
 		return errors.New("the files of a container are not available while secret values are hidden: they include the environment of its processes (/proc/*/environ)" + howToExpose)
 	case len(segments) >= 2 && segments[0] == "swarm" && last == "unlockkey":
 		return errors.New("the swarm unlock key is not available while secret values are hidden" + howToExpose)

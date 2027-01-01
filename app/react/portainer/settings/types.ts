@@ -295,12 +295,26 @@ export interface McpSettings {
   AllowWrites: boolean;
   /** Serve the docker_proxy and kubernetes_proxy tools */
   EnableProxy: boolean;
+  /** Withhold the tools and responses that concern credentials, and redact more */
+  ExtraProtection?: boolean;
   /** Return secret values instead of [REDACTED] */
   ExposeSecretValues: boolean;
   /** Do not deliver the operating guide in place of a caller's first tool call */
   DisableGuidance: boolean;
   /** BASE, DOCKER, KUBERNETES, GITOPS, EDGE, ADMIN or ALL; empty means the default */
   Profiles: string[] | null;
+  /** API tags whose operations are added to the profiles */
+  ExtraTags?: string[] | null;
+  /** Time limit of one tool call; 0 means the default, like for the limits below */
+  TimeoutSeconds?: number;
+  /** Length at which a response is cut */
+  MaxResponseCharacters?: number;
+  /** Idle time after which the operating guide is delivered again */
+  GuidanceTTLSeconds?: number;
+  /** Tool calls one user may have in progress */
+  MaxCallsPerUser?: number;
+  /** Tool calls that may be in progress in all */
+  MaxCalls?: number;
   /** Sign-in to the MCP endpoint with OAuth, next to access tokens */
   OAuth?: McpOAuthSettings;
 }

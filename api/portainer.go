@@ -1351,31 +1351,42 @@ type (
 		MCPSettings MCPSettings `json:"MCPSettings"`
 	}
 
-	// MCPSettings configures what the MCP endpoint offers. Every zero value is
-	// the restrictive choice, so a database that has never stored these
-	// settings is safe without a migration.
+	// MCPSettings configures what the MCP endpoint offers. A new instance
+	// starts with DefaultMCPSettings, which offer what the separate
+	// portainer-mcp server offers; the endpoint itself stays off until an
+	// administrator enables it.
 	MCPSettings struct {
+		// DefaultsVersion tells which defaults have been applied to these
+		// settings; see DefaultMCPSettings. It is not changed through the API.
+		DefaultsVersion int `json:"DefaultsVersion" example:"1"`
 		// AllowWrites serves the tools that change state. When false the
 		// endpoint is read-only: only GET and HEAD operations are served and
 		// the proxy tools accept GET only. With writes allowed a caller can
 		// deploy arbitrary workloads, so the other restrictions no longer
 		// bound what it can reach: it can start a container or run a command
 		// that prints secrets, whatever ExposeSecretValues says.
-		AllowWrites bool `json:"AllowWrites" example:"false"`
+		AllowWrites bool `json:"AllowWrites" example:"true"`
 		// EnableProxy serves the docker_proxy and kubernetes_proxy tools,
 		// which forward arbitrary requests to the Docker and Kubernetes API
-		// of an environment.
-		EnableProxy bool `json:"EnableProxy" example:"false"`
+		// of an environment. Container logs, commands in containers and file
+		// transfer go through them.
+		EnableProxy bool `json:"EnableProxy" example:"true"`
+		// ExtraProtection withholds more than portainer-mcp does: the tools
+		// that sign in, mint or set a credential, take a backup or read the
+		// audit log, the settings that concern sign-in, requests for the
+		// files and the process arguments of containers, the proxy
+		// subresources and watch requests of Kubernetes, and select
+		// expressions whose cost is not linear. It also widens what is
+		// redacted; see ExposeSecretValues.
+		ExtraProtection bool `json:"ExtraProtection" example:"false"`
 		// ExposeSecretValues returns secret values instead of replacing them
 		// with [REDACTED]. Redaction covers the values of environment
-		// variables, the data of Kubernetes Secrets, edge keys and webhook
-		// tokens in JSON responses. It does not cover ConfigMaps, Docker
-		// configs, stack and compose files, Helm values, container labels and
-		// command arguments (visible in inspect, list and events), logs or any
-		// response that is not JSON: those are returned as the API returns
-		// them, whatever this setting. While values are hidden the proxy tools
-		// refuse the requests that would return process environments or
-		// container files unredacted.
+		// variables in JSON responses, and with ExtraProtection also the data
+		// of Kubernetes Secrets, edge keys and webhook tokens. It does not
+		// cover ConfigMaps, Docker configs, stack and compose files, Helm
+		// values, container labels and command arguments (visible in inspect,
+		// list and events), logs or any response that is not JSON: those are
+		// returned as the API returns them, whatever this setting.
 		ExposeSecretValues bool `json:"ExposeSecretValues" example:"false"`
 		// DisableGuidance stops the operating guide from being delivered in
 		// place of the first tool call of a caller.
@@ -1384,6 +1395,22 @@ type (
 		// KUBERNETES, GITOPS, EDGE, ADMIN, or ALL. When empty the default
 		// applies: BASE, DOCKER, KUBERNETES, GITOPS.
 		Profiles []string `json:"Profiles" example:"BASE,DOCKER"`
+		// ExtraTags adds the operations with these API tags to the profiles.
+		ExtraTags []string `json:"ExtraTags" example:"custom_templates,webhooks"`
+		// TimeoutSeconds bounds one tool call. 0 means the default of 120.
+		TimeoutSeconds int `json:"TimeoutSeconds" example:"120"`
+		// MaxResponseCharacters is the length at which the response of a tool
+		// is cut. 0 means the default of 50000.
+		MaxResponseCharacters int `json:"MaxResponseCharacters" example:"50000"`
+		// GuidanceTTLSeconds is after how long without a call the operating
+		// guide is delivered again. 0 means the default of 1800.
+		GuidanceTTLSeconds int `json:"GuidanceTTLSeconds" example:"1800"`
+		// MaxCallsPerUser is how many tool calls one user may have in
+		// progress. 0 means the default of 16.
+		MaxCallsPerUser int `json:"MaxCallsPerUser" example:"16"`
+		// MaxCalls is how many tool calls may be in progress in all. 0 means
+		// the default of 32.
+		MaxCalls int `json:"MaxCalls" example:"32"`
 		// OAuth configures sign-in to the MCP endpoint with OAuth, next to
 		// API keys.
 		OAuth MCPOAuthSettings `json:"OAuth"`

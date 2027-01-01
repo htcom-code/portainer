@@ -4,6 +4,123 @@ export type ClientOptions = {
   baseURL: `${string}://${string}/api` | (string & {});
 };
 
+export type AuditActivityLog = {
+  /**
+   * Action is the method and the path of the request, or a text for an automatic redeployment
+   */
+  action?: string;
+  /**
+   * APIKeyID and APIKeyName are those of the API key that was used
+   */
+  apiKeyId?: number;
+  apiKeyName?: string;
+  channel?: 'ui' | 'api' | 'mcp' | 'webhook' | 'kubeconfig' | 'gitops';
+  /**
+   * Context is the name of the environment, if the request is about one
+   */
+  context?: string;
+  id?: number;
+  /**
+   * Origin is the address of the client
+   */
+  origin?: string;
+  /**
+   * Status is the HTTP status of the response. An automatic redeployment has 200 or 500
+   */
+  status?: number;
+  timestamp?: number;
+  /**
+   * Tool is the name of the MCP tool
+   */
+  tool?: string;
+  /**
+   * UserID is 0 for the call of a webhook. An automatic redeployment has the user in whose name it runs
+   */
+  userId?: number;
+  username?: string;
+  /**
+   * Values is the JSON body with its text masked, if the settings say that it is recorded.
+   * It is cut off when it is long.
+   */
+  values?: string;
+};
+
+export const AuditAuthEvent = {
+  /**
+   * _
+   */
+  '': 0,
+  /**
+   * AuthSuccess
+   */
+  AUTH_SUCCESS: 1,
+  /**
+   * AuthFailure
+   */
+  AUTH_FAILURE: 2,
+  /**
+   * Logout
+   */
+  LOGOUT: 3,
+} as const;
+
+export type AuditAuthEvent =
+  (typeof AuditAuthEvent)[keyof typeof AuditAuthEvent];
+
+export type AuditAuthLog = {
+  /**
+   * Context is how the user signed in: 1 for a password, 2 for LDAP, 3 for OAuth, 0 when it is not known
+   */
+  context?: 0 | 1 | 2 | 3;
+  id?: number;
+  /**
+   * Origin is the address of the client
+   */
+  origin?: string;
+  timestamp?: number;
+  /**
+   * Type is 1 for a sign-in, 2 for a failed sign-in and 3 for a sign-out
+   */
+  type?: 1 | 2 | 3;
+  /**
+   * UserID is 0 when the sign-in did not lead to a user
+   */
+  userId?: number;
+  /**
+   * Username is empty for a failed sign-in with a name that no user has, because people type passwords in that field
+   */
+  username?: string;
+};
+
+export const AuditChannel = {
+  /**
+   * ChannelUI
+   */
+  CHANNEL_UI: 'ui',
+  /**
+   * ChannelAPI
+   */
+  CHANNEL_API: 'api',
+  /**
+   * ChannelMCP
+   */
+  CHANNEL_MCP: 'mcp',
+  /**
+   * ChannelWebhook
+   */
+  CHANNEL_WEBHOOK: 'webhook',
+  /**
+   * ChannelKubeconfig
+   */
+  CHANNEL_KUBECONFIG: 'kubeconfig',
+  /**
+   * ChannelGitOps
+   */
+  CHANNEL_GIT_OPS: 'gitops',
+} as const;
+
+export type AuditChannel = (typeof AuditChannel)[keyof typeof AuditChannel];
+
 export type AuthAuthenticatePayload = {
   /**
    * Password
@@ -41,6 +158,84 @@ export type BackupRestorePayload = {
   FileContent?: Array<number>;
   FileName?: string;
   Password?: string;
+};
+
+export type BackupS3RestorePayload = {
+  /**
+   * Access key ID
+   */
+  accessKeyID?: string;
+  /**
+   * Bucket name
+   */
+  bucketName?: string;
+  /**
+   * Name of the backup in the bucket, with its folder
+   */
+  filename?: string;
+  /**
+   * Password of the backup. Empty if it is not encrypted
+   */
+  password?: string;
+  /**
+   * Region, us-east-1 if it is empty
+   */
+  region?: string;
+  /**
+   * Address of a compatible service. Empty for AWS S3
+   */
+  s3CompatibleHost?: string;
+  /**
+   * Secret access key
+   */
+  secretAccessKey?: string;
+};
+
+export type BackupS3SettingsResponse = {
+  /**
+   * Access key ID
+   */
+  accessKeyID?: string;
+  /**
+   * Bucket name
+   */
+  bucketName?: string;
+  /**
+   * When a backup is created, as a cron rule in the time zone of the server. Empty for no schedule
+   */
+  cronRule?: string;
+  /**
+   * Whether a password is saved
+   */
+  hasPassword?: boolean;
+  /**
+   * Whether a secret access key is saved
+   */
+  hasSecretAccessKey?: boolean;
+  /**
+   * Password that encrypts the backups. It is never returned, and an update without it keeps it
+   */
+  password?: string;
+  /**
+   * Folder in the bucket
+   */
+  prefix?: string;
+  /**
+   * Region, us-east-1 if it is empty
+   */
+  region?: string;
+  /**
+   * How many backups are kept
+   */
+  retention?: number;
+  /**
+   * Address of a compatible service. Empty for AWS S3
+   */
+  s3CompatibleHost?: string;
+  /**
+   * Secret access key. It is never returned, and an update without it keeps it
+   */
+  secretAccessKey?: string;
 };
 
 export type BuildBuildInfo = {
@@ -2083,8 +2278,9 @@ export type McpoauthConsentInspectResponse = {
   ClientName?: string;
   ExpiresAt?: number;
   /**
-   * LoopbackOnly is true when the client only ever returns to this
-   * computer: any program on it can present itself as this client.
+   * LoopbackOnly is true when this request returns to an address on the
+   * computer the browser runs on: any program there can present itself as
+   * this client.
    */
   LoopbackOnly?: boolean;
   /**
@@ -2273,6 +2469,14 @@ export type PortainerAutoUpdateSettings = {
    * A UUID generated from client
    */
   Webhook?: string;
+  /**
+   * Refuse webhook calls without a valid signature. An update without this field keeps the current value
+   */
+  WebhookSignature?: boolean;
+  /**
+   * Environment variables that a webhook call may set to an image tag, as in ?IMAGE_TAG=1.2.3. An update without this field keeps the current value
+   */
+  WebhookVariables?: Array<string>;
 };
 
 export type PortainerAzureCredentials = {
@@ -3187,6 +3391,11 @@ export type PortainerMcpSettings = {
    */
   AllowWrites?: boolean;
   /**
+   * DefaultsVersion tells which defaults have been applied to these
+   * settings; see DefaultMCPSettings. It is not changed through the API.
+   */
+  DefaultsVersion?: number;
+  /**
    * DisableGuidance stops the operating guide from being delivered in
    * place of the first tool call of a caller.
    */
@@ -3194,22 +3403,55 @@ export type PortainerMcpSettings = {
   /**
    * EnableProxy serves the docker_proxy and kubernetes_proxy tools,
    * which forward arbitrary requests to the Docker and Kubernetes API
-   * of an environment.
+   * of an environment. Container logs, commands in containers and file
+   * transfer go through them.
    */
   EnableProxy?: boolean;
   /**
    * ExposeSecretValues returns secret values instead of replacing them
    * with [REDACTED]. Redaction covers the values of environment
-   * variables, the data of Kubernetes Secrets, edge keys and webhook
-   * tokens in JSON responses. It does not cover ConfigMaps, Docker
-   * configs, stack and compose files, Helm values, container labels and
-   * command arguments (visible in inspect, list and events), logs or any
-   * response that is not JSON: those are returned as the API returns
-   * them, whatever this setting. While values are hidden the proxy tools
-   * refuse the requests that would return process environments or
-   * container files unredacted.
+   * variables in JSON responses, and with ExtraProtection also the data
+   * of Kubernetes Secrets, edge keys and webhook tokens. It does not
+   * cover ConfigMaps, Docker configs, stack and compose files, Helm
+   * values, container labels and command arguments (visible in inspect,
+   * list and events), logs or any response that is not JSON: those are
+   * returned as the API returns them, whatever this setting.
    */
   ExposeSecretValues?: boolean;
+  /**
+   * ExtraProtection withholds more than portainer-mcp does: the tools
+   * that sign in, mint or set a credential, take a backup or read the
+   * audit log, the settings that concern sign-in, requests for the
+   * files and the process arguments of containers, the proxy
+   * subresources and watch requests of Kubernetes, and select
+   * expressions whose cost is not linear. It also widens what is
+   * redacted; see ExposeSecretValues.
+   */
+  ExtraProtection?: boolean;
+  /**
+   * ExtraTags adds the operations with these API tags to the profiles.
+   */
+  ExtraTags?: Array<string>;
+  /**
+   * GuidanceTTLSeconds is after how long without a call the operating
+   * guide is delivered again. 0 means the default of 1800.
+   */
+  GuidanceTTLSeconds?: number;
+  /**
+   * MaxCalls is how many tool calls may be in progress in all. 0 means
+   * the default of 32.
+   */
+  MaxCalls?: number;
+  /**
+   * MaxCallsPerUser is how many tool calls one user may have in
+   * progress. 0 means the default of 16.
+   */
+  MaxCallsPerUser?: number;
+  /**
+   * MaxResponseCharacters is the length at which the response of a tool
+   * is cut. 0 means the default of 50000.
+   */
+  MaxResponseCharacters?: number;
   /**
    * OAuth configures sign-in to the MCP endpoint with OAuth, next to
    * API keys.
@@ -3221,6 +3463,10 @@ export type PortainerMcpSettings = {
    * applies: BASE, DOCKER, KUBERNETES, GITOPS.
    */
   Profiles?: Array<string>;
+  /**
+   * TimeoutSeconds bounds one tool call. 0 means the default of 120.
+   */
+  TimeoutSeconds?: number;
 };
 
 export const PortainerMembershipRole = {
@@ -3616,6 +3862,73 @@ export type PortainerRole = {
   Priority?: number;
 };
 
+export type PortainerS3BackupSettings = {
+  /**
+   * Access key ID
+   */
+  accessKeyID?: string;
+  /**
+   * Bucket name
+   */
+  bucketName?: string;
+  /**
+   * When a backup is created, as a cron rule in the time zone of the server. Empty for no schedule
+   */
+  cronRule?: string;
+  /**
+   * Password that encrypts the backups. It is never returned, and an update without it keeps it
+   */
+  password?: string;
+  /**
+   * Folder in the bucket
+   */
+  prefix?: string;
+  /**
+   * Region, us-east-1 if it is empty
+   */
+  region?: string;
+  /**
+   * How many backups are kept
+   */
+  retention?: number;
+  /**
+   * Address of a compatible service. Empty for AWS S3
+   */
+  s3CompatibleHost?: string;
+  /**
+   * Secret access key. It is never returned, and an update without it keeps it
+   */
+  secretAccessKey?: string;
+};
+
+export type PortainerS3BackupStatus = {
+  /**
+   * Why the backup failed
+   */
+  Error?: string;
+  Failed?: boolean;
+  /**
+   * Name of the object in the bucket
+   */
+  ObjectName?: string;
+  /**
+   * SHA-256 of the object
+   */
+  SHA256?: string;
+  /**
+   * Size in bytes
+   */
+  Size?: number;
+  /**
+   * When the backup started. Empty if there was none yet
+   */
+  TimestampUTC?: string;
+  /**
+   * What went wrong after the backup was stored
+   */
+  Warning?: string;
+};
+
 export type PortainerSslSettings = {
   certPath?: string;
   httpEnabled?: boolean;
@@ -3635,6 +3948,10 @@ export type PortainerSettings = {
   AllowPrivilegedModeForRegularUsers?: boolean;
   AllowStackManagementForRegularUsers?: boolean;
   AllowVolumeBrowserForRegularUsers?: boolean;
+  /**
+   * AuditLogRetentionDays is for how many days authentication and activity logs are kept, 0 means 90 days.
+   */
+  AuditLogRetentionDays?: number;
   /**
    * Active authentication method for the Portainer instance. Valid values are: 1 for internal, 2 for LDAP, or 3 for oauth
    */
@@ -3723,6 +4040,10 @@ export type PortainerSettings = {
    */
   PublicURL?: string;
   /**
+   * RecordActivityValues records the values of requests in the activity log, with their text masked.
+   */
+  RecordActivityValues?: boolean;
+  /**
    * The interval in which environment(endpoint) snapshots are created
    */
   SnapshotInterval?: string;
@@ -3738,6 +4059,10 @@ export type PortainerSettings = {
    * The duration of a user session
    */
   UserSessionTimeout?: string;
+  /**
+   * WebhooksFromPrivateNetworksOnly refuses webhook calls from public addresses.
+   */
+  WebhooksFromPrivateNetworksOnly?: boolean;
 };
 
 export type PortainerSource = {
@@ -4391,7 +4716,7 @@ export type PortainerWebhook = {
   ResourceId?: string;
   Token?: string;
   /**
-   * Type of webhook (1 - service)
+   * Type of webhook (1 - service, 2 - container)
    */
   Type?: PortainerWebhookType;
 };
@@ -4400,10 +4725,15 @@ export const PortainerWebhookType = {
   /**
    * _
    */
-  '': 0 /**
+  '': 0,
+  /**
    * ServiceWebhook
-   */,
+   */
   SERVICE_WEBHOOK: 1,
+  /**
+   * ContainerWebhook
+   */
+  CONTAINER_WEBHOOK: 2,
 } as const;
 
 export type PortainerWebhookType =
@@ -4978,9 +5308,33 @@ export type SettingsMcpSettingsUpdatePayload = {
    */
   EnableProxy?: boolean;
   /**
-   * ExposeSecretValues returns environment variable values, Kubernetes Secret data, edge keys and webhook tokens instead of [REDACTED]; ConfigMaps, Docker configs, stack files, Helm values, container labels and command arguments, logs and non-JSON responses are never redacted
+   * ExposeSecretValues returns environment variable values, and with ExtraProtection Kubernetes Secret data, edge keys and webhook tokens, instead of [REDACTED]; ConfigMaps, Docker configs, stack files, Helm values, container labels and command arguments, logs and non-JSON responses are never redacted
    */
   ExposeSecretValues?: boolean;
+  /**
+   * ExtraProtection also withholds the tools and settings that concern credentials and sign-in, the files and processes of containers, Kubernetes Secret data, edge keys and webhook tokens
+   */
+  ExtraProtection?: boolean;
+  /**
+   * ExtraTags adds the operations with these API tags to the profiles
+   */
+  ExtraTags?: Array<string>;
+  /**
+   * GuidanceTTLSeconds is after how long without a call the operating guide is delivered again, up to 604800; 0 restores the default of 1800
+   */
+  GuidanceTTLSeconds?: number;
+  /**
+   * MaxCalls is how many tool calls may be in progress in all, up to 1000; 0 restores the default of 32
+   */
+  MaxCalls?: number;
+  /**
+   * MaxCallsPerUser is how many tool calls one user may have in progress, up to 1000; 0 restores the default of 16
+   */
+  MaxCallsPerUser?: number;
+  /**
+   * MaxResponseCharacters is the length at which the response of a tool is cut, from 1000 to 1000000; 0 restores the default of 50000
+   */
+  MaxResponseCharacters?: number;
   /**
    * OAuth configures sign-in to the MCP endpoint with OAuth; only the fields that are present are changed
    */
@@ -4989,6 +5343,10 @@ export type SettingsMcpSettingsUpdatePayload = {
    * Profiles selects the groups of tools that are served: BASE, DOCKER, KUBERNETES, GITOPS, EDGE, ADMIN or ALL; an empty list restores the default
    */
   Profiles?: Array<string>;
+  /**
+   * TimeoutSeconds bounds one tool call, up to 3600; 0 restores the default of 120
+   */
+  TimeoutSeconds?: number;
 };
 
 export type SettingsPublicOAuthProvider = {
@@ -5096,6 +5454,10 @@ export type SettingsPublicSettingsResponse = {
 
 export type SettingsSettingsUpdatePayload = {
   /**
+   * AuditLogRetentionDays is for how many days authentication and activity logs are kept, from 1 to 3650. Older records are removed for good
+   */
+  AuditLogRetentionDays?: number;
+  /**
    * Active authentication method for the Portainer instance. Valid values are: 1 for internal, 2 for LDAP, or 3 for oauth
    */
   AuthenticationMethod?: number;
@@ -5165,6 +5527,10 @@ export type SettingsSettingsUpdatePayload = {
    */
   PublicURL?: string;
   /**
+   * RecordActivityValues records the values of requests in the activity log. Text is masked, except for names, images and other descriptions
+   */
+  RecordActivityValues?: boolean;
+  /**
    * The interval in which environment(endpoint) snapshots are created
    */
   SnapshotInterval?: string;
@@ -5180,6 +5546,10 @@ export type SettingsSettingsUpdatePayload = {
    * The duration of a user session
    */
   UserSessionTimeout?: string;
+  /**
+   * WebhooksFromPrivateNetworksOnly refuses webhook calls from public addresses. Behind a reverse proxy it needs --trusted-proxies, without which all calls through the proxy are refused
+   */
+  WebhooksFromPrivateNetworksOnly?: boolean;
 };
 
 export type SourcesConnectionTestResult = {
@@ -5338,6 +5708,10 @@ export type StacksComposeStackFromFileContentPayload = {
    * Content of the Stack file
    */
   StackFileContent: string;
+  /**
+   * A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+   */
+  Webhook?: string;
 };
 
 export type StacksComposeStackFromGitRepositoryPayload = {
@@ -5642,6 +6016,13 @@ export type StacksStackResponse = {
   WorkflowID?: number;
 };
 
+export type StacksStackWebhookSecretResponse = {
+  /**
+   * Secret to enter where the webhook is called from
+   */
+  secret?: string;
+};
+
 export type StacksSwarmStackFromFileContentPayload = {
   /**
    * A list of environment variables used during stack deployment
@@ -5663,6 +6044,10 @@ export type StacksSwarmStackFromFileContentPayload = {
    * Swarm cluster identifier
    */
   SwarmID: string;
+  /**
+   * A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+   */
+  Webhook?: string;
 };
 
 export type StacksSwarmStackFromGitRepositoryPayload = {
@@ -5747,6 +6132,18 @@ export type StacksUpdateSwarmStackPayload = {
    * New content of the Stack file
    */
   StackFileContent?: string;
+  /**
+   * A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack. An update without this field keeps the webhook, an empty value removes it
+   */
+  Webhook?: string;
+  /**
+   * Refuse webhook calls without a valid signature. An update without this field keeps the current value
+   */
+  WebhookSignature?: boolean;
+  /**
+   * Environment variables that a webhook call may set to an image tag, as in ?IMAGE_TAG=1.2.3. An update without this field keeps the current value
+   */
+  WebhookVariables?: Array<string>;
 };
 
 export type StatsContainerStats = {
@@ -5878,6 +6275,22 @@ export type UnstructuredUnstructured = {
   };
 };
 
+export type UseractivityActivityLogsResponse = {
+  logs?: Array<AuditActivityLog>;
+  /**
+   * TotalCount is the number of logs that match, on all pages
+   */
+  totalCount?: number;
+};
+
+export type UseractivityAuthLogsResponse = {
+  logs?: Array<AuditAuthLog>;
+  /**
+   * TotalCount is the number of logs that match, on all pages
+   */
+  totalCount?: number;
+};
+
 export const UsersAccessLocation = {
   /**
    * AccessLocationEnvironment
@@ -5890,6 +6303,30 @@ export const UsersAccessLocation = {
 
 export type UsersAccessLocation =
   (typeof UsersAccessLocation)[keyof typeof UsersAccessLocation];
+
+export type UsersCurrentUserInspectResponse = {
+  /**
+   * User Identifier
+   */
+  Id: number;
+  /**
+   * The user was created by a first sign-in and cannot sign in until an administrator approves it
+   */
+  PendingApproval?: boolean;
+  /**
+   * User role (1 for administrator account and 2 for regular account)
+   */
+  Role: PortainerUserRole;
+  ThemeSettings?: PortainerUserThemeSettings;
+  TokenIssueAt?: number;
+  UseCache?: boolean;
+  Username: string;
+  forceChangePassword?: boolean;
+  /**
+   * Environments for which the user has the read-only role
+   */
+  readOnlyEndpoints?: Array<number>;
+};
 
 export type UsersEffectiveAccessEntry = {
   accessLocation?: UsersAccessLocation;
@@ -13667,13 +14104,17 @@ export type WebhooksWebhookCreatePayload = {
   RegistryID?: number;
   ResourceID?: string;
   /**
-   * Type of webhook (1 - service)
+   * Type of webhook (1 - service, 2 - container)
    */
   WebhookType?: PortainerWebhookType;
 };
 
 export type WebhooksWebhookUpdatePayload = {
   RegistryID?: number;
+  /**
+   * Container that replaces the one of the webhook. Only for the webhook of a container
+   */
+  ResourceID?: string;
 };
 
 export type WorkflowsArtifactDetail = {
@@ -13793,6 +14234,8 @@ export type WorkflowsWorkflowStatusObject = {
   source?: WorkflowsWorkflowPhaseStatus;
   target?: WorkflowsWorkflowPhaseStatus;
 };
+
+export type PortainerS3BackupSettings2 = PortainerS3BackupSettings;
 
 export type KubernetesK8sDeploymentWriteRequest2 =
   KubernetesK8sDeploymentWriteRequest;
@@ -13972,6 +14415,174 @@ export type BackupResponses = {
    */
   200: unknown;
 };
+
+export type BackupS3ExecuteData = {
+  /**
+   * Settings
+   */
+  body: PortainerS3BackupSettings2;
+  path?: never;
+  query?: never;
+  url: '/backup/s3/execute';
+};
+
+export type BackupS3ExecuteErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Unauthorized
+   */
+  401: unknown;
+  /**
+   * Another backup is running
+   */
+  409: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type BackupS3ExecuteResponses = {
+  /**
+   * Success
+   */
+  200: PortainerS3BackupStatus;
+};
+
+export type BackupS3ExecuteResponse =
+  BackupS3ExecuteResponses[keyof BackupS3ExecuteResponses];
+
+export type BackupS3RestoreData = {
+  /**
+   * Location and password of the backup
+   */
+  body: BackupS3RestorePayload;
+  headers: {
+    /**
+     * Setup token
+     */
+    'X-Setup-Token': string;
+  };
+  path?: never;
+  query?: never;
+  url: '/backup/s3/restore';
+};
+
+export type BackupS3RestoreErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Access denied - invalid or missing setup token
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type BackupS3RestoreResponses = {
+  /**
+   * Success
+   */
+  200: unknown;
+};
+
+export type BackupS3SettingsInspectData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/backup/s3/settings';
+};
+
+export type BackupS3SettingsInspectErrors = {
+  /**
+   * Unauthorized
+   */
+  401: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type BackupS3SettingsInspectResponses = {
+  /**
+   * Success
+   */
+  200: BackupS3SettingsResponse;
+};
+
+export type BackupS3SettingsInspectResponse =
+  BackupS3SettingsInspectResponses[keyof BackupS3SettingsInspectResponses];
+
+export type BackupS3SettingsUpdateData = {
+  /**
+   * Settings
+   */
+  body: PortainerS3BackupSettings2;
+  path?: never;
+  query?: never;
+  url: '/backup/s3/settings';
+};
+
+export type BackupS3SettingsUpdateErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Unauthorized
+   */
+  401: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type BackupS3SettingsUpdateResponses = {
+  /**
+   * Success
+   */
+  204: void;
+};
+
+export type BackupS3SettingsUpdateResponse =
+  BackupS3SettingsUpdateResponses[keyof BackupS3SettingsUpdateResponses];
+
+export type BackupS3StatusData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/backup/s3/status';
+};
+
+export type BackupS3StatusErrors = {
+  /**
+   * Unauthorized
+   */
+  401: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type BackupS3StatusResponses = {
+  /**
+   * Success
+   */
+  200: PortainerS3BackupStatus;
+};
+
+export type BackupS3StatusResponse =
+  BackupS3StatusResponses[keyof BackupS3StatusResponses];
 
 export type CustomTemplateListData = {
   body?: never;
@@ -14406,6 +15017,10 @@ export type DockerContainerRecreateErrors = {
    * Environment or container not found
    */
   404: unknown;
+  /**
+   * The container is already being recreated
+   */
+  409: unknown;
   /**
    * Server error
    */
@@ -23968,6 +24583,47 @@ export type StackStopResponses = {
 
 export type StackStopResponse = StackStopResponses[keyof StackStopResponses];
 
+export type StackWebhookSecretData = {
+  body?: never;
+  path: {
+    /**
+     * Stack identifier
+     */
+    id: number;
+  };
+  query?: never;
+  url: '/stacks/{id}/webhook_secret';
+};
+
+export type StackWebhookSecretErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Stack not found, or it has no webhook
+   */
+  404: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type StackWebhookSecretResponses = {
+  /**
+   * Success
+   */
+  200: StacksStackWebhookSecretResponse;
+};
+
+export type StackWebhookSecretResponse =
+  StackWebhookSecretResponses[keyof StackWebhookSecretResponses];
+
 export type StackCreateKubernetesGitData = {
   /**
    * stack config
@@ -24090,6 +24746,10 @@ export type StackCreateDockerStandaloneFileData = {
      * Environment variables passed during deployment, represented as a JSON array [{'name': 'name', 'value': 'value'}].
      */
     Env?: string;
+    /**
+     * A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+     */
+    Webhook?: string;
     /**
      * Stack file
      */
@@ -24216,6 +24876,10 @@ export type StackCreateDockerSwarmFileData = {
      * Environment variables passed during deployment, represented as a JSON array [{'name': 'name', 'value': 'value'}]. Optional
      */
     Env?: string;
+    /**
+     * A UUID to identify the webhook of the stack. A call pulls the images and redeploys the stack
+     */
+    Webhook?: string;
     /**
      * Stack file
      */
@@ -24392,13 +25056,21 @@ export type WebhookInvokeData = {
 
 export type WebhookInvokeErrors = {
   /**
-   * Invalid request
+   * Invalid request, or a variable that the webhook may not set
    */
   400: unknown;
+  /**
+   * The signature is missing or not valid, or the settings accept calls from private networks only
+   */
+  403: unknown;
   /**
    * Autoupdate for the stack isn't available" or "Stack deployment is already in progress
    */
   409: unknown;
+  /**
+   * Too many calls from this address
+   */
+  429: unknown;
   /**
    * Server error
    */
@@ -25186,6 +25858,201 @@ export type UploadTlsResponses = {
 
 export type UploadTlsResponse = UploadTlsResponses[keyof UploadTlsResponses];
 
+export type AuthLogsListData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Number of logs to skip
+     */
+    offset?: number;
+    /**
+     * Size of a page, 0 for all
+     */
+    limit?: number;
+    /**
+     * Field to sort by
+     */
+    sortBy?: 'Timestamp' | 'Username' | 'Origin' | 'Context' | 'Type';
+    /**
+     * Sort in descending order
+     */
+    sortDesc?: boolean;
+    /**
+     * Text to search in the username and the origin
+     */
+    keyword?: string;
+    /**
+     * Only logs from this Unix time on
+     */
+    after?: number;
+    /**
+     * Only logs up to this Unix time
+     */
+    before?: number;
+    /**
+     * Only these types
+     */
+    types?: Array<number>;
+    /**
+     * Only these sign-in methods
+     */
+    contexts?: Array<number>;
+  };
+  url: '/useractivity/authlogs';
+};
+
+export type AuthLogsListErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type AuthLogsListResponses = {
+  /**
+   * Success
+   */
+  200: UseractivityAuthLogsResponse;
+};
+
+export type AuthLogsListResponse =
+  AuthLogsListResponses[keyof AuthLogsListResponses];
+
+export type AuthLogsCsvData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/useractivity/authlogs.csv';
+};
+
+export type AuthLogsCsvErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type AuthLogsCsvResponses = {
+  /**
+   * Success
+   */
+  200: unknown;
+};
+
+export type ActivityLogsListData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Number of logs to skip
+     */
+    offset?: number;
+    /**
+     * Size of a page, 0 for all
+     */
+    limit?: number;
+    /**
+     * Field to sort by
+     */
+    sortBy?:
+      | 'Timestamp'
+      | 'Username'
+      | 'Context'
+      | 'Action'
+      | 'Status'
+      | 'Source'
+      | 'Origin';
+    /**
+     * Sort in descending order
+     */
+    sortDesc?: boolean;
+    /**
+     * Text to search in the username, environment, action, values, API key name, tool and origin
+     */
+    keyword?: string;
+    /**
+     * Only logs from this Unix time on
+     */
+    after?: number;
+    /**
+     * Only logs up to this Unix time
+     */
+    before?: number;
+  };
+  url: '/useractivity/logs';
+};
+
+export type ActivityLogsListErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type ActivityLogsListResponses = {
+  /**
+   * Success
+   */
+  200: UseractivityActivityLogsResponse;
+};
+
+export type ActivityLogsListResponse =
+  ActivityLogsListResponses[keyof ActivityLogsListResponses];
+
+export type ActivityLogsCsvData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/useractivity/logs.csv';
+};
+
+export type ActivityLogsCsvErrors = {
+  /**
+   * Invalid request
+   */
+  400: unknown;
+  /**
+   * Permission denied
+   */
+  403: unknown;
+  /**
+   * Server error
+   */
+  500: unknown;
+};
+
+export type ActivityLogsCsvResponses = {
+  /**
+   * Success
+   */
+  200: unknown;
+};
+
 export type UserListData = {
   body?: never;
   path?: never;
@@ -25861,7 +26728,7 @@ export type CurrentUserInspectResponses = {
   /**
    * Success
    */
-  200: PortainerUser;
+  200: UsersCurrentUserInspectResponse;
 };
 
 export type CurrentUserInspectResponse =
@@ -25973,7 +26840,12 @@ export type WebhookExecuteData = {
      */
     id: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * Tag of the image to use instead of the current one
+     */
+    tag?: string;
+  };
   url: '/webhooks/{id}';
 };
 
@@ -25982,6 +26854,18 @@ export type WebhookExecuteErrors = {
    * Bad Request
    */
   400: unknown;
+  /**
+   * The settings accept calls from private networks only
+   */
+  403: unknown;
+  /**
+   * The container is already being recreated
+   */
+  409: unknown;
+  /**
+   * Too many calls from this address
+   */
+  429: unknown;
   /**
    * Internal Server Error
    */

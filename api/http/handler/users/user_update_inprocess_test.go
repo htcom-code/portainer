@@ -48,6 +48,7 @@ func Test_userUpdate_inProcessCannotGrantAccess(t *testing.T) {
 			Method:     http.MethodPut,
 			Path:       "/users/2",
 			Body:       []byte(body),
+			Restricted: true,
 			Credential: inprocess.APIKeyCredential(adminKey),
 		})
 		require.NoError(t, err)
@@ -66,7 +67,19 @@ func Test_userUpdate_inProcessCannotGrantAccess(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, resp.StatusCode, string(resp.Body))
 
-	// The administrator who talks to the API directly still can.
+	// Without the additional protection the endpoint changes what the
+	// administrator behind the call can change.
+	resp, err = dispatcher.Do(t.Context(), &inprocess.Request{
+		Method:     http.MethodPut,
+		Path:       "/users/2",
+		Body:       []byte(`{"Role": 1}`),
+		Credential: inprocess.APIKeyCredential(adminKey),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode, string(resp.Body))
+	assert.Equal(t, portainer.AdministratorRole, role())
+
+	// So does the administrator who talks to the API directly.
 	r := httptest.NewRequest(http.MethodPut, "/users/2", strings.NewReader(`{"Role": 1}`))
 	r.Header.Set(portainer.APIKeyHeader, adminKey)
 

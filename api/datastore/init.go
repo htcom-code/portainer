@@ -62,6 +62,7 @@ func (store *Store) checkOrCreateDefaultSettings() error {
 
 			IsDockerDesktopExtension: isDDExtention,
 			EnforceEdgeID:            true,
+			MCPSettings:              portainer.DefaultMCPSettings(),
 		}
 
 		return store.SettingsService.UpdateSettings(defaultSettings)

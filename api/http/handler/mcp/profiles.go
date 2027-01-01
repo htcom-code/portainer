@@ -14,7 +14,7 @@ const ProfileAll = "ALL"
 // administrator enables. The names and the grouping come from portainer-mcp;
 // the tags are those of this edition's specification.
 var tagProfiles = map[string][]string{
-	"BASE": {"system", "status", "settings", "motd"},
+	"BASE": {"auth", "system", "status", "settings", "motd"},
 	// A registered GitOps source is needed to deploy a stack from Git, so
 	// gitops travels with stacks.
 	"DOCKER":     {"docker", "endpoints", "stacks", "gitops"},
@@ -22,7 +22,7 @@ var tagProfiles = map[string][]string{
 	"GITOPS":     {"gitops"},
 	"EDGE":       {"edge", "edge_stacks", "edge_jobs", "edge_groups"},
 	"ADMIN": {
-		"users", "teams", "team_memberships", "roles", "ldap", "registries",
+		"users", "teams", "team_memberships", "roles", "ldap", "backup", "registries",
 		"endpoint_groups", "resource_controls", "tags",
 	},
 }
@@ -53,10 +53,10 @@ func ValidateProfiles(profiles []string) error {
 	return nil
 }
 
-// profileTags resolves profiles to the set of tags they allow. The second
+// profileTags resolves profiles and extra tags to the set of tags they allow. The second
 // result is true when every tag is allowed. Unknown names are ignored here:
 // they are refused when the settings are saved.
-func profileTags(profiles []string) (tags []string, all bool) {
+func profileTags(profiles, extraTags []string) (tags []string, all bool) {
 	if len(profiles) == 0 {
 		profiles = DefaultProfiles
 	}
@@ -68,6 +68,8 @@ func profileTags(profiles []string) (tags []string, all bool) {
 
 		tags = append(tags, tagProfiles[name]...)
 	}
+
+	tags = append(tags, extraTags...)
 
 	sort.Strings(tags)
 

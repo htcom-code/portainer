@@ -2,6 +2,7 @@ package settings
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -91,10 +92,10 @@ var (
 
 // protectedFieldIn returns the first protected field that the payload sets,
 // or an empty string.
-func protectedFieldIn(payload *settingsUpdatePayload) string {
+func protectedFieldIn(payload *settingsUpdatePayload, restricted bool) string {
 	value := reflect.ValueOf(payload).Elem()
 
-	for _, name := range mcp.ProtectedSettingsFields {
+	for _, name := range mcp.RefusedSettingsFields(restricted) {
 		if field := value.FieldByName(name); field.IsValid() && !field.IsZero() {
 			return name
 		}
@@ -105,15 +106,29 @@ func protectedFieldIn(payload *settingsUpdatePayload) string {
 
 type mcpSettingsUpdatePayload struct {
 	// AllowWrites serves the tools that change state; when false the endpoint is read-only. With writes allowed a caller can start containers or run commands that print secrets, whatever ExposeSecretValues says
-	AllowWrites *bool `example:"false"`
+	AllowWrites *bool `example:"true"`
 	// EnableProxy serves the docker_proxy and kubernetes_proxy tools
-	EnableProxy *bool `example:"false"`
-	// ExposeSecretValues returns environment variable values, Kubernetes Secret data, edge keys and webhook tokens instead of [REDACTED]; ConfigMaps, Docker configs, stack files, Helm values, container labels and command arguments, logs and non-JSON responses are never redacted
+	EnableProxy *bool `example:"true"`
+	// ExtraProtection also withholds the tools and settings that concern credentials and sign-in, the files and processes of containers, Kubernetes Secret data, edge keys and webhook tokens
+	ExtraProtection *bool `example:"false"`
+	// ExposeSecretValues returns environment variable values, and with ExtraProtection Kubernetes Secret data, edge keys and webhook tokens, instead of [REDACTED]; ConfigMaps, Docker configs, stack files, Helm values, container labels and command arguments, logs and non-JSON responses are never redacted
 	ExposeSecretValues *bool `example:"false"`
 	// DisableGuidance stops the operating guide from being delivered in place of the first tool call of a caller
 	DisableGuidance *bool `example:"false"`
 	// Profiles selects the groups of tools that are served: BASE, DOCKER, KUBERNETES, GITOPS, EDGE, ADMIN or ALL; an empty list restores the default
 	Profiles *[]string `example:"BASE,DOCKER"`
+	// ExtraTags adds the operations with these API tags to the profiles
+	ExtraTags *[]string `example:"custom_templates,webhooks"`
+	// TimeoutSeconds bounds one tool call, up to 3600; 0 restores the default of 120
+	TimeoutSeconds *int `example:"120"`
+	// MaxResponseCharacters is the length at which the response of a tool is cut, from 1000 to 1000000; 0 restores the default of 50000
+	MaxResponseCharacters *int `example:"50000"`
+	// GuidanceTTLSeconds is after how long without a call the operating guide is delivered again, up to 604800; 0 restores the default of 1800
+	GuidanceTTLSeconds *int `example:"1800"`
+	// MaxCallsPerUser is how many tool calls one user may have in progress, up to 1000; 0 restores the default of 16
+	MaxCallsPerUser *int `example:"16"`
+	// MaxCalls is how many tool calls may be in progress in all, up to 1000; 0 restores the default of 32
+	MaxCalls *int `example:"32"`
 	// OAuth configures sign-in to the MCP endpoint with OAuth; only the fields that are present are changed
 	OAuth *mcpOAuthSettingsUpdatePayload
 }
@@ -127,9 +142,35 @@ type mcpOAuthSettingsUpdatePayload struct {
 	Clients *[]portainer.MCPOAuthClient
 }
 
+func (payload *mcpSettingsUpdatePayload) validateLimits() error {
+	for _, limit := range []struct {
+		name             string
+		value            *int
+		minimum, maximum int
+	}{
+		{"TimeoutSeconds", payload.TimeoutSeconds, 1, 3600},
+		{"MaxResponseCharacters", payload.MaxResponseCharacters, 1000, 1_000_000},
+		{"GuidanceTTLSeconds", payload.GuidanceTTLSeconds, 1, 7 * 24 * 3600},
+		{"MaxCallsPerUser", payload.MaxCallsPerUser, 1, 1000},
+		{"MaxCalls", payload.MaxCalls, 1, 1000},
+	} {
+		if limit.value != nil && *limit.value != 0 && (*limit.value < limit.minimum || *limit.value > limit.maximum) {
+			return fmt.Errorf("invalid MCP setting %s: it must be from %d to %d, or 0 for the default", limit.name, limit.minimum, limit.maximum)
+		}
+	}
+
+	return nil
+}
+
 func (payload *settingsUpdatePayload) Validate(r *http.Request) error {
 	if payload.MCPSettings != nil && payload.MCPSettings.Profiles != nil {
 		if err := mcp.ValidateProfiles(*payload.MCPSettings.Profiles); err != nil {
+			return err
+		}
+	}
+
+	if payload.MCPSettings != nil {
+		if err := payload.MCPSettings.validateLimits(); err != nil {
 			return err
 		}
 	}
@@ -224,12 +265,13 @@ func (handler *Handler) settingsUpdate(w http.ResponseWriter, r *http.Request) *
 	}
 
 	// A caller that reaches the API through the MCP endpoint must not be able
-	// to lift the restrictions of that endpoint, nor to change who can
-	// authenticate and how. An administrator changes these settings directly.
+	// to lift the restrictions of that endpoint. With the additional
+	// protection of the endpoint it does not change who can authenticate and
+	// how either. An administrator changes these settings directly.
 	// Checked before validation: a protected field is refused as such,
 	// whatever its value.
 	if inprocess.IsInProcess(r) {
-		if field := protectedFieldIn(&payload); field != "" {
+		if field := protectedFieldIn(&payload, inprocess.IsRestricted(r)); field != "" {
 			return httperror.Forbidden("The setting "+field+" cannot be changed through the MCP endpoint", errSettingsFromMCP)
 		}
 	}
@@ -377,6 +419,13 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 		settings.MCPSettings.ExposeSecretValues = *cmp.Or(mcpPayload.ExposeSecretValues, &settings.MCPSettings.ExposeSecretValues)
 		settings.MCPSettings.DisableGuidance = *cmp.Or(mcpPayload.DisableGuidance, &settings.MCPSettings.DisableGuidance)
 		settings.MCPSettings.Profiles = *cmp.Or(mcpPayload.Profiles, &settings.MCPSettings.Profiles)
+		settings.MCPSettings.ExtraProtection = *cmp.Or(mcpPayload.ExtraProtection, &settings.MCPSettings.ExtraProtection)
+		settings.MCPSettings.ExtraTags = *cmp.Or(mcpPayload.ExtraTags, &settings.MCPSettings.ExtraTags)
+		settings.MCPSettings.TimeoutSeconds = *cmp.Or(mcpPayload.TimeoutSeconds, &settings.MCPSettings.TimeoutSeconds)
+		settings.MCPSettings.MaxResponseCharacters = *cmp.Or(mcpPayload.MaxResponseCharacters, &settings.MCPSettings.MaxResponseCharacters)
+		settings.MCPSettings.GuidanceTTLSeconds = *cmp.Or(mcpPayload.GuidanceTTLSeconds, &settings.MCPSettings.GuidanceTTLSeconds)
+		settings.MCPSettings.MaxCallsPerUser = *cmp.Or(mcpPayload.MaxCallsPerUser, &settings.MCPSettings.MaxCallsPerUser)
+		settings.MCPSettings.MaxCalls = *cmp.Or(mcpPayload.MaxCalls, &settings.MCPSettings.MaxCalls)
 
 		if oauthPayload := mcpPayload.OAuth; oauthPayload != nil {
 			oauth := settings.MCPSettings.OAuth

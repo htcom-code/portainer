@@ -79,7 +79,7 @@ func kubernetesAPI(t *testing.T) http.HandlerFunc {
 func generatedTool(t *testing.T, name string) Tool {
 	t.Helper()
 
-	tools, err := toolsFromSpec(docs.OpenAPI)
+	tools, err := toolsFromSpec(docs.OpenAPI, true)
 	require.NoError(t, err)
 
 	for _, tool := range tools {
@@ -96,7 +96,7 @@ func generatedTool(t *testing.T, name string) Tool {
 func TestCallTool_kubernetes(t *testing.T) {
 	t.Parallel()
 
-	kubernetesProxy := func(readOnly bool) Tool { return proxyTools(readOnly)[1] }
+	kubernetesProxy := func(readOnly bool) Tool { return proxyTools(readOnly, true)[1] }
 
 	tests := []struct {
 		name      string
@@ -178,7 +178,7 @@ func TestCallTool_kubernetes(t *testing.T) {
 			t.Parallel()
 
 			p := newPipeline(kubernetesAPI(t))
-			p.settings = portainer.MCPSettings{DisableGuidance: true, ExposeSecretValues: tt.expose}
+			p.settings = portainer.MCPSettings{DisableGuidance: true, ExtraProtection: true, ExposeSecretValues: tt.expose}
 
 			texts, isError := p.call(t, tt.tool, tt.arguments)
 			require.Equal(t, tt.wantError, isError, texts)
@@ -203,7 +203,7 @@ func TestCallTool_kubernetes(t *testing.T) {
 func TestCallTool_kubernetesSecrets(t *testing.T) {
 	t.Parallel()
 
-	kubernetesProxy := proxyTools(true)[1]
+	kubernetesProxy := proxyTools(true, true)[1]
 
 	tests := []struct {
 		name      string
@@ -275,7 +275,7 @@ func TestCallTool_kubernetesSecrets(t *testing.T) {
 			t.Parallel()
 
 			p := newPipeline(kubernetesAPI(t))
-			p.settings = portainer.MCPSettings{DisableGuidance: true, ExposeSecretValues: tt.expose}
+			p.settings = portainer.MCPSettings{DisableGuidance: true, ExtraProtection: true, ExposeSecretValues: tt.expose}
 
 			texts, isError := p.call(t, tt.tool, tt.arguments)
 			require.False(t, isError, texts)
@@ -308,7 +308,7 @@ func TestCallTool_kubernetesSecretsOnlyAsJSON(t *testing.T) {
 		}
 	}
 
-	kubernetesProxy := proxyTools(true)[1]
+	kubernetesProxy := proxyTools(true, true)[1]
 
 	// An encoded segment is the same segment.
 	for _, path := range []string{"/api/v1/namespaces/default/secrets/web", "/api/v1/namespaces/default/secrets", "/api/v1/SECRETS", "/api/v1/namespaces/default/%73ecrets", "/api/v1/namespaces/default/s%65crets/web"} {
@@ -317,7 +317,7 @@ func TestCallTool_kubernetesSecretsOnlyAsJSON(t *testing.T) {
 
 			texts, isError := p.call(t, kubernetesProxy, `{"environment_id": 2, "path": "`+path+`"`+selectArgument+`}`)
 			require.True(t, isError, path)
-			assert.Equal(t, []string{"the response for a Secret was not a JSON document and is withheld, because its secret values could not be redacted. A Portainer administrator can lift this by enabling ExposeSecretValues in the MCP settings"}, texts)
+			assert.Equal(t, []string{"the response for a Secret was not a JSON document and is withheld, because its secret values could not be redacted. A Portainer administrator can lift this by turning off ExtraProtection or enabling ExposeSecretValues in the MCP settings"}, texts)
 			assert.NotContains(t, texts[0], "aHVudGVyMg")
 		}
 	}
@@ -327,9 +327,9 @@ func TestCallTool_kubernetesSecretsOnlyAsJSON(t *testing.T) {
 
 	for arguments, want := range map[string]string{
 		`{"environment_id": 2, "path": "/api/v1/namespaces/default/secrets/web", "headers": {"Accept": "application/yaml"}}`: `header "Accept" is not allowed`,
-		`{"environment_id": 2, "path": "/api/v1/secrets", "query_params": {"watch": "true", "timeoutSeconds": "1"}}`:         "watch requests are not supported",
-		`{"environment_id": 2, "path": "/api/v1/watch/secrets"}`:                                                             "watch requests are not supported",
-		`{"environment_id": 2, "path": "/api/v1/%77atch/%73ecrets"}`:                                                         "watch requests are not supported",
+		`{"environment_id": 2, "path": "/api/v1/secrets", "query_params": {"watch": "true", "timeoutSeconds": "1"}}`:         "watch requests are not available",
+		`{"environment_id": 2, "path": "/api/v1/watch/secrets"}`:                                                             "watch requests are not available",
+		`{"environment_id": 2, "path": "/api/v1/%77atch/%73ecrets"}`:                                                         "watch requests are not available",
 	} {
 		texts, isError := p.call(t, kubernetesProxy, arguments)
 		require.True(t, isError, arguments)
