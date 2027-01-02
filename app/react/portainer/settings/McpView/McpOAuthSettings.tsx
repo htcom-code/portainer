@@ -94,7 +94,8 @@ export function McpOAuthSettings() {
                     <p className="text-muted small mt-1">
                       Changing the public URL later disconnects every
                       application: their access is tied to the address of the
-                      endpoint.
+                      endpoint. Removing a client or a host below disconnects
+                      the applications that depend on it, for good.
                     </p>
                   </div>
                 </div>

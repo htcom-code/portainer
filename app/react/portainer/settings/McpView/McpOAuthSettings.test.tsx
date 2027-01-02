@@ -201,6 +201,43 @@ describe('McpOAuthSettings', () => {
     expect(saved).toHaveLength(0);
   });
 
+  it('asks before a redirect URI is added to a registered client', async () => {
+    const saved = setup({
+      ...base,
+      MCPSettings: {
+        ...base.MCPSettings,
+        OAuth: {
+          Enabled: true,
+          ClientDocumentHosts: [],
+          Clients: [
+            {
+              ID: 'inspector',
+              Name: 'Inspector',
+              RedirectURIs: ['http://localhost/callback'],
+            },
+          ],
+        },
+      },
+    });
+    const user = userEvent.setup();
+    await loaded();
+
+    await user.type(
+      screen.getByLabelText('Redirect URIs, one per line'),
+      '{enter}https://new.example/callback'
+    );
+    await user.click(saveButton());
+
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText(/^Redirect URIs of inspector:.*new\.example/)
+    ).toBeVisible();
+    expect(saved).toHaveLength(0);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Turn on' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+  });
+
   it('says that it has no effect while the MCP endpoint is off', async () => {
     setup({ ...base, EnableMCPServer: false });
     const user = userEvent.setup();

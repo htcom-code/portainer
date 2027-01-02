@@ -16,6 +16,7 @@ func hideFields(settings *portainer.Settings) {
 	settings.LDAPSettings.Password = ""
 	settings.OAuthSettings.ClientSecret = ""
 	settings.OAuthSettings.KubeSecretKey = nil
+	settings.MCPSettings.OAuth.Epoch = 0
 
 	for i := range settings.OAuthProviders {
 		settings.OAuthProviders[i].ClientSecret = ""

@@ -197,5 +197,26 @@ export function riskyOAuthChanges(
     );
   }
 
+  // A redirect URI decides where authorization codes are sent
+  after.clients.forEach((client) => {
+    const id = client.id.trim();
+    const stored = before.clients.find((other) => other.id.trim() === id);
+    if (!stored) {
+      return;
+    }
+
+    const knownUris = lines(stored.redirectUris);
+    const addedUris = lines(client.redirectUris).filter(
+      (uri) => !knownUris.includes(uri)
+    );
+    if (addedUris.length > 0) {
+      changes.push(
+        `Redirect URIs of ${id}: users who connect this client will also be sent to ${addedUris.join(
+          ', '
+        )}, and whoever answers there receives the authorization.`
+      );
+    }
+  });
+
   return changes;
 }
