@@ -49,6 +49,13 @@ func CheckWebhookOrigin(r *http.Request, dataStore dataservices.DataStore, trust
 	return nil
 }
 
+// IsForwardedByUndeclaredProxy tells whether a request came through a reverse
+// proxy that is not in --trusted-proxies. All the clients behind such a proxy
+// have its address, and share what is limited per address.
+func IsForwardedByUndeclaredProxy(r *http.Request, trustedProxies []*net.IPNet) bool {
+	return isForwarded(r) && !libhttp.IsTrustedProxy(libhttp.ParseRequestIP(r.RemoteAddr), trustedProxies)
+}
+
 func isForwarded(r *http.Request) bool {
 	return slices.ContainsFunc([]string{"X-Forwarded-For", "Forwarded", "X-Real-Ip"}, func(name string) bool {
 		return r.Header.Get(name) != ""

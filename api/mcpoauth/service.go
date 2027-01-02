@@ -159,7 +159,28 @@ func (s *Service) resolveClient(ctx context.Context, cfg Config, clientID string
 		return nil, ErrUnknownClient
 	}
 
-	return s.documents.Fetch(ctx, clientID, cfg.DocumentHosts)
+	return s.documents.Fetch(ctx, clientID, cfg.DocumentHosts, func() bool { return s.isConnected(cfg, clientID) })
+}
+
+// isConnected tells whether any user has a grant for the client that can
+// still be used.
+func (s *Service) isConnected(cfg Config, clientID string) bool {
+	now := s.now()
+	connected := false
+
+	err := s.dataStore.ViewTx(func(tx dataservices.DataStoreTx) error {
+		grants, err := tx.MCPOAuthGrant().ReadAll(func(grant portainer.MCPOAuthGrant) bool {
+			return grant.ClientID == clientID && grant.Resource == cfg.Resource && !grantEnded(&grant, now)
+		})
+		connected = len(grants) > 0
+
+		return err
+	})
+	if err != nil {
+		log.Warn().Err(err).Msg("failed to read the MCP OAuth grants")
+	}
+
+	return connected
 }
 
 // Authorize validates an authorization request and returns the address of

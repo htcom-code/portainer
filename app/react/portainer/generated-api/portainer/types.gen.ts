@@ -5622,6 +5622,139 @@ export type SettingsPublicSettingsResponse = {
   TeamSync?: boolean;
 };
 
+export type SettingsSettingsInspectResponse = {
+  /**
+   * Container environment parameter AGENT_SECRET
+   */
+  AgentSecret?: string;
+  AllowBindMountsForRegularUsers?: boolean;
+  AllowContainerCapabilitiesForRegularUsers?: boolean;
+  AllowDeviceMappingForRegularUsers?: boolean;
+  AllowHostNamespaceForRegularUsers?: boolean;
+  AllowPrivilegedModeForRegularUsers?: boolean;
+  AllowStackManagementForRegularUsers?: boolean;
+  AllowVolumeBrowserForRegularUsers?: boolean;
+  /**
+   * AuditLogRetentionDays is for how many days authentication and activity logs are kept, 0 means 90 days.
+   */
+  AuditLogRetentionDays?: number;
+  /**
+   * Active authentication method for the Portainer instance. Valid values are: 1 for internal, 2 for LDAP, or 3 for oauth
+   */
+  AuthenticationMethod?: PortainerAuthenticationMethod;
+  /**
+   * A list of label name & value that will be used to hide containers when querying containers
+   */
+  BlackListedLabels?: Array<PortainerPair>;
+  /**
+   * Deprecated fields
+   */
+  DisplayDonationHeader?: boolean;
+  DisplayExternalContributors?: boolean;
+  Edge?: PortainerEdge;
+  /**
+   * The default check in interval for edge agent (in seconds)
+   */
+  EdgeAgentCheckinInterval?: number;
+  /**
+   * EdgePortainerURL is the URL that is exposed to edge agents
+   */
+  EdgePortainerUrl?: string;
+  /**
+   * Whether edge compute features are enabled
+   */
+  EnableEdgeComputeFeatures?: boolean;
+  /**
+   * Deprecated fields v26
+   */
+  EnableHostManagementFeatures?: boolean;
+  /**
+   * EnableMCPServer exposes the Model Context Protocol endpoint at /api/mcp.
+   */
+  EnableMCPServer?: boolean;
+  /**
+   * EnforceEdgeID makes Portainer store the Edge ID instead of accepting anyone
+   */
+  EnforceEdgeID?: boolean;
+  FeatureFlagSettings?: {
+    [key: string]: boolean;
+  };
+  /**
+   * ForceSecureCookies forces the Secure attribute on auth cookies regardless of detected scheme.
+   * Enable when Portainer runs behind a TLS-terminating proxy.
+   */
+  ForceSecureCookies?: boolean;
+  /**
+   * Deployment options for encouraging git ops workflows
+   */
+  GlobalDeploymentOptions?: PortainerGlobalDeploymentOptions;
+  /**
+   * Helm repository URL, defaults to "https://charts.bitnami.com/bitnami"
+   */
+  HelmRepositoryURL?: string;
+  /**
+   * Who may sign in with a username and password when OAuth is active: everyone, admins or nobody
+   */
+  InternalAuthPolicy?: PortainerInternalAuthPolicy;
+  InternalAuthSettings?: PortainerInternalAuthSettings;
+  IsDockerDesktopExtension?: boolean;
+  /**
+   * The expiry of a Kubeconfig
+   */
+  KubeconfigExpiry?: string;
+  /**
+   * KubectlImage, defaults to portainer/kubectl-shell
+   */
+  KubectlShellImage?: string;
+  LDAPSettings?: PortainerLdapSettings;
+  /**
+   * URL to a logo that will be displayed on the login page as well as on top of the sidebar. Will use default Portainer logo when value is empty string
+   */
+  LogoURL?: string;
+  /**
+   * MCPSettings configures what the MCP endpoint offers.
+   */
+  MCPSettings?: PortainerMcpSettings;
+  /**
+   * OAuth providers offered on the login screen. OAuthSettings mirrors the first entry for older clients
+   */
+  OAuthProviders?: Array<PortainerOAuthProvider>;
+  OAuthSettings?: PortainerOAuthSettings;
+  /**
+   * The address users reach Portainer at, behind a gateway included: scheme, host and optional path.
+   * Empty when not configured. Read it through the publicurl package
+   */
+  PublicURL?: string;
+  /**
+   * RecordActivityValues records the values of requests in the activity log, with their text masked.
+   */
+  RecordActivityValues?: boolean;
+  /**
+   * The interval in which environment(endpoint) snapshots are created
+   */
+  SnapshotInterval?: string;
+  /**
+   * URL to the templates that will be displayed in the UI when navigating to App Templates
+   */
+  TemplatesURL?: string;
+  /**
+   * TrustOnFirstConnect makes Portainer accepting edge agent connection by default
+   */
+  TrustOnFirstConnect?: boolean;
+  /**
+   * UndeclaredProxy is true when this request came through a reverse proxy that is not listed in --trusted-proxies: every client behind it has the address of the proxy, and they share the limits that are counted per address
+   */
+  UndeclaredProxy?: boolean;
+  /**
+   * The duration of a user session
+   */
+  UserSessionTimeout?: string;
+  /**
+   * WebhooksFromPrivateNetworksOnly refuses webhook calls from public addresses.
+   */
+  WebhooksFromPrivateNetworksOnly?: boolean;
+};
+
 export type SettingsSettingsUpdatePayload = {
   /**
    * AuditLogRetentionDays is for how many days authentication and activity logs are kept, from 1 to 3650. Older records are removed for good
@@ -24593,7 +24726,7 @@ export type SettingsInspectResponses = {
   /**
    * Success
    */
-  200: PortainerSettings;
+  200: SettingsSettingsInspectResponse;
 };
 
 export type SettingsInspectResponse =

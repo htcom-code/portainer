@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -14,10 +15,13 @@ import (
 	"testing"
 	"time"
 
+	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/crypto"
+	"github.com/portainer/portainer/api/dataservices"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 // documentHost serves client documents over TLS on a loopback address. The
@@ -81,6 +85,8 @@ func (h *documentHost) id(path string) string {
 	return "https://" + h.host + path
 }
 
+func notInUse() bool { return false }
+
 func documentJSON(clientID string) string {
 	return `{"client_id":"` + clientID + `","client_name":"Test Client","redirect_uris":["http://localhost/callback","http://127.0.0.1/callback"],"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none","application_type":"native"}`
 }
@@ -128,7 +134,7 @@ func TestDocumentFetch(t *testing.T) {
 	allowed := []string{host.host}
 	ctx := t.Context()
 
-	client, err := host.fetcher.Fetch(ctx, host.id("/client.json"), allowed)
+	client, err := host.fetcher.Fetch(ctx, host.id("/client.json"), allowed, notInUse)
 	require.NoError(t, err)
 	assert.Equal(t, host.id("/client.json"), client.ID)
 	assert.Equal(t, "Test Client", client.Name)
@@ -137,32 +143,32 @@ func TestDocumentFetch(t *testing.T) {
 
 	// cached: no second request
 	hits := host.hits.Load()
-	_, err = host.fetcher.Fetch(ctx, host.id("/client.json"), allowed)
+	_, err = host.fetcher.Fetch(ctx, host.id("/client.json"), allowed, notInUse)
 	require.NoError(t, err)
 	assert.Equal(t, hits, host.hits.Load())
 
 	// a host that was taken off the list stops working although it is cached
-	_, err = host.fetcher.Fetch(ctx, host.id("/client.json"), []string{"claude.ai"})
+	_, err = host.fetcher.Fetch(ctx, host.id("/client.json"), []string{"claude.ai"}, notInUse)
 	require.ErrorIs(t, err, ErrDocumentHostNotAllowed)
-	_, err = host.fetcher.Fetch(ctx, host.id("/client.json"), nil)
+	_, err = host.fetcher.Fetch(ctx, host.id("/client.json"), nil, notInUse)
 	require.ErrorIs(t, err, ErrDocumentHostNotAllowed)
 
 	for _, path := range []string{
 		"/impostor.json", "/almost.json", "/redirect.json", "/huge.json", "/html.json", "/confidential.json",
 		"/noname.json", "/noredirect.json", "/badredirect.json", "/implicit.json", "/missing.json",
 	} {
-		_, err := host.fetcher.Fetch(ctx, host.id(path), allowed)
+		_, err := host.fetcher.Fetch(ctx, host.id(path), allowed, notInUse)
 		require.ErrorIs(t, err, ErrDocumentUnavailable, path)
 	}
 
 	// a failure is remembered for a moment: asking again does not fetch again
 	hits = host.hits.Load()
-	_, err = host.fetcher.Fetch(ctx, host.id("/missing.json"), allowed)
+	_, err = host.fetcher.Fetch(ctx, host.id("/missing.json"), allowed, notInUse)
 	require.ErrorIs(t, err, ErrDocumentUnavailable)
 	assert.Equal(t, hits, host.hits.Load())
 
 	// the redirect was not followed
-	_, err = host.fetcher.Fetch(ctx, host.id("/redirect.json"), allowed)
+	_, err = host.fetcher.Fetch(ctx, host.id("/redirect.json"), allowed, notInUse)
 	require.ErrorContains(t, err, "302")
 }
 
@@ -177,7 +183,7 @@ func TestDocumentFetch_slowHost(t *testing.T) {
 	})
 
 	started := time.Now()
-	_, err := host.fetcher.Fetch(t.Context(), host.id("/slow.json"), []string{host.host})
+	_, err := host.fetcher.Fetch(t.Context(), host.id("/slow.json"), []string{host.host}, notInUse)
 	require.ErrorIs(t, err, ErrDocumentUnavailable)
 	assert.Less(t, time.Since(started), documentTimeout+2*time.Second)
 }
@@ -195,16 +201,16 @@ func TestDocumentFetch_cacheExpiryAndLimit(t *testing.T) {
 	host.fetcher.now = func() time.Time { return now }
 	allowed := []string{host.host}
 
-	_, err := host.fetcher.Fetch(t.Context(), host.id("/a"), allowed)
+	_, err := host.fetcher.Fetch(t.Context(), host.id("/a"), allowed, notInUse)
 	require.NoError(t, err)
 
 	now = now.Add(documentMinTTL - time.Second)
-	_, err = host.fetcher.Fetch(t.Context(), host.id("/a"), allowed)
+	_, err = host.fetcher.Fetch(t.Context(), host.id("/a"), allowed, notInUse)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, host.hits.Load(), "without a cache header a document is kept for the minimum time")
 
 	now = now.Add(2 * time.Second)
-	_, err = host.fetcher.Fetch(t.Context(), host.id("/a"), allowed)
+	_, err = host.fetcher.Fetch(t.Context(), host.id("/a"), allowed, notInUse)
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, host.hits.Load(), "and fetched again after it")
 
@@ -214,7 +220,7 @@ func TestDocumentFetch_cacheExpiryAndLimit(t *testing.T) {
 	refused := 0
 
 	for i := range documentFetchesPerMinute + 10 {
-		if _, err := host.fetcher.Fetch(t.Context(), host.id(fmt.Sprintf("/many/%d", i)), allowed); err != nil {
+		if _, err := host.fetcher.Fetch(t.Context(), host.id(fmt.Sprintf("/many/%d", i)), allowed, notInUse); err != nil {
 			require.ErrorIs(t, err, ErrTooManyDocumentFetches)
 
 			refused++
@@ -225,7 +231,7 @@ func TestDocumentFetch_cacheExpiryAndLimit(t *testing.T) {
 	assert.EqualValues(t, 2+documentFetchesPerMinute, host.hits.Load())
 
 	now = now.Add(time.Minute)
-	_, err = host.fetcher.Fetch(t.Context(), host.id("/later"), allowed)
+	_, err = host.fetcher.Fetch(t.Context(), host.id("/later"), allowed, notInUse)
 	require.NoError(t, err, "the limit is per minute")
 }
 
@@ -255,7 +261,7 @@ func TestDocumentFetch_keepsAKnownDocument(t *testing.T) {
 	allowed := []string{host.host}
 	known := host.id("/client.json")
 
-	_, err := host.fetcher.Fetch(t.Context(), known, allowed)
+	_, err := host.fetcher.Fetch(t.Context(), known, allowed, notInUse)
 	require.NoError(t, err)
 
 	// The document has expired and the fetches of the minute are used up by
@@ -263,14 +269,14 @@ func TestDocumentFetch_keepsAKnownDocument(t *testing.T) {
 	now = now.Add(documentMinTTL + time.Minute)
 
 	for i := range documentFetchesPerMinute {
-		_, err := host.fetcher.Fetch(t.Context(), host.id(fmt.Sprintf("/missing/%d", i)), allowed)
+		_, err := host.fetcher.Fetch(t.Context(), host.id(fmt.Sprintf("/missing/%d", i)), allowed, notInUse)
 		require.ErrorIs(t, err, ErrDocumentUnavailable)
 	}
 
-	_, err = host.fetcher.Fetch(t.Context(), host.id("/never-seen.json"), allowed)
+	_, err = host.fetcher.Fetch(t.Context(), host.id("/never-seen.json"), allowed, notInUse)
 	require.ErrorIs(t, err, ErrTooManyDocumentFetches, "a document that was never fetched has to wait")
 
-	client, err := host.fetcher.Fetch(t.Context(), known, allowed)
+	client, err := host.fetcher.Fetch(t.Context(), known, allowed, notInUse)
 	require.NoError(t, err, "a document that was valid before is still used")
 	assert.Equal(t, known, client.ID)
 
@@ -279,11 +285,11 @@ func TestDocumentFetch_keepsAKnownDocument(t *testing.T) {
 	failing.Store(true)
 
 	hits := host.hits.Load()
-	_, err = host.fetcher.Fetch(t.Context(), known, allowed)
+	_, err = host.fetcher.Fetch(t.Context(), known, allowed, notInUse)
 	require.NoError(t, err)
 	assert.Equal(t, hits+1, host.hits.Load(), "a new fetch was tried")
 
-	_, err = host.fetcher.Fetch(t.Context(), known, allowed)
+	_, err = host.fetcher.Fetch(t.Context(), known, allowed, notInUse)
 	require.NoError(t, err)
 	assert.Equal(t, hits+1, host.hits.Load(), "and not tried again right away")
 
@@ -292,27 +298,27 @@ func TestDocumentFetch_keepsAKnownDocument(t *testing.T) {
 		now = now.Add(time.Minute + time.Second)
 
 		for i := range documentFetchesPerMinute {
-			_, _ = host.fetcher.Fetch(t.Context(), host.id(fmt.Sprintf("/missing/%d/%d", minute, i)), allowed)
+			_, _ = host.fetcher.Fetch(t.Context(), host.id(fmt.Sprintf("/missing/%d/%d", minute, i)), allowed, notInUse)
 		}
 	}
 
-	_, err = host.fetcher.Fetch(t.Context(), known, allowed)
+	_, err = host.fetcher.Fetch(t.Context(), known, allowed, notInUse)
 	require.NoError(t, err, "600 failed paths later")
 
 	// Not for ever: a document that could not be confirmed for a day is dropped.
 	now = now.Add(documentStaleFor + time.Hour)
 
-	_, err = host.fetcher.Fetch(t.Context(), known, allowed)
+	_, err = host.fetcher.Fetch(t.Context(), known, allowed, notInUse)
 	require.ErrorIs(t, err, ErrDocumentUnavailable)
 
 	// And never for a host that was taken off the list.
 	failing.Store(false)
 	now = now.Add(2 * time.Minute)
 
-	_, err = host.fetcher.Fetch(t.Context(), known, allowed)
+	_, err = host.fetcher.Fetch(t.Context(), known, allowed, notInUse)
 	require.NoError(t, err)
 
-	_, err = host.fetcher.Fetch(t.Context(), known, []string{"claude.ai"})
+	_, err = host.fetcher.Fetch(t.Context(), known, []string{"claude.ai"}, notInUse)
 	require.ErrorIs(t, err, ErrDocumentHostNotAllowed)
 }
 
@@ -336,7 +342,7 @@ func TestDocumentURLRules(t *testing.T) {
 		"claude.ai/oauth/client",
 		"",
 	} {
-		_, err := fetcher.Fetch(t.Context(), id, allowed)
+		_, err := fetcher.Fetch(t.Context(), id, allowed, notInUse)
 		require.ErrorIs(t, err, ErrUnknownClient, id)
 	}
 
@@ -349,7 +355,7 @@ func TestDocumentURLRules(t *testing.T) {
 		"https://[::1]/client.json",
 		"https://localhost/client.json",
 	} {
-		_, err := fetcher.Fetch(t.Context(), id, allowed)
+		_, err := fetcher.Fetch(t.Context(), id, allowed, notInUse)
 		require.ErrorIs(t, err, ErrDocumentHostNotAllowed, id)
 	}
 }
@@ -405,4 +411,180 @@ func TestDocumentTTL(t *testing.T) {
 	assert.Equal(t, documentMaxTTL, documentTTL(header("max-age=99999999")))
 	assert.Equal(t, documentMinTTL, documentTTL(header("no-store, max-age=3600")))
 	assert.Equal(t, documentMinTTL, documentTTL(header("max-age=abc")))
+}
+
+// After a restart no document is known. Someone who uses up the fetches of
+// the minute does not delay the clients that users have connected.
+func TestDocumentOfAConnectedClientIsFetchedAfterARestart(t *testing.T) {
+	t.Parallel()
+
+	var host *documentHost
+
+	host = newDocumentHost(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/missing/") {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		_, _ = w.Write([]byte(documentJSON(host.id(r.URL.Path))))
+	})
+
+	f := newFixture(t)
+	f.settings(func(s *portainer.Settings) { s.MCPSettings.OAuth.ClientDocumentHosts = []string{host.host} })
+
+	connected, other := host.id("/connected.json"), host.id("/other.json")
+	grant := &portainer.MCPOAuthGrant{
+		UserID: alice, ClientID: connected, Resource: testResource,
+		ExpiresAt: f.clock().Add(GrantTTL).Unix(), RefreshExpiresAt: f.clock().Add(RefreshTokenTTL).Unix(),
+	}
+	require.NoError(t, f.store.UpdateTx(func(tx dataservices.DataStoreTx) error { return tx.MCPOAuthGrant().Create(grant) }))
+
+	// A new process: the same database, nothing in memory.
+	f.service = newService(f.store, host.fetcher, f.clock)
+
+	authorize := func(clientID string) *AuthorizeError {
+		params := validParams()
+		params.ClientID = clientID
+		_, refusal := f.service.Authorize(t.Context(), f.config(), params)
+
+		return refusal
+	}
+
+	for i := range documentFetchesPerMinute {
+		require.NotNil(t, authorize(host.id(fmt.Sprintf("/missing/%d", i))))
+	}
+
+	refusal := authorize(other)
+	require.NotNil(t, refusal)
+	assert.Equal(t, ErrTooManyDocumentFetches.Error(), refusal.Description)
+
+	assert.Nil(t, authorize(connected))
+
+	hits := host.hits.Load()
+
+	assert.Nil(t, authorize(connected))
+	assert.Equal(t, hits, host.hits.Load(), "and it is known from then on")
+
+	// A grant that has ended does not count.
+	f.service = newService(f.store, newDocumentFetcher(host.fetcher.client.Transport), f.clock)
+	f.advance(RefreshTokenTTL + time.Second)
+
+	for i := range documentFetchesPerMinute {
+		require.NotNil(t, authorize(host.id(fmt.Sprintf("/missing/%d", i))))
+	}
+
+	require.NotNil(t, authorize(connected))
+}
+
+// Requests that arrive together for one document cause one fetch, and the
+// fetch does not fail for all when the first of them goes away.
+func TestDocumentFetch_together(t *testing.T) {
+	t.Parallel()
+
+	var host *documentHost
+
+	arrived, release := make(chan struct{}), make(chan struct{})
+
+	host = newDocumentHost(t, func(w http.ResponseWriter, r *http.Request) {
+		close(arrived) // a second fetch panics
+		<-release
+
+		_, _ = w.Write([]byte(documentJSON(host.id(r.URL.Path))))
+	})
+
+	ctx, leave := context.WithCancel(t.Context())
+	errs := make(chan error, 11)
+	ask := func(ctx context.Context) {
+		_, err := host.fetcher.Fetch(ctx, host.id("/client.json"), []string{host.host}, notInUse)
+		errs <- err
+	}
+
+	go ask(ctx)
+	<-arrived
+	leave()
+
+	for range 10 {
+		go ask(t.Context())
+	}
+
+	close(release)
+
+	for range 11 {
+		require.NoError(t, <-errs)
+	}
+
+	assert.EqualValues(t, 1, host.hits.Load())
+}
+
+// dnsServer answers queries for A records with the addresses in turn and the
+// last one from then on, with a lifetime of zero: a name that is rebound.
+func dnsServer(t *testing.T, answers ...string) *net.Resolver {
+	t.Helper()
+
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+
+	go func() {
+		buf := make([]byte, 1500)
+		next := 0
+
+		for {
+			n, peer, err := conn.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+
+			var message dnsmessage.Message
+			if message.Unpack(buf[:n]) != nil || len(message.Questions) != 1 {
+				continue
+			}
+
+			question := message.Questions[0]
+			message.Response, message.Additionals = true, nil
+
+			if question.Type == dnsmessage.TypeA {
+				body := &dnsmessage.AResource{A: [4]byte(net.ParseIP(answers[next]).To4())}
+				message.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: question.Name, Type: question.Type, Class: question.Class}, Body: body}}
+				next = min(next+1, len(answers)-1)
+			}
+
+			if packed, err := message.Pack(); err == nil {
+				_, _ = conn.WriteTo(packed, peer)
+			}
+		}
+	}()
+
+	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "udp", conn.LocalAddr().String())
+	}}
+}
+
+// DNS rebinding with a name: whatever it resolved to before, the address that
+// is dialled is the one that was checked, and an internal one is not dialled.
+func TestPublicDialer_reboundName(t *testing.T) {
+	t.Parallel()
+
+	var dialled []string
+
+	errDialled := errors.New("dialled")
+	dialer := &publicDialer{
+		resolver: dnsServer(t, "93.184.215.14", "127.0.0.1", "169.254.169.254", "10.0.0.5"),
+		dial: func(_ context.Context, _, address string) (net.Conn, error) {
+			dialled = append(dialled, address)
+
+			return nil, errDialled
+		},
+	}
+
+	_, err := dialer.DialContext(t.Context(), "tcp", "rebound.example.:443")
+	require.ErrorIs(t, err, errDialled)
+
+	for range 3 {
+		_, err = dialer.DialContext(t.Context(), "tcp", "rebound.example.:443")
+		require.ErrorIs(t, err, errAddressNotAllowed)
+	}
+
+	assert.Equal(t, []string{"93.184.215.14:443"}, dialled, "by address: the name is not resolved a second time")
 }

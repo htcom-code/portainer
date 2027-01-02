@@ -3,9 +3,17 @@ package settings
 import (
 	"net/http"
 
+	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/http/security"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/response"
 )
+
+type settingsInspectResponse struct {
+	*portainer.Settings
+	// UndeclaredProxy is true when this request came through a reverse proxy that is not listed in --trusted-proxies: every client behind it has the address of the proxy, and they share the limits that are counted per address
+	UndeclaredProxy bool `json:"UndeclaredProxy" example:"false"`
+}
 
 // @id SettingsInspect
 // @summary Retrieve Portainer settings
@@ -15,7 +23,7 @@ import (
 // @security ApiKeyAuth
 // @security jwt
 // @produce json
-// @success 200 {object} portainer.Settings "Success"
+// @success 200 {object} settingsInspectResponse "Success"
 // @failure 500 "Server error"
 // @router /settings [get]
 func (handler *Handler) settingsInspect(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -25,5 +33,8 @@ func (handler *Handler) settingsInspect(w http.ResponseWriter, r *http.Request) 
 	}
 
 	hideFields(settings)
-	return response.JSON(w, settings)
+	return response.JSON(w, settingsInspectResponse{
+		Settings:        settings,
+		UndeclaredProxy: security.IsForwardedByUndeclaredProxy(r, handler.TrustedProxies),
+	})
 }

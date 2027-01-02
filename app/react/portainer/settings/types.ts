@@ -211,6 +211,8 @@ export interface Settings {
   RecordActivityValues?: boolean;
   /** Refuses webhook calls from public addresses */
   WebhooksFromPrivateNetworksOnly?: boolean;
+  /** This page was requested through a reverse proxy that is not in --trusted-proxies */
+  UndeclaredProxy?: boolean;
   /** Exposes the Model Context Protocol endpoint at /api/mcp */
   EnableMCPServer?: boolean;
   MCPSettings?: McpSettings;

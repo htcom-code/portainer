@@ -1,6 +1,7 @@
 package mcpoauth
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/portainer/portainer/pkg/libhttp/ssrf"
 
 	"github.com/segmentio/encoding/json"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -71,6 +73,10 @@ type DocumentFetcher struct {
 	// checkURL is replaced in tests, which serve documents from a loopback
 	// address on a port of their own.
 	checkURL func(*url.URL) error
+
+	// flights makes callers that ask for the same document at the same time
+	// wait for one fetch.
+	flights singleflight.Group
 
 	mu       sync.Mutex
 	valid    map[string]validDocument
@@ -163,7 +169,15 @@ func checkDocumentURL(u *url.URL) error {
 }
 
 // Fetch returns the client a client ID metadata document describes.
-func (f *DocumentFetcher) Fetch(ctx context.Context, clientID string, allowedHosts []string) (*Client, error) {
+//
+// inUse tells whether a user has connected the client. It is only asked when
+// the document is not known and the fetches of the minute are used up: after
+// a restart nothing is known, and anyone could keep the clients that are in
+// use from signing in by using them up. Such a client is fetched regardless of
+// the limit. That stays bounded, because users decide which clients are in
+// use, one document is fetched once at a time, and the result, a failure
+// included, is remembered.
+func (f *DocumentFetcher) Fetch(ctx context.Context, clientID string, allowedHosts []string, inUse func() bool) (*Client, error) {
 	if len(clientID) > maxClientIDLen {
 		return nil, ErrUnknownClient
 	}
@@ -183,43 +197,89 @@ func (f *DocumentFetcher) Fetch(ctx context.Context, clientID string, allowedHos
 		return nil, ErrDocumentHostNotAllowed
 	}
 
+	if client, known, err := f.lookup(clientID); known {
+		return client, err
+	}
+
+	// The fetch serves everyone who waits for it, so it does not end with the
+	// request of the one who came first; it has a deadline of its own.
+	ctx = context.WithoutCancel(ctx)
+
+	client, err, _ := f.flights.Do(clientID, func() (any, error) {
+		return f.fetchAndRemember(ctx, clientID, inUse)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return client.(*Client), nil
+}
+
+// lookup answers from memory: a document that needs no fetch now, or a
+// failure that is too recent to try again.
+func (f *DocumentFetcher) lookup(clientID string) (client *Client, known bool, err error) {
 	now := f.now()
 
 	f.mu.Lock()
+	defer f.mu.Unlock()
 
-	known, isKnown := f.valid[clientID]
-	isKnown = isKnown && known.usable(now)
-
-	if isKnown && (now.Before(known.fresh) || now.Before(known.retry)) {
-		f.mu.Unlock()
-
-		return known.client, nil
+	document := f.valid[clientID]
+	if document.usable(now) && (now.Before(document.fresh) || now.Before(document.retry)) {
+		return document.client, true, nil
 	}
 
 	if failure, ok := f.failures[clientID]; ok && failure.expires.After(now) {
-		f.mu.Unlock()
-
-		return nil, failure.err
+		return nil, true, failure.err
 	}
+
+	return nil, false, nil
+}
+
+// takeFetch takes one fetch from the budget of the minute.
+func (f *DocumentFetcher) takeFetch() bool {
+	now := f.now()
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
 
 	if now.Sub(f.windowStart) >= time.Minute {
 		f.windowStart, f.fetches = now, 0
 	}
 
 	if f.fetches >= documentFetchesPerMinute {
-		f.mu.Unlock()
+		return false
+	}
 
+	f.fetches++
+
+	return true
+}
+
+func (f *DocumentFetcher) fetchAndRemember(ctx context.Context, clientID string, inUse func() bool) (*Client, error) {
+	// A fetch that ended after this caller looked may have answered already.
+	if client, known, err := f.lookup(clientID); known {
+		return client, err
+	}
+
+	now := f.now()
+
+	f.mu.Lock()
+	known := f.valid[clientID]
+	f.mu.Unlock()
+
+	isKnown := known.usable(now)
+
+	if !f.takeFetch() {
 		// The limit is shared by everyone and anyone can use it up. A client
 		// whose document was accepted before is not kept out by that.
 		if isKnown {
 			return known.client, nil
 		}
 
-		return nil, ErrTooManyDocumentFetches
+		if !inUse() {
+			return nil, ErrTooManyDocumentFetches
+		}
 	}
-
-	f.fetches++
-	f.mu.Unlock()
 
 	client, ttl, err := f.fetch(ctx, clientID)
 
@@ -385,7 +445,9 @@ func documentTTL(header http.Header) time.Duration {
 // publicDialer resolves a name and connects to the first of its addresses
 // that is public. The decision is made on the address that is dialled.
 type publicDialer struct {
-	dial func(ctx context.Context, network, address string) (net.Conn, error)
+	// resolver is replaced in tests; nil is the resolver of the system.
+	resolver *net.Resolver
+	dial     func(ctx context.Context, network, address string) (net.Conn, error)
 }
 
 func (d *publicDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
@@ -394,7 +456,7 @@ func (d *publicDialer) DialContext(ctx context.Context, network, address string)
 		return nil, err
 	}
 
-	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	addresses, err := cmp.Or(d.resolver, net.DefaultResolver).LookupIPAddr(ctx, host)
 	if err != nil {
 		return nil, err
 	}
