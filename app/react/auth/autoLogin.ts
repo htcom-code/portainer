@@ -13,9 +13,10 @@ import { completesHere } from './loginAddress';
  *  - the user logged out in this tab: sending them straight back in would undo the logout;
  *  - an automatic attempt was already made in this tab and did not end in a session: the provider
  *    returned an error, the account was refused, the user came back... Trying again would loop;
- *  - an automatic sign-in succeeded moments ago and the user is back here without a session: the session
- *    does not hold in this browser (its cookie is not coming back), and signing in again would go round
- *    in circles through the provider;
+ *  - an automatic sign-in succeeded moments ago and the user is back here without a session. Either the
+ *    session never held in this browser (its cookie is not coming back), and signing in again would go
+ *    round in circles through the provider; or it worked and was lost soon after, for instance because
+ *    the session at the gateway ended. The second case is retried once;
  *  - several automatic sign-ins were made in this tab within a few minutes, however long each session
  *    lasted: something keeps ending the session (a request that is answered 401 every time), and every
  *    round costs the login rate limit of the server, which bans an address for an hour;
@@ -32,14 +33,27 @@ import { completesHere } from './loginAddress';
 const ATTEMPTED_KEY = 'portainer.OAUTH_AUTO_LOGIN_ATTEMPTED';
 const LOGGED_OUT_KEY = 'portainer.OAUTH_AUTO_LOGIN_LOGGED_OUT';
 const SUCCEEDED_KEY = 'portainer.OAUTH_AUTO_LOGIN_SUCCEEDED_AT';
+const WORKED_KEY = 'portainer.OAUTH_AUTO_LOGIN_SESSION_WORKED';
 const HISTORY_KEY = 'portainer.OAUTH_AUTO_LOGIN_HISTORY';
 
-const MARKER_KEYS = [ATTEMPTED_KEY, LOGGED_OUT_KEY, SUCCEEDED_KEY, HISTORY_KEY];
+const MARKER_KEYS = [
+  ATTEMPTED_KEY,
+  LOGGED_OUT_KEY,
+  SUCCEEDED_KEY,
+  WORKED_KEY,
+  HISTORY_KEY,
+];
 
 /** At most this many automatic sign-ins in one tab... */
 export const MAX_AUTO_LOGINS = 3;
 /** ...within this time */
 export const AUTO_LOGIN_WINDOW_MS = 5 * 60 * 1000;
+
+/**
+ * A session that worked but was lost within MIN_SESSION_MS is renewed automatically only while fewer
+ * sign-ins than this were made within the window: the first one, and one retry
+ */
+const MAX_SHORT_SESSIONS = 2;
 
 /** A session opened automatically is expected to last longer than this */
 const MIN_SESSION_MS = 60 * 1000;
@@ -80,7 +94,7 @@ export function autoLoginProvider({
     return undefined;
   }
 
-  if (sessionDidNotHold(now) || tooManyAutoLogins(now)) {
+  if (shortSessionStops(now) || tooManyAutoLogins(now)) {
     return undefined;
   }
 
@@ -150,7 +164,46 @@ export function autoLoginGaveUp(now = Date.now()) {
     return false;
   }
 
-  return sessionDidNotHold(now) || tooManyAutoLogins(now);
+  return shortSessionStops(now) || tooManyAutoLogins(now);
+}
+
+/**
+ * Whether a session that ended moments after an automatic sign-in keeps the tab from signing in again.
+ * One that never worked always does. One that worked is renewed once, so that the user returns to the
+ * page; when that one is lost as quickly, something keeps ending the sessions.
+ */
+function shortSessionStops(now = Date.now()) {
+  if (!sessionDidNotHold(now)) {
+    return false;
+  }
+
+  return (
+    !automaticSessionWorked() ||
+    autoLoginHistory(now).length >= MAX_SHORT_SESSIONS
+  );
+}
+
+/**
+ * Call when a page that was just loaded finds a session: the browser does send the session back. Only
+ * recorded for a session that was opened automatically.
+ */
+export function markSessionWorked() {
+  try {
+    if (window.sessionStorage.getItem(SUCCEEDED_KEY) !== null) {
+      window.sessionStorage.setItem(WORKED_KEY, '1');
+    }
+  } catch {
+    // no storage: automatic sign-in is off anyway
+  }
+}
+
+/** Whether the last session opened automatically was accepted by the server on a later page load */
+export function automaticSessionWorked() {
+  try {
+    return window.sessionStorage.getItem(WORKED_KEY) !== null;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -203,6 +256,8 @@ export function resetAutoLogin() {
       window.sessionStorage.removeItem(SUCCEEDED_KEY);
     }
 
+    // whether the new session works is not known yet
+    window.sessionStorage.removeItem(WORKED_KEY);
     window.sessionStorage.removeItem(ATTEMPTED_KEY);
     window.sessionStorage.removeItem(LOGGED_OUT_KEY);
   } catch {

@@ -2,6 +2,8 @@ import { vi } from 'vitest';
 
 import { clearLoginMethod, LoginMethod, setLoginMethod, setLoginOAuthProvider } from '@/react/auth/loginMethod';
 
+import { suppressConsoleLogs } from '@/setup-tests/suppress-console';
+
 import LogoutController from './logoutController';
 
 vi.mock('angular', () => ({
@@ -128,6 +130,18 @@ describe('LogoutController', () => {
       expect(window.sessionStorage.getItem('portainer.OAUTH_AUTO_LOGIN_LOGGED_OUT')).toBeNull();
       expect(localStorage.getItem('portainer.RETURN_URL')).toBe(JSON.stringify('#!/users'));
     });
+  });
+
+  it('should go on to the login page when the server refuses to give the settings', async () => {
+    const { controller, $state, $window } = buildController({ userId: 2, loginMethod: LoginMethod.OAuth, transitionParams: {} });
+    controller.SettingsService.publicSettings = vi.fn().mockRejectedValue({ msg: 'refused', err: { status: 401 } });
+    const restoreConsole = suppressConsoleLogs();
+
+    await controller.logoutAsync();
+    restoreConsole();
+
+    expect($state.go).toHaveBeenCalledWith('portainer.auth', { reload: true });
+    expect($window.location.href).toBe('');
   });
 
   it('should keep the user out after a logout they asked for', async () => {

@@ -220,6 +220,21 @@ describe('onInit', () => {
     expect(controller.state.showStandardLogin).toBe(true);
   });
 
+  it.each([
+    [{ msg: 'Unable to retrieve application settings', err: { status: 401 } }, /The server refused the request/],
+    [{ msg: 'Unable to retrieve application settings', err: { status: 403 } }, /The server refused the request/],
+    [{ msg: 'Unable to retrieve application settings', err: { status: 502 } }, /did not answer as expected/],
+    [new Error('Network Error'), /did not answer as expected/],
+  ])('says so instead of waiting for ever when the settings cannot be read: %o', async (error, message) => {
+    const { controller } = buildLoginController({ settings: {} });
+    controller.SettingsService.publicSettings = vi.fn().mockRejectedValue(error);
+
+    await controller.onInit();
+
+    expect(controller.state.loginInProgress).toBe(false);
+    expect(controller.state.AuthenticationError).toMatch(message);
+  });
+
   it('shows only the form with internal authentication', async () => {
     const { controller } = buildLoginController({ settings: { AuthenticationMethod: 1, OAuthProviders: [] } });
 

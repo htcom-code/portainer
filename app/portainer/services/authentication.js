@@ -1,6 +1,6 @@
 import { hasAuthorizations as useUserHasAuthorization } from '@/react/hooks/useUser';
 import { clearLoginMethod, clearLoginOAuthProvider, LoginMethod, setLoginMethod } from '@/react/auth/loginMethod';
-import { keepAutoLoginMarkers, resetAutoLogin } from '@/react/auth/autoLogin';
+import { keepAutoLoginMarkers, markSessionWorked, resetAutoLogin } from '@/react/auth/autoLogin';
 import { getCurrentUser } from '../users/queries/useLoadCurrentUser';
 import * as userHelpers from '../users/user.helpers';
 import { clear as clearSessionStorage } from './session-storage';
@@ -46,6 +46,7 @@ angular.module('portainer.app').factory('Authentication', [
         }
         await tryAutoLoginExtension();
         await loadUserData();
+        markSessionWorked();
         return true;
       } catch (error) {
         return tryAutoLoginExtension();

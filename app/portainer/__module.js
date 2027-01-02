@@ -52,6 +52,14 @@ angular
                 return Promise.reject('Unauthenticated');
               }
             } catch (err) {
+              // The logout and the login screen work without the settings and say what is wrong. Refusing
+              // them here would leave the page on "Loading Portainer" when the server refuses every request.
+              // The login loads the settings again.
+              if (!isTransitionRequiresAuthentication($state.transition)) {
+                appState.loading = false;
+                return;
+              }
+
               Notifications.error('Failure', err, 'Unable to retrieve application settings');
               throw err;
             }

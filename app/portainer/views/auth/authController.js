@@ -4,7 +4,7 @@ import { dispatchCacheRefreshEvent } from '@/portainer/services/http-request.hel
 import { isSameDocumentUrl, isValidReturnUrl } from '@/portainer/helpers/url-utils';
 import { storeReturnUrl, getReturnUrl, cleanReturnUrl } from '@/react/portainer/helpers/returnUrl';
 import { setLoginOAuthProvider } from '@/react/auth/loginMethod';
-import { autoLoginGaveUp, autoLoginProvider, markAutoLoginAttempted } from '@/react/auth/autoLogin';
+import { autoLoginGaveUp, autoLoginProvider, automaticSessionWorked, markAutoLoginAttempted } from '@/react/auth/autoLogin';
 
 const NO_RETURN_STATES = ['portainer.logout', 'portainer.auth', 'portainer.init'];
 
@@ -31,6 +31,14 @@ export function routeParts(route) {
   });
 
   return { path, search, hash };
+}
+
+// The services wrap the error of the request: { msg, err }
+function isRefused(error) {
+  const cause = error?.err || error;
+  const status = cause?.status || cause?.response?.status;
+
+  return status === 401 || status === 403;
 }
 
 class AuthenticationController {
@@ -341,15 +349,22 @@ class AuthenticationController {
       // Automatic sign-in is held back because the sessions it opens do not last: say why nothing happens
       const hasAutoLogin = this.state.OAuthProviders.some((p) => p.AutoLogin);
       if (!error && !this.Authentication.isAuthenticated() && this.state.showOAuthLogin && hasAutoLogin && autoLoginGaveUp()) {
-        this.state.AuthenticationError =
-          'You were signed in automatically, but the session did not last, so automatic sign-in has stopped in this tab. If it happens to everyone, the public URL of Portainer may be wrong: an administrator can check it from the address of Portainer itself. You can still sign in below.';
+        // A session that worked and ended is not a sign of a wrong public URL: the browser did send it back
+        this.state.AuthenticationError = automaticSessionWorked()
+          ? 'You were signed in automatically more than once, but each session ended soon after, so automatic sign-in has stopped in this tab. A gateway in front of Portainer may be refusing its requests. You can still sign in below.'
+          : 'You were signed in automatically, but the session did not last, so automatic sign-in has stopped in this tab. If it happens to everyone, the public URL of Portainer may be wrong: an administrator can check it from the address of Portainer itself. You can still sign in below.';
       }
 
       this.state.loginInProgress = false;
 
       await this.authEnabledFlowAsync();
     } catch (err) {
-      this.Notifications.error('Failure', err, 'Unable to retrieve public settings');
+      // Without the settings there is nothing to sign in with. Say so on the screen: the notification is
+      // gone after a few seconds, and the spinner alone would look like a login that never ends.
+      this.error(err, 'Unable to retrieve public settings');
+      this.state.AuthenticationError = isRefused(err)
+        ? 'The server refused the request. If you reach Portainer through a gateway, your session there may have ended. Reload the page to try again.'
+        : 'Portainer did not answer as expected. Reload the page to try again.';
     }
   }
 

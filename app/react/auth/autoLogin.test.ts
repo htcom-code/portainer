@@ -9,12 +9,14 @@ import {
   AUTO_LOGIN_WINDOW_MS,
   autoLoginGaveUp,
   autoLoginProvider,
+  automaticSessionWorked,
   keepAutoLoginMarkers,
   MAX_AUTO_LOGINS,
   tooManyAutoLogins,
   isAutoLoginSkipped,
   markAutoLoginAttempted,
   markLoggedOut,
+  markSessionWorked,
   resetAutoLogin,
   sessionDidNotHold,
 } from './autoLogin';
@@ -154,6 +156,55 @@ describe('autoLoginProvider', () => {
     // ...and the login screen again a moment later, without a session
     expect(sessionDidNotHold()).toBe(true);
     expect(autoLoginProvider({ oauthActive: true, providers })).toBeUndefined();
+  });
+});
+
+describe('a session opened automatically that worked and is lost at once', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+  });
+
+  function signInAutomatically() {
+    markAutoLoginAttempted();
+    resetAutoLogin();
+  }
+
+  it('is renewed once, then automatic sign-in stops', () => {
+    signInAutomatically();
+    markSessionWorked();
+
+    expect(autoLoginGaveUp()).toBe(false);
+    expect(autoLoginProvider({ oauthActive: true, providers })).toBe(gateway);
+
+    signInAutomatically();
+    markSessionWorked();
+
+    expect(autoLoginGaveUp()).toBe(true);
+    expect(autoLoginProvider({ oauthActive: true, providers })).toBeUndefined();
+  });
+
+  it('is not renewed when the retry opens a session that does not work', () => {
+    signInAutomatically();
+    markSessionWorked();
+    signInAutomatically();
+
+    expect(automaticSessionWorked()).toBe(false);
+    expect(autoLoginProvider({ oauthActive: true, providers })).toBeUndefined();
+  });
+
+  it('keeps what it knows when the session storage is emptied', () => {
+    signInAutomatically();
+    markSessionWorked();
+    keepAutoLoginMarkers(() => window.sessionStorage.clear());
+
+    expect(automaticSessionWorked()).toBe(true);
+  });
+
+  it('records nothing for a session that was opened by hand', () => {
+    resetAutoLogin();
+    markSessionWorked();
+
+    expect(automaticSessionWorked()).toBe(false);
   });
 });
 
