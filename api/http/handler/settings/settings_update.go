@@ -299,6 +299,8 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 		return nil, httperror.InternalServerError("Unable to retrieve the settings from the database", err)
 	}
 
+	mcpOAuthBefore := mcpoauth.ConfigFromSettings(settings)
+
 	if payload.AuthenticationMethod != nil {
 		settings.AuthenticationMethod = portainer.AuthenticationMethod(*payload.AuthenticationMethod)
 	}
@@ -383,20 +385,8 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 	}
 
 	if payload.PublicURL != nil {
-		previous := settings.PublicURL
-
 		// validated with the payload
 		settings.PublicURL, _ = publicurl.Normalize(*payload.PublicURL)
-
-		// The applications connected to the MCP endpoint were given access
-		// to the endpoint at its address. With another address their tokens
-		// are refused; they are removed as well, so that going back to an
-		// earlier address does not bring back access that was meant to end.
-		if settings.PublicURL != previous {
-			if err := tx.MCPOAuthGrant().DeleteAll(); err != nil {
-				return nil, httperror.InternalServerError("Unable to disconnect the applications connected to the MCP endpoint", err)
-			}
-		}
 	}
 
 	if payload.InternalAuthPolicy != nil {
@@ -450,6 +440,16 @@ func (handler *Handler) updateSettings(tx dataservices.DataStoreTx, payload sett
 	changesOAuth := payload.MCPSettings != nil && payload.MCPSettings.OAuth != nil
 	if (payload.PublicURL != nil || changesOAuth) && settings.MCPSettings.OAuth.Enabled && !mcpoauth.UsablePublicURL(settings.PublicURL) {
 		return nil, httperror.BadRequest("OAuth sign-in to the MCP endpoint needs a public URL that starts with https://", errMCPOAuthNeedsPublicURL)
+	}
+
+	// The applications connected to the MCP endpoint were given access to the
+	// endpoint at its address, as clients that were accepted then. What the
+	// change takes back is removed, so that undoing it later does not bring
+	// back access that was meant to end.
+	if payload.PublicURL != nil || changesOAuth {
+		if err := mcpoauth.ApplyWithdrawals(tx, mcpOAuthBefore, settings); err != nil {
+			return nil, httperror.InternalServerError("Unable to disconnect the applications connected to the MCP endpoint", err)
+		}
 	}
 
 	if payload.SnapshotInterval != nil && *payload.SnapshotInterval != settings.SnapshotInterval {

@@ -225,6 +225,7 @@ func (s *Service) Authorize(ctx context.Context, cfg Config, params AuthorizePar
 		CodeChallenge: params.CodeChallenge,
 		Write:         write,
 		Resource:      cfg.Resource,
+		Epoch:         cfg.Epoch,
 		ExpiresAt:     s.now().Add(RequestTTL),
 	})
 	if err != nil {
@@ -328,7 +329,7 @@ func (s *Service) OpenRequest(sealed string, userID portainer.UserID) (*ConsentV
 		return nil, err
 	}
 
-	if request.Resource != cfg.Resource {
+	if !cfg.stillValid(request) {
 		return nil, ErrInvalidRequest
 	}
 
@@ -364,7 +365,7 @@ func (s *Service) Decide(sealed string, userID portainer.UserID, approve, write 
 		return "", err
 	}
 
-	if request.Resource != cfg.Resource {
+	if !cfg.stillValid(request) {
 		return "", ErrInvalidRequest
 	}
 
@@ -488,7 +489,7 @@ func (s *Service) ExchangeCode(clientID, code, redirectURI, verifier string, res
 			return err
 		}
 
-		if !cfg.Enabled || cfg.Resource != issued.request.Resource {
+		if !cfg.Enabled || !cfg.stillValid(issued.request) {
 			refusal = invalidGrant("The code is not valid anymore.")
 
 			return nil

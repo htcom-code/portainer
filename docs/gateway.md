@@ -530,7 +530,9 @@ Notes:
 - Changing the public URL disconnects every application: its access was given for the old address of the
   MCP endpoint. Going back to the old address does not bring it back; users connect again.
 - Removing a registered client, or a host from the list of client documents, ends the use of the
-  applications that were connected through it, at their next request.
+  applications that were connected through it, at their next request. Registering the client or allowing
+  the host again does not bring them back; users connect again. Connections that users are confirming at
+  the moment of such a change, or when a redirect URI is removed, have to be started again as well.
 - Disconnecting an application stops its next request. A tool call that is already running is not
   interrupted and may finish (a call runs for at most 120 seconds).
 - If a refresh token is copied, the copy is noticed when both holders have used it: the application is

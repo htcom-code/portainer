@@ -190,5 +190,49 @@ describe('mcp-oauth-settings', () => {
       expect(changes[1]).not.toMatch(/claude\.ai/);
       expect(changes[2]).toMatch(/^Registered clients: b /);
     });
+
+    it('names the redirect URIs added to a registered client', () => {
+      const changes = riskyOAuthChanges(before, {
+        ...before,
+        clients: [
+          {
+            id: ' a ',
+            name: 'Renamed',
+            redirectUris: 'http://localhost/cb\nhttps://new.example/cb',
+          },
+        ],
+      });
+
+      expect(changes).toHaveLength(1);
+      expect(changes[0]).toMatch(/^Redirect URIs of a:.*new\.example\/cb/);
+      expect(changes[0]).not.toMatch(/localhost/);
+    });
+
+    it('asks nothing when redirect URIs are removed or reordered', () => {
+      const two = {
+        ...before,
+        clients: [
+          {
+            id: 'a',
+            name: 'A',
+            redirectUris: 'http://localhost/cb\nhttps://b/',
+          },
+        ],
+      };
+
+      expect(riskyOAuthChanges(two, before)).toEqual([]);
+      expect(
+        riskyOAuthChanges(two, {
+          ...two,
+          clients: [
+            {
+              id: 'a',
+              name: 'A',
+              redirectUris: 'https://b/\nhttp://localhost/cb',
+            },
+          ],
+        })
+      ).toEqual([]);
+    });
   });
 });

@@ -46,6 +46,7 @@ type PendingRequest struct {
 	CodeChallenge string    `json:"p"`
 	Write         bool      `json:"w,omitempty"`
 	Resource      string    `json:"a"`
+	Epoch         int       `json:"g,omitempty"`
 	ExpiresAt     time.Time `json:"e"`
 }
 

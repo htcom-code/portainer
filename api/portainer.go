@@ -1433,6 +1433,12 @@ type (
 		// clients without a metadata document and for instances that cannot
 		// reach the internet.
 		Clients []MCPOAuthClient `json:"Clients"`
+		// Epoch is raised when something is withdrawn that an authorization
+		// in progress may rest on: the public URL, a client, one of its
+		// redirect URIs or a document host. What was started under an earlier
+		// epoch is not completed. It is kept by the server and not part of
+		// the API.
+		Epoch int `json:"Epoch,omitempty" swaggerignore:"true"`
 	}
 
 	// MCPOAuthClient is a public OAuth client registered by an administrator.

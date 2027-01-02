@@ -69,6 +69,9 @@ type Config struct {
 	DocumentHosts []string
 	// Clients are the clients registered by an administrator.
 	Clients []portainer.MCPOAuthClient
+	// Epoch tells authorizations that were started before something they may
+	// rest on was withdrawn from those started since.
+	Epoch int
 }
 
 // ConfigFromSettings derives the configuration from the settings.
@@ -88,6 +91,7 @@ func ConfigFromSettings(settings *portainer.Settings) Config {
 		AllowWrites:   settings.MCPSettings.AllowWrites,
 		DocumentHosts: hosts,
 		Clients:       oauth.Clients,
+		Epoch:         oauth.Epoch,
 	}
 }
 
@@ -149,6 +153,14 @@ func (c Config) acceptsClient(clientID string) bool {
 	u, err := url.Parse(clientID)
 
 	return err == nil && slices.Contains(c.DocumentHosts, strings.ToLower(u.Hostname()))
+}
+
+// stillValid tells whether an authorization request, or the code it led to,
+// can still be completed: it was made for the address the endpoint has now and
+// for a client that is accepted, and nothing it may rest on was withdrawn
+// since, not even if it was put back.
+func (c Config) stillValid(request PendingRequest) bool {
+	return request.Resource == c.Resource && request.Epoch == c.Epoch && c.acceptsClient(request.ClientID)
 }
 
 // isLoopbackRedirect tells whether a redirect URI returns to the computer
