@@ -313,6 +313,8 @@ Notes:
   (Portainer cannot tell whose 401 it was), and the user signs in to Portainer again, automatically when
   automatic sign-in is on. If API calls were redirected to the login page instead, the page would only
   show "Network Error" until it is reloaded by hand.
+- If the gateway keeps serving the pages but answers every API call with 401, the login screen says that
+  the server refused the request. A reload recovers once the gateway accepts the calls again.
 - The Edge tunnel server (port 8000 by default) is not HTTP and is not published by these rules. Publish it
   as a TCP stream, or let agents reach it directly.
 
@@ -570,9 +572,11 @@ internal login policy:
   this place: a parameter after the `#` is lost when the gateway shows its own login first;
 - after a logout the user asked for, in the same browser tab;
 - after one automatic attempt that did not open a session (the provider returned an error, the account was
-  refused), when a session that was just opened automatically is gone at once, and after three automatic
-  sign-ins in the same tab within five minutes, so that a failure never loops. The screen then says that
-  automatic sign-in has stopped in that tab.
+  refused), when the browser never sends back a session that was just opened automatically, when two
+  sessions opened automatically were each lost within a minute, and after three automatic sign-ins in the
+  same tab within five minutes, so that a failure never loops. The screen then says that automatic
+  sign-in has stopped in that tab. A single session that worked and is lost within a minute is renewed
+  automatically.
 
 A session that expires is renewed without a question while the session at the provider is alive: the
 login screen signs in again and returns to the page that was displayed. This is what automatic sign-in

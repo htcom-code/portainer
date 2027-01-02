@@ -53,6 +53,8 @@ function newWorld({ authenticationMethod = 1, providers = [] } = {}) {
   return {
     // the server
     session: false,
+    // a gateway serves the pages but answers every API call with 401
+    refusing: false,
     logins: 0,
     logouts: 0,
     settings: { AuthenticationMethod: authenticationMethod, OAuthProviders: providers, InternalAuthPolicy: 'everyone' },
@@ -78,7 +80,7 @@ function loadPage() {
   // The server behind the real Authentication service
   server.getCurrentUser = async () => {
     await Promise.resolve();
-    if (!world.session) {
+    if (!world.session || world.refusing) {
       // answered 401: the response interceptor is where the application decides to leave
       leaveForLogin(reload);
       throw new Error('401');
@@ -158,7 +160,14 @@ function loadPage() {
   const StateManager = { initialize: async () => {}, getState: () => ({ application: { logo: 'logo' } }), clean: () => {} };
   const EndpointProvider = { clean: () => {}, currentEndpoint: () => undefined, endpointID: () => undefined };
   const ThemeManager = { autoTheme: () => {}, setTheme: () => {} };
-  const SettingsService = { publicSettings: async () => world.settings };
+  const SettingsService = {
+    publicSettings: async () => {
+      if (world.refusing) {
+        throw { msg: 'Unable to retrieve application settings', err: { status: 401 } };
+      }
+      return world.settings;
+    },
+  };
   const UserService = { administratorExists: async () => true };
   const Notifications = { error: vi.fn(), success: vi.fn() };
   const $async = (fn, ...args) => fn(...args);
@@ -589,6 +598,74 @@ describe('a 401 that does not come from Portainer', () => {
     expect(world.leftFor.length).toBeLessThanOrEqual(2);
     expect(currentState()).toBe('portainer.auth');
     expect(page.auth.state.AuthenticationError).toMatch(/automatic sign-in has stopped/);
+  });
+});
+
+describe('a gateway that answers every API call with 401', () => {
+  it('ends on the login screen with a message, without a loop, and recovers with a reload', async () => {
+    world = newWorld({ authenticationMethod: 3, providers: [{ ...PROVIDER, AutoLogin: true }] });
+    world.session = true;
+    await open('/#!/users');
+
+    world.refusing = true;
+    leaveForLogin(page.reload);
+    await follow();
+
+    expect(currentState()).toBe('portainer.auth');
+    expect(page.auth.state.loginInProgress).toBe(false);
+    expect(page.auth.state.AuthenticationError).toMatch(/The server refused the request/);
+    expect(world.leftFor).toEqual([]);
+    expect(world.reloads).toBe(1);
+
+    // a reload while it still refuses shows the same
+    page.reload();
+    await follow();
+    expect(page.auth.state.AuthenticationError).toMatch(/The server refused the request/);
+
+    // the gateway accepts requests again; the session of Portainer is still valid
+    world.refusing = false;
+    page.reload();
+    await follow();
+
+    expect(currentState()).toBe('portainer.users');
+    expect(world.leftFor).toEqual([]);
+  });
+});
+
+describe('a session that worked and is lost within a minute of an automatic sign-in', () => {
+  it('is renewed once without a question, and the user returns to the page', async () => {
+    world = newWorld({ authenticationMethod: 3, providers: [{ ...PROVIDER, AutoLogin: true }] });
+    await open('/#!/users');
+    await returnFromProvider();
+    expect(currentState()).toBe('portainer.users');
+
+    await loseSession();
+    expect(world.leftFor).toHaveLength(2);
+
+    await returnFromProvider();
+    expect(currentState()).toBe('portainer.users');
+    expect(world.leftFor).toHaveLength(2);
+
+    // lost as quickly again: it stops there, and does not blame the public URL
+    await loseSession();
+    expect(world.leftFor).toHaveLength(2);
+    expect(currentState()).toBe('portainer.auth');
+    expect(page.auth.state.AuthenticationError).toMatch(/each session ended soon after/);
+    expect(page.auth.state.AuthenticationError).not.toMatch(/public URL/);
+  });
+
+  it('does not retry a session the browser never sent back', async () => {
+    world = newWorld({ authenticationMethod: 3, providers: [{ ...PROVIDER, AutoLogin: true }] });
+    await open('/#!/users');
+
+    // the login succeeds, but its cookie does not come back with the next request
+    const { markAutoLoginAttempted, resetAutoLogin } = await import('@/react/auth/autoLogin');
+    markAutoLoginAttempted();
+    resetAutoLogin();
+    await open('/#!/users');
+
+    expect(world.leftFor).toHaveLength(1);
+    expect(page.auth.state.AuthenticationError).toMatch(/the public URL of Portainer may be wrong/);
   });
 });
 

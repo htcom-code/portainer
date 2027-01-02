@@ -31,7 +31,7 @@ class LogoutController {
    */
   async logoutAsync() {
     const { error, explicit } = this.$transition$.params();
-    const settings = await this.SettingsService.publicSettings();
+    const settings = await this.publicSettings();
     const isPasswordSession = this.isPasswordSession();
     const oauthLogoutURI = this.oauthLogoutURI(settings);
 
@@ -57,6 +57,19 @@ class LogoutController {
       } else {
         this.$state.go('portainer.auth', { reload: true });
       }
+    }
+  }
+
+  // The settings only name the logout URL of the provider. When the server refuses to give them (a gateway
+  // that answers every request with 401, for instance), leaving must go on without them: stopping here
+  // kept the user on "Logout in progress". The login screen that follows says what is wrong.
+  async publicSettings() {
+    try {
+      return await this.SettingsService.publicSettings();
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error('Unable to retrieve public settings during logout', err);
+      return {};
     }
   }
 
