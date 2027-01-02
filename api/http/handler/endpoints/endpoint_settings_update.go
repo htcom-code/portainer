@@ -1,9 +1,15 @@
 package endpoints
 
 import (
+	"cmp"
+	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/audit"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
@@ -30,6 +36,8 @@ type endpointSettingsUpdatePayload struct {
 	AllowSecurityOptForRegularUsers *bool `json:"allowSecurityOptForRegularUsers" example:"true"`
 	// Whether host management features are enabled
 	EnableHostManagementFeatures *bool `json:"enableHostManagementFeatures" example:"true"`
+	// Which images may be started, by administrators too. The policy stays as it is when this is omitted
+	ImagePolicy *portainer.ImagePolicy `json:"imagePolicy"`
 
 	EnableGPUManagement *bool `json:"enableGPUManagement" example:"false"`
 
@@ -117,6 +125,19 @@ func (handler *Handler) endpointSettingsUpdate(w http.ResponseWriter, r *http.Re
 		securitySettings.AllowSecurityOptForRegularUsers = *payload.AllowSecurityOptForRegularUsers
 	}
 
+	policyChanged := false
+	if payload.ImagePolicy != nil {
+		policy, err := imagepolicy.Normalize(*payload.ImagePolicy)
+		if err != nil {
+			return httperror.BadRequest("Invalid image policy", err)
+		}
+
+		policyChanged = imagepolicy.IsOn(policy) != imagepolicy.IsOn(securitySettings.ImagePolicy) ||
+			imagepolicy.IsOn(policy) && policy.Mode != securitySettings.ImagePolicy.Mode ||
+			!slices.Equal(policy.AllowedSources, securitySettings.ImagePolicy.AllowedSources)
+		securitySettings.ImagePolicy = policy
+	}
+
 	endpoint.SecuritySettings = securitySettings
 
 	if payload.EnableGPUManagement != nil {
@@ -130,6 +151,15 @@ func (handler *Handler) endpointSettingsUpdate(w http.ResponseWriter, r *http.Re
 	err = handler.DataStore.Endpoint().UpdateEndpoint(portainer.EndpointID(endpointID), endpoint)
 	if err != nil {
 		return httperror.InternalServerError("Failed persisting environment in database", err)
+	}
+
+	if policyChanged {
+		policy := securitySettings.ImagePolicy
+		audit.RecordEvent(r.Context(), audit.ActivityLog{
+			Context: endpoint.Name,
+			Action:  fmt.Sprintf("Image policy set to %s, allowed sources: %s", policy.Mode, cmp.Or(strings.Join(policy.AllowedSources, ", "), "none")),
+			Status:  http.StatusOK,
+		})
 	}
 
 	return response.JSON(w, endpoint)

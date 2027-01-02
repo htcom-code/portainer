@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/docker"
 	dockerclient "github.com/portainer/portainer/api/docker/client"
@@ -213,4 +214,69 @@ func TestWebhookUpdate_movesToAnotherContainer(t *testing.T) {
 
 	require.NoError(t, h.DataStore.Webhook().Create(&portainer.Webhook{Token: "service", ResourceID: "s", EndpointID: 1, WebhookType: portainer.ServiceWebhook}))
 	assert.Equal(t, http.StatusBadRequest, call(h, true, http.MethodPut, "/webhooks/2", `{"ResourceID":"`+otherID+`"}`).Code)
+}
+
+func TestContainerWebhook_imagePolicy(t *testing.T) {
+	t.Parallel()
+	h, daemon := newContainerHandler(t)
+	webhook := createContainerWebhook(t, h)
+
+	setPolicy := func(mode portainer.ImagePolicyMode) {
+		t.Helper()
+
+		require.NoError(t, h.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+			endpoint, err := tx.Endpoint().Endpoint(1)
+			if err != nil {
+				return err
+			}
+
+			endpoint.SecuritySettings.ImagePolicy = portainer.ImagePolicy{Mode: mode, AllowedSources: []string{"registry.example.com"}}
+
+			return tx.Endpoint().UpdateEndpoint(1, endpoint)
+		}))
+	}
+
+	setPolicy(portainer.ImagePolicyBlock)
+	w := call(h, false, http.MethodPost, "/webhooks/"+webhook.Token, "")
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	assert.NotContains(t, w.Body.String(), "registry.example.com", "the caller may be anybody with the URL")
+	assert.Equal(t, []string{"POST images/create"}, daemon.changes, "the container goes on")
+
+	setPolicy(portainer.ImagePolicyWarn)
+	w = call(h, false, http.MethodPost, "/webhooks/"+webhook.Token, "")
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+}
+
+func TestServiceWebhook_imagePolicy(t *testing.T) {
+	t.Parallel()
+
+	updated := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Api-Version", "1.44")
+		if strings.HasSuffix(r.URL.Path, "/update") {
+			updated++
+		}
+		_, _ = io.WriteString(w, `{"ID":"s","Spec":{"Name":"web","TaskTemplate":{"ContainerSpec":{"Image":"nginx:1"}}}}`)
+	}))
+	t.Cleanup(server.Close)
+
+	_, store := datastore.MustNewTestStore(t, true, false)
+	h := NewHandler(testhelpers.NewTestRequestBouncer())
+	h.DataStore = store
+	h.DockerClientFactory = dockerclient.NewClientFactory(nil, nil)
+
+	for i, mode := range []portainer.ImagePolicyMode{portainer.ImagePolicyWarn, portainer.ImagePolicyBlock} {
+		id := portainer.EndpointID(i + 1)
+		require.NoError(t, store.Endpoint().Create(&portainer.Endpoint{ID: id, Type: portainer.DockerEnvironment, URL: "tcp://" + strings.TrimPrefix(server.URL, "http://"),
+			SecuritySettings: portainer.EndpointSecuritySettings{ImagePolicy: portainer.ImagePolicy{Mode: mode, AllowedSources: []string{"registry.example.com"}}}}))
+		require.NoError(t, store.Webhook().Create(&portainer.Webhook{Token: string(mode), ResourceID: "s", EndpointID: id, WebhookType: portainer.ServiceWebhook}))
+	}
+
+	w := call(h, false, http.MethodPost, "/webhooks/warn", "")
+	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+	require.Equal(t, 1, updated)
+
+	w = call(h, false, http.MethodPost, "/webhooks/block", "")
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	require.Equal(t, 1, updated)
 }

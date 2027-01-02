@@ -9,6 +9,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	dockerclient "github.com/portainer/portainer/api/docker/client"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	"github.com/portainer/portainer/api/docker/images"
 	"github.com/portainer/portainer/api/logs"
 
@@ -122,6 +123,11 @@ func (c *ContainerService) Recreate(ctx context.Context, endpoint *portainer.End
 		if err := puller.Pull(ctx, img); err != nil {
 			return nil, errors.Wrapf(err, "pull image error %s", img.FullName())
 		}
+	}
+
+	// After the pull, which may have replaced an image that was only tagged with the name
+	if err := imagepolicy.Enforce(ctx, endpoint, imagepolicy.Named(container.Config.Image), imagepolicy.NewHost(cli, c.dataStore)); err != nil {
+		return nil, err
 	}
 
 	restore := true

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/registryutils"
 	"github.com/portainer/portainer/api/logs"
@@ -114,6 +115,13 @@ func (handler *Handler) executeServiceWebhook(
 		}
 
 		service.Spec.TaskTemplate.ContainerSpec.Image = imageName[:tagIndex] + ":" + imageTag
+	}
+
+	// By name only: the nodes of the swarm have their own images
+	if err := imagepolicy.Enforce(r.Context(), endpoint, imagepolicy.OfService(&service.Spec), nil); err != nil {
+		publish(err)
+
+		return httperror.Forbidden("Unable to update the service", errImagePolicy)
 	}
 
 	serviceUpdateOptions := dockertypes.ServiceUpdateOptions{

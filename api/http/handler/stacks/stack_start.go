@@ -10,6 +10,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/dataservices/source"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/stacks/deployments"
@@ -144,7 +145,11 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 		return httperror.Forbidden("Stack files are not allowed for this user", err)
 	}
 
-	if err := handler.startStack(context.TODO(), securityContext.UserID, stack, endpoint, securityContext); err != nil {
+	if httpErr := handler.precheckImages(r, stack, endpoint); httpErr != nil {
+		return httpErr
+	}
+
+	if err := handler.startStack(context.WithoutCancel(r.Context()), securityContext.UserID, stack, endpoint, securityContext); err != nil {
 		stack.Status = portainer.StackStatusError
 		stack.DeploymentStatus = append(stack.DeploymentStatus, portainer.StackDeploymentStatus{
 			Status:  portainer.StackStatusError,
@@ -155,6 +160,10 @@ func (handler *Handler) stackStart(w http.ResponseWriter, r *http.Request) *http
 			return tx.Stack().Update(stack.ID, stack)
 		}); err != nil {
 			log.Warn().Err(err).Str("context", "StackStart").Msg("Unable to update stack status after failed start attempt")
+		}
+
+		if httpErr := imagepolicy.HTTPError(err); httpErr != nil {
+			return httpErr
 		}
 
 		return httperror.InternalServerError("Unable to start stack", err)

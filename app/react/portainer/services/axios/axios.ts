@@ -20,6 +20,7 @@ import {
 import { dockerMaxAPIVersionInterceptor } from '@/portainer/services/dockerMaxApiVersionInterceptor';
 
 import { leaveForLogin } from './unauthenticated';
+import { notifyServerWarning } from './notifyServerWarning';
 
 export { parseAxiosError } from './utils/parseAxiosError';
 
@@ -126,6 +127,12 @@ export function agentInterceptor(config: InternalAxiosRequestConfig) {
 
 axios.interceptors.request.use(dockerMaxAPIVersionInterceptor);
 axios.interceptors.request.use(agentInterceptor);
+
+axios.interceptors.response.use((response) => {
+  notifyServerWarning(response);
+
+  return response;
+});
 
 axios.interceptors.response.use(undefined, (error) => {
   if (

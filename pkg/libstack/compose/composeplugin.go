@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -188,6 +189,26 @@ func (c *ComposeDeployer) Validate(ctx context.Context, filePaths []string, opti
 	return c.withComposeService(ctx, filePaths, options, func(composeService api.Compose, project *types.Project) error {
 		return nil
 	})
+}
+
+// Images returns the images of the services that Deploy starts with the same options
+func Images(ctx context.Context, filePaths []string, options libstack.Options) ([]portainer.ImageReference, error) {
+	project, err := createProject(ctx, filePaths, options)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create compose project: %w", err)
+	}
+
+	images := make([]portainer.ImageReference, 0, len(project.Services))
+
+	for _, name := range project.ServiceNames() {
+		service := project.Services[name]
+		images = append(images, portainer.ImageReference{
+			Name:  cmp.Or(service.Image, "service "+name),
+			Built: service.Build != nil,
+		})
+	}
+
+	return images, nil
 }
 
 // Config returns the compose file with the paths resolved

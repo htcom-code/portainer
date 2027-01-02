@@ -87,7 +87,8 @@
         "allowStackManagementForRegularUsers": true,
         "allowSysctlSettingForRegularUsers": false,
         "allowVolumeBrowserForRegularUsers": false,
-        "enableHostManagementFeatures": false
+        "enableHostManagementFeatures": false,
+        "imagePolicy": {}
       },
       "Status": 1,
       "TLSConfig": {

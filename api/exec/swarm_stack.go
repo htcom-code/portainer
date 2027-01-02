@@ -57,18 +57,9 @@ func (manager *SwarmStackManager) Deploy(
 
 	filePaths := stackutils.GetStackFilePaths(stack, true)
 
-	env := make([]string, 0, len(stack.Env))
-	for _, ev := range stack.Env {
-		env = append(env, ev.Name+"="+ev.Value)
-	}
-
-	options := swarm.Options{
-		ProjectName: stack.Name,
-		Host:        url,
-		Env:         env,
-		WorkingDir:  stack.ProjectPath,
-		Registries:  portainerRegistriesToAuthConfigs(registries),
-	}
+	options := swarmOptions(stack)
+	options.Host = url
+	options.Registries = portainerRegistriesToAuthConfigs(registries)
 
 	// Read before the deploy, so a task that fails before the wait starts is still reported.
 	failedBefore, err := manager.deployer.FailedTaskIDs(ctx, stack.Name, options)
@@ -95,6 +86,20 @@ func (manager *SwarmStackManager) Deploy(
 	}
 
 	return nil
+}
+
+func swarmOptions(stack *portainer.Stack) swarm.Options {
+	env := make([]string, 0, len(stack.Env))
+	for _, ev := range stack.Env {
+		env = append(env, ev.Name+"="+ev.Value)
+	}
+
+	return swarm.Options{ProjectName: stack.Name, Env: env, WorkingDir: stack.ProjectPath}
+}
+
+// Images returns the images of the services that Deploy creates.
+func (manager *SwarmStackManager) Images(stack *portainer.Stack) ([]portainer.ImageReference, error) {
+	return swarm.Images(stackutils.GetStackFilePaths(stack, true), swarmOptions(stack))
 }
 
 // CheckRunningStatus probes live Swarm state for up to runningStatusProbeTimeout and reports whether

@@ -269,6 +269,10 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 		return httpErr
 	}
 
+	if httpErr := handler.precheckImages(r, stack, endpoint); httpErr != nil {
+		return httpErr
+	}
+
 	if stack.Type == portainer.KubernetesStack {
 		// Inline deployment workflow for Kubernetes stacks
 		if err := handler.deployKubernetesStackInline(deploymentConfig, stack, securityContext, gitConfig, sourceID, postDeploy); err != nil {
@@ -298,7 +302,7 @@ func (handler *Handler) stackGitRedeploy(w http.ResponseWriter, r *http.Request)
 	}
 
 	if deploymentConfig != nil {
-		go stackDeploy(handler.DataStore, stack.ID, deploymentConfig, postDeploy)
+		go stackDeploy(context.WithoutCancel(r.Context()), handler.DataStore, stack.ID, deploymentConfig, postDeploy)
 	}
 
 	return response.JSON(w, stack)

@@ -91,6 +91,10 @@ func (s noopDeployer) GetDockerClientFactory() *dockerclient.ClientFactory {
 	return nil
 }
 
+func (s noopDeployer) PrecheckImages(context.Context, *portainer.Stack, *portainer.Endpoint) error {
+	return nil
+}
+
 // without unpacker
 func (s noopDeployer) DeploySwarmStack(_ context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint, registries []portainer.Registry, prune, pullImage bool) error {
 	return nil

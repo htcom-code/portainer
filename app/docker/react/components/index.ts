@@ -7,6 +7,7 @@ import { withReactQuery } from '@/react-tools/withReactQuery';
 import { withUIRouter } from '@/react-tools/withUIRouter';
 import { DockerfileDetails } from '@/react/docker/images/ItemView/DockerfileDetails';
 import { GpusList } from '@/react/docker/host/SetupView/GpusList';
+import { ImagePolicyFields } from '@/react/docker/host/SetupView/ImagePolicyFields';
 import { AgentHostBrowser } from '@/react/docker/host/BrowseView/AgentHostBrowser';
 import { AgentVolumeBrowser } from '@/react/docker/volumes/BrowseView/AgentVolumeBrowser';
 import { ProcessesDatatable } from '@/react/docker/containers/StatsView/ProcessesDatatable';
@@ -34,6 +35,10 @@ const ngModule = angular
   .component(
     'gpusList',
     r2a(withControlledInput(GpusList), ['value', 'onChange'])
+  )
+  .component(
+    'imagePolicyFields',
+    r2a(withControlledInput(ImagePolicyFields), ['value', 'onChange'])
   )
   .component(
     'agentHostBrowserReact',

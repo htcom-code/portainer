@@ -63,11 +63,16 @@ type errorResponse struct {
 
 // WriteAccessDeniedResponse will create a new access denied response
 func WriteAccessDeniedResponse() (*http.Response, error) {
+	return WriteForbiddenResponse("access denied to resource")
+}
+
+// WriteForbiddenResponse creates a response that tells why the request is refused
+func WriteForbiddenResponse(message string) (*http.Response, error) {
 	header := http.Header{}
 	header.Add("Content-Type", "application/json")
 
 	response := &http.Response{Header: header}
-	err := RewriteResponse(response, errorResponse{Message: "access denied to resource"}, http.StatusForbidden)
+	err := RewriteResponse(response, errorResponse{Message: message}, http.StatusForbidden)
 
 	return response, err
 }

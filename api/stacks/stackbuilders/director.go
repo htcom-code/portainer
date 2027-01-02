@@ -6,6 +6,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 
@@ -18,6 +19,8 @@ type stackBuildProcess interface {
 	// prepare handles all pre-save steps: sets type-specific metadata, stores
 	// files on disk, or clones the git repository.
 	prepare(ctx context.Context, payload *StackPayload, userID portainer.UserID) error
+	// precheckImages returns an error if the environment does not allow an image of the stack
+	precheckImages(ctx context.Context) error
 	saveStack() (*portainer.Stack, error)
 	deploy(ctx context.Context, endpoint *portainer.Endpoint) error
 	cleanUp() error
@@ -43,12 +46,20 @@ func BuildAndAsyncDeploy(ctx context.Context, dataStore dataservices.DataStore, 
 		return nil, httperror.InternalServerError("Failed to prepare stack", err)
 	}
 
+	if err := builder.precheckImages(ctx); err != nil {
+		if httpErr := imagepolicy.HTTPError(err); httpErr != nil {
+			return nil, httpErr
+		}
+
+		return nil, httperror.InternalServerError("Failed to prepare stack", err)
+	}
+
 	stack, err := builder.saveStack()
 	if err != nil {
 		return nil, httperror.InternalServerError("Failed to save stack", err)
 	}
 
-	go deploy(dataStore, builder, stack.ID, endpoint)
+	go deploy(context.WithoutCancel(ctx), dataStore, builder, stack.ID, endpoint)
 
 	return stack, nil
 }
@@ -103,8 +114,7 @@ func BuildAndDeploy(ctx context.Context, dataStore dataservices.DataStore, build
 	return stack, nil
 }
 
-func deploy(dataStore dataservices.DataStore, builder stackBuildProcess, stackID portainer.StackID, endpoint *portainer.Endpoint) {
-	backgroundCtx := context.Background()
+func deploy(backgroundCtx context.Context, dataStore dataservices.DataStore, builder stackBuildProcess, stackID portainer.StackID, endpoint *portainer.Endpoint) {
 	ctx, cancel := context.WithTimeout(backgroundCtx, 15*time.Minute)
 	defer cancel()
 

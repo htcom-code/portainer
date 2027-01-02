@@ -4,18 +4,23 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
+	"time"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/edge"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/middlewares"
+	"github.com/portainer/portainer/api/internal/edge/edgestacks"
 	"github.com/portainer/portainer/api/internal/endpointutils"
 	"github.com/portainer/portainer/api/kubernetes"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
 	"github.com/portainer/portainer/pkg/libhttp/response"
 
+	"github.com/rs/zerolog/log"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -97,6 +102,15 @@ func (handler *Handler) endpointEdgeStackInspect(w http.ResponseWriter, r *http.
 		}
 	}
 
+	// Again for each environment: it may have joined the edge group, or got its policy, later
+	if err := edgestacks.EnforceImagePolicy(r.Context(), edgeStack, []portainer.Endpoint{*endpoint}); err != nil {
+		if statusErr := handler.recordRefusedEdgeStack(edgeStack, endpoint.ID, err); statusErr != nil {
+			log.Warn().Err(statusErr).Int("edge_stack_id", int(edgeStack.ID)).Msg("unable to store the status of a refused edge stack")
+		}
+
+		return httperror.Forbidden("The image policy of the environment does not allow this Edge stack", err)
+	}
+
 	dirEntries, err := filesystem.LoadDir(edgeStack.ProjectPath)
 	if err != nil {
 		return httperror.InternalServerError("Unable to load repository", fmt.Errorf("failed to load project directory: %w. Environment ID: %d", err, endpoint.ID))
@@ -117,5 +131,35 @@ func (handler *Handler) endpointEdgeStackInspect(w http.ResponseWriter, r *http.
 		Namespace:        namespace,
 		CreatedBy:        edgeStack.CreatedBy,
 		CreatedByUserId:  edgeStack.CreatedByUserId,
+	})
+}
+
+// recordRefusedEdgeStack shows in the status of the edge stack why an environment does not get
+// it. The agent asks again and again, so the status is only written once.
+func (handler *Handler) recordRefusedEdgeStack(edgeStack *portainer.EdgeStack, endpointID portainer.EndpointID, reason error) error {
+	isError := func(status portainer.EdgeStackDeploymentStatus) bool {
+		return status.Type == portainer.EdgeStackStatusError
+	}
+
+	return handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
+		status, err := tx.EdgeStackStatus().Read(edgeStack.ID, endpointID)
+		if tx.IsErrObjectNotFound(err) {
+			status = &portainer.EdgeStackStatusForEnv{EndpointID: endpointID}
+		} else if err != nil {
+			return err
+		}
+
+		if slices.ContainsFunc(status.Status, isError) {
+			return nil
+		}
+
+		status.Status = append(status.Status, portainer.EdgeStackDeploymentStatus{
+			Type:    portainer.EdgeStackStatusError,
+			Error:   reason.Error(),
+			Time:    time.Now().Unix(),
+			Version: edgeStack.Version,
+		})
+
+		return tx.EdgeStackStatus().Update(edgeStack.ID, endpointID, status)
 	})
 }

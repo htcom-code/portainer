@@ -72,6 +72,10 @@ func (d *stackDeployer) DeployRemoteComposeStack(
 		}
 	}
 
+	if err := d.enforceImagePolicy(ctx, stack, endpoint); err != nil {
+		return err
+	}
+
 	return d.remoteStack(
 		ctx,
 		userId,
@@ -107,6 +111,10 @@ func (d *stackDeployer) StartRemoteComposeStack(
 	endpoint *portainer.Endpoint,
 	registries []portainer.Registry,
 ) error {
+	if err := d.enforceImagePolicy(ctx, stack, endpoint); err != nil {
+		return err
+	}
+
 	return d.remoteStack(
 		ctx,
 		userId,
@@ -142,6 +150,10 @@ func (d *stackDeployer) DeployRemoteSwarmStack(
 	d.lock.Lock()
 	defer d.lock.Unlock()
 
+	if err := d.enforceImagePolicy(ctx, stack, endpoint); err != nil {
+		return err
+	}
+
 	return d.remoteStack(ctx, userId, stack, endpoint, OperationSwarmDeploy, unpackerCmdBuilderOptions{
 		pullImage:     pullImage,
 		prune:         prune,
@@ -171,6 +183,10 @@ func (d *stackDeployer) StartRemoteSwarmStack(
 	endpoint *portainer.Endpoint,
 	registries []portainer.Registry,
 ) error {
+	if err := d.enforceImagePolicy(ctx, stack, endpoint); err != nil {
+		return err
+	}
+
 	return d.remoteStack(
 		ctx,
 		userId,

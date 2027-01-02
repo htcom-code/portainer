@@ -12,6 +12,7 @@ import (
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/docker"
 	"github.com/portainer/portainer/api/docker/consts"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	"github.com/portainer/portainer/api/logs"
 	"github.com/portainer/portainer/api/notifications"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -24,6 +25,9 @@ import (
 
 // containerWebhookTimeout ends a call whose image can't be pulled
 const containerWebhookTimeout = 15 * time.Minute
+
+// errImagePolicy does not name the allowed sources: the caller may be anybody with the URL
+var errImagePolicy = errors.New("the image policy of the environment does not allow the image")
 
 // executeContainerWebhook pulls the image of a container and recreates it.
 func (handler *Handler) executeContainerWebhook(w http.ResponseWriter, r *http.Request, endpoint *portainer.Endpoint, webhook *portainer.Webhook, imageTag string) *httperror.HandlerError {
@@ -47,6 +51,10 @@ func (handler *Handler) executeContainerWebhook(w http.ResponseWriter, r *http.R
 	if err != nil {
 		// The error may name internal hosts, and the caller may be anybody with the URL
 		log.Error().Err(err).Int("webhook_id", int(webhook.ID)).Str("container_id", webhook.ResourceID).Msg("a webhook failed to recreate a container")
+
+		if imagepolicy.HTTPError(err) != nil {
+			return httperror.Forbidden("Unable to recreate the container", errImagePolicy)
+		}
 
 		return httperror.InternalServerError("Unable to recreate the container", errors.New("the log of Portainer has the reason"))
 	}

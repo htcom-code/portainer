@@ -13,6 +13,7 @@ import (
 	"github.com/portainer/portainer/api/logs"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	"github.com/portainer/portainer/pkg/libstack"
+	"github.com/portainer/portainer/pkg/libstack/compose"
 )
 
 // ComposeStackManager is a wrapper for docker-compose binary
@@ -148,6 +149,20 @@ func (manager *ComposeStackManager) Pull(ctx context.Context, stack *portainer.S
 		return fmt.Errorf("failed to pull images of the stack: %w", err)
 	}
 	return nil
+}
+
+// Images returns the images of the services that Up starts
+func (manager *ComposeStackManager) Images(ctx context.Context, stack *portainer.Stack) ([]portainer.ImageReference, error) {
+	envFilePath, err := createEnvFile(stack)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create env file: %w", err)
+	}
+
+	return compose.Images(ctx, stackutils.GetStackFilePaths(stack, true), libstack.Options{
+		WorkingDir:  stack.ProjectPath,
+		EnvFilePath: envFilePath,
+		ProjectName: stack.Name,
+	})
 }
 
 // NormalizeStackName returns a new stack name with unsupported characters replaced

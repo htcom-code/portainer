@@ -832,6 +832,10 @@ export type EndpointsEndpointSettingsUpdatePayload = {
    */
   enableHostManagementFeatures?: boolean;
   gpus?: Array<PortainerPair>;
+  /**
+   * Which images may be started, by administrators too. The policy stays as it is when this is omitted
+   */
+  imagePolicy?: PortainerImagePolicy;
 };
 
 export type EndpointsEndpointUpdatePayload = {
@@ -3122,6 +3126,10 @@ export type PortainerEndpointSecuritySettings = {
    * Whether host management features are enabled
    */
   enableHostManagementFeatures: boolean;
+  /**
+   * Which images may be started, by administrators too
+   */
+  imagePolicy?: PortainerImagePolicy;
 };
 
 export const PortainerEndpointStatus = {
@@ -3280,6 +3288,35 @@ export type PortainerHelmUserRepository = {
    */
   UserId?: number;
 };
+
+export type PortainerImagePolicy = {
+  /**
+   * Registry hosts with an optional path. A path also covers what is below it
+   */
+  allowedSources?: Array<string>;
+  /**
+   * What happens to an image from another source. Empty is the same as off
+   */
+  mode?: 'off' | 'warn' | 'block';
+};
+
+export const PortainerImagePolicyMode = {
+  /**
+   * ImagePolicyOff
+   */
+  IMAGE_POLICY_OFF: 'off',
+  /**
+   * ImagePolicyWarn
+   */
+  IMAGE_POLICY_WARN: 'warn',
+  /**
+   * ImagePolicyBlock
+   */
+  IMAGE_POLICY_BLOCK: 'block',
+} as const;
+
+export type PortainerImagePolicyMode =
+  (typeof PortainerImagePolicyMode)[keyof typeof PortainerImagePolicyMode];
 
 export const PortainerInternalAuthPolicy = {
   /**

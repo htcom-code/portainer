@@ -36,3 +36,7 @@ func (manager composeStackManager) Down(ctx context.Context, stack *portainer.St
 func (manager composeStackManager) Pull(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint, options portainer.ComposeOptions) error {
 	return nil
 }
+
+func (manager composeStackManager) Images(ctx context.Context, stack *portainer.Stack) ([]portainer.ImageReference, error) {
+	return nil, nil
+}

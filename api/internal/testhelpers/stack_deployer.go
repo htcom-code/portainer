@@ -72,3 +72,7 @@ func (d *TestStackDeployer) StartRemoteSwarmStack(_ context.Context, userId port
 func (d *TestStackDeployer) StopRemoteSwarmStack(_ context.Context, userId portainer.UserID, stack *portainer.Stack, endpoint *portainer.Endpoint) error {
 	return nil
 }
+
+func (d *TestStackDeployer) PrecheckImages(context.Context, *portainer.Stack, *portainer.Endpoint) error {
+	return nil
+}

@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -19,6 +20,10 @@ import (
 )
 
 const apiPrefix = "/api"
+
+// WarningHeader holds a warning for the user about a request that was carried out, as a
+// URI component, because a header can't hold every character.
+const WarningHeader = "X-Portainer-Warning"
 
 var (
 	environmentPath = regexp.MustCompile(`^/(?:endpoints|docker|kubernetes)/(\d+)(?:/|$)`)
@@ -77,11 +82,7 @@ func Record(next http.Handler, service *audit.Service, dataStore dataservices.Da
 			ctx = audit.WithAutomation(ctx, service, audit.ChannelWebhook)
 		}
 
-		recorder := &statusRecorder{ResponseWriter: w}
-
-		recorder.done = func(status int) {
-			entry.Status = status
-
+		identify := func(entry *audit.ActivityLog) bool {
 			switch {
 			case actor.Token != nil:
 				entry.UserID = actor.Token.ID
@@ -89,12 +90,34 @@ func Record(next http.Handler, service *audit.Service, dataStore dataservices.Da
 				entry.APIKeyID = actor.Token.APIKeyID
 				entry.APIKeyName = actor.Token.APIKeyName
 				entry.Channel = channelOf(actor.Token, viaMCP)
-			// Refused for their number, they would fill the log
-			case isWebhook && status != http.StatusNotFound && status != http.StatusTooManyRequests:
+			case isWebhook:
 				entry.Channel = audit.ChannelWebhook
 			default:
 				// Nobody is signed in: a sign-in, which has its own log, an Edge
 				// agent, or a request that was refused.
+				return false
+			}
+
+			return true
+		}
+
+		ctx, request := audit.WithRequest(ctx, service, func(event *audit.ActivityLog) bool {
+			event.Origin, event.Tool = entry.Origin, entry.Tool
+
+			return identify(event)
+		})
+
+		recorder := &statusRecorder{ResponseWriter: w, warnings: request.Warnings}
+
+		recorder.done = func(status int) {
+			entry.Status = status
+
+			if !identify(&entry) {
+				return
+			}
+
+			// Refused for their number, they would fill the log
+			if actor.Token == nil && (status == http.StatusNotFound || status == http.StatusTooManyRequests) {
 				return
 			}
 
@@ -186,14 +209,16 @@ func environmentName(r *http.Request, path string, dataStore dataservices.DataSt
 // hijacking, without which streams and consoles do not work.
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
-	done   func(status int)
+	status   int
+	done     func(status int)
+	warnings func() []string
 }
 
 func (w *statusRecorder) WriteHeader(status int) {
 	// An informational status is followed by the real one
 	if w.status == 0 && status >= http.StatusOK {
 		w.status = status
+		w.writeWarnings()
 	}
 
 	w.ResponseWriter.WriteHeader(status)
@@ -202,9 +227,20 @@ func (w *statusRecorder) WriteHeader(status int) {
 func (w *statusRecorder) Write(data []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
+		w.writeWarnings()
 	}
 
 	return w.ResponseWriter.Write(data)
+}
+
+func (w *statusRecorder) writeWarnings() {
+	if w.warnings == nil {
+		return
+	}
+
+	if warnings := w.warnings(); len(warnings) > 0 {
+		w.Header().Set(WarningHeader, url.PathEscape(strings.Join(warnings, " ")))
+	}
 }
 
 func (w *statusRecorder) Unwrap() http.ResponseWriter {

@@ -153,7 +153,7 @@ func (handler *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) *htt
 		log.Warn().Err(err).Msg("source scheduler reconcile failed after stack update")
 	}
 
-	go stackDeploy(handler.DataStore, stack.ID, deploymentConfig, postDeploy)
+	go stackDeploy(context.WithoutCancel(r.Context()), handler.DataStore, stack.ID, deploymentConfig, postDeploy)
 
 	return response.JSON(w, stack)
 }
@@ -220,6 +220,16 @@ func (handler *Handler) updateStackInTx(tx dataservices.DataStoreTx, r *http.Req
 	deploymentConfig, postDeploy, httpErr := handler.updateAndDeployStack(tx, r, stack, endpoint)
 	if httpErr != nil {
 		return nil, nil, nil, httpErr
+	}
+
+	if stack.Type != portainer.KubernetesStack && deploymentConfig != nil {
+		if httpErr := handler.precheckImages(r, stack, endpoint); httpErr != nil {
+			if err := handler.FileService.RollbackStackFile(strconv.Itoa(int(stack.ID)), stack.EntryPoint); err != nil {
+				log.Warn().Err(err).Msg("rollback stack file error")
+			}
+
+			return nil, nil, nil, httpErr
+		}
 	}
 
 	user, err := tx.User().Read(securityContext.UserID)
@@ -417,8 +427,8 @@ func (handler *Handler) updateSwarmStack(tx dataservices.DataStoreTx, r *http.Re
 	return swarmDeploymentConfig, postDeploy, nil
 }
 
-func stackDeploy(dataStore dataservices.DataStore, stackID portainer.StackID, stackDeploymentConfig deployments.StackDeploymentConfiger, postDeploy postDeployFunc) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+func stackDeploy(ctx context.Context, dataStore dataservices.DataStore, stackID portainer.StackID, stackDeploymentConfig deployments.StackDeploymentConfiger, postDeploy postDeployFunc) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
 
 	shouldUndeploy := false

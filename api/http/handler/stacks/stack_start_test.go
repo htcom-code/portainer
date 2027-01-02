@@ -31,7 +31,12 @@ func (s *stubComposeStackManager) NormalizeStackName(name string) string { retur
 type stubStackDeployer struct {
 	deployments.StackDeployer
 	deployErr       error
+	imageErr        error
 	composeDeployed bool
+}
+
+func (s *stubStackDeployer) PrecheckImages(context.Context, *portainer.Stack, *portainer.Endpoint) error {
+	return s.imageErr
 }
 
 func (s *stubStackDeployer) GetDockerClientFactory() *dockerclient.ClientFactory {

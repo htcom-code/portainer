@@ -7,6 +7,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/docker"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	"github.com/portainer/portainer/api/http/middlewares"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
 	"github.com/portainer/portainer/pkg/libhttp/request"
@@ -70,9 +71,11 @@ func (handler *Handler) recreate(w http.ResponseWriter, r *http.Request) *httper
 
 	containerID := container.ID
 
-	newContainer, err := handler.containerService.Recreate(context.TODO(), endpoint, containerID, payload.PullImage, "", agentTargetHeader)
+	newContainer, err := handler.containerService.Recreate(context.WithoutCancel(r.Context()), endpoint, containerID, payload.PullImage, "", agentTargetHeader)
 	if errors.Is(err, docker.ErrRecreateInProgress) {
 		return httperror.Conflict("Unable to recreate the container", err)
+	} else if httpErr := imagepolicy.HTTPError(err); httpErr != nil {
+		return httpErr
 	} else if err != nil {
 		return httperror.InternalServerError("Error recreating container", err)
 	}

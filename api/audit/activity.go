@@ -95,8 +95,6 @@ func SetActor(ctx context.Context, token *portainer.ScopedTokenData) {
 	}
 }
 
-// RecordActivity stores an activity. The ID and the time are set here. A failure is
-// logged and not returned: the request is already done.
 type automationKey struct{}
 
 type automation struct {
@@ -118,6 +116,8 @@ func RecordAutomation(ctx context.Context, entry ActivityLog) {
 	}
 }
 
+// RecordActivity stores an activity. The ID and the time are set here. A failure is
+// logged and not returned: the request is already done.
 func (s *Service) RecordActivity(entry ActivityLog) {
 	if s == nil {
 		return

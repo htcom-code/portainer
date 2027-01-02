@@ -179,6 +179,10 @@ func (transport *Transport) proxyDockerRequest(request *http.Request, fipsMode b
 		return transport.administratorOperation(request)
 	}
 
+	if response, err := transport.enforceImagePolicy(request); response != nil || err != nil {
+		return response, err
+	}
+
 	// from    : /containers/{id}/json
 	// trim to : containers/{id}/json
 	// pick    : [ containers, {id}, json ][0]

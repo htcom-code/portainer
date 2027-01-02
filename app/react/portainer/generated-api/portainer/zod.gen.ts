@@ -1203,19 +1203,6 @@ export const zEdgestacksUpdateStatusPayload = z.object({
   Version: z.int().optional(),
 });
 
-export const zPortainerEndpointSecuritySettings = z.object({
-  allowBindMountsForRegularUsers: z.boolean(),
-  allowContainerCapabilitiesForRegularUsers: z.boolean(),
-  allowDeviceMappingForRegularUsers: z.boolean(),
-  allowHostNamespaceForRegularUsers: z.boolean(),
-  allowPrivilegedModeForRegularUsers: z.boolean(),
-  allowSecurityOptForRegularUsers: z.boolean(),
-  allowStackManagementForRegularUsers: z.boolean(),
-  allowSysctlSettingForRegularUsers: z.boolean(),
-  allowVolumeBrowserForRegularUsers: z.boolean(),
-  enableHostManagementFeatures: z.boolean(),
-});
-
 export const zPortainerEndpointStatus = z.union([
   z.literal(0),
   z.literal(1),
@@ -1290,6 +1277,27 @@ export const zPortainerHelmUserRepository = z.object({
   URL: z.string().optional(),
   UserId: z.int().optional(),
 });
+
+export const zPortainerImagePolicy = z.object({
+  allowedSources: z.array(z.string()).optional(),
+  mode: z.enum(['off', 'warn', 'block']).optional(),
+});
+
+export const zPortainerEndpointSecuritySettings = z.object({
+  allowBindMountsForRegularUsers: z.boolean(),
+  allowContainerCapabilitiesForRegularUsers: z.boolean(),
+  allowDeviceMappingForRegularUsers: z.boolean(),
+  allowHostNamespaceForRegularUsers: z.boolean(),
+  allowPrivilegedModeForRegularUsers: z.boolean(),
+  allowSecurityOptForRegularUsers: z.boolean(),
+  allowStackManagementForRegularUsers: z.boolean(),
+  allowSysctlSettingForRegularUsers: z.boolean(),
+  allowVolumeBrowserForRegularUsers: z.boolean(),
+  enableHostManagementFeatures: z.boolean(),
+  imagePolicy: zPortainerImagePolicy.optional(),
+});
+
+export const zPortainerImagePolicyMode = z.enum(['off', 'warn', 'block']);
 
 export const zPortainerInternalAuthPolicy = z.enum([
   'everyone',
@@ -1505,6 +1513,7 @@ export const zEndpointsEndpointSettingsUpdatePayload = z.object({
   enableGPUManagement: z.boolean().optional(),
   enableHostManagementFeatures: z.boolean().optional(),
   gpus: z.array(zPortainerPair).optional(),
+  imagePolicy: zPortainerImagePolicy.optional(),
 });
 
 export const zPortainerPerformanceMetrics = z.object({

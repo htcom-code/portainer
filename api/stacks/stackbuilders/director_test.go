@@ -10,6 +10,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/datastore"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,6 +22,7 @@ type stubBuilder struct {
 	store      *datastore.Store
 	savedStack *portainer.Stack
 	saveErr    error
+	imageErr   error
 	deployErr  error
 	hookCalled atomic.Bool
 }
@@ -40,6 +42,8 @@ func (s *stubBuilder) setGeneralInfo(_ *portainer.Endpoint) {
 func (s *stubBuilder) prepare(_ context.Context, _ *StackPayload, _ portainer.UserID) error {
 	return nil
 }
+
+func (s *stubBuilder) precheckImages(context.Context) error { return s.imageErr }
 
 func (s *stubBuilder) saveStack() (*portainer.Stack, error) {
 	if s.saveErr != nil {
@@ -222,4 +226,21 @@ func TestBuildAndDeploy_PostDeployHook_NotCalledOnDeployFailure(t *testing.T) {
 	require.NotNil(t, herr)
 
 	assert.False(t, builder.hookCalled.Load(), "post-deploy hook should not be called after a failed deployment")
+}
+
+func TestBuildAndAsyncDeploy_RefusedImageIsNotSaved(t *testing.T) {
+	t.Parallel()
+
+	endpoint := &portainer.Endpoint{SecuritySettings: portainer.EndpointSecuritySettings{
+		ImagePolicy: portainer.ImagePolicy{Mode: portainer.ImagePolicyBlock, AllowedSources: []string{"registry.example.com"}},
+	}}
+	builder := &stubBuilder{
+		imageErr: imagepolicy.Precheck(t.Context(), endpoint, []portainer.ImageReference{{Name: "nginx"}}),
+		saveErr:  errors.New("must not be reached"),
+	}
+
+	_, httpErr := BuildAndAsyncDeploy(t.Context(), nil, builder, &StackPayload{}, endpoint, 0)
+	require.NotNil(t, httpErr)
+	require.Equal(t, http.StatusForbidden, httpErr.StatusCode)
+	require.Contains(t, httpErr.Message, "does not allow nginx")
 }

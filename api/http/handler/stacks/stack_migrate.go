@@ -9,6 +9,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/dataservices/source"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/stacks/deployments"
@@ -216,7 +217,11 @@ func (handler *Handler) migrateComposeStack(r *http.Request, stack *portainer.St
 	}
 
 	// Deploy the stack
-	if err := composeDeploymentConfig.Deploy(context.TODO()); err != nil {
+	if err := composeDeploymentConfig.Deploy(context.WithoutCancel(r.Context())); err != nil {
+		if httpErr := imagepolicy.HTTPError(err); httpErr != nil {
+			return httpErr
+		}
+
 		return httperror.InternalServerError(err.Error(), err)
 	}
 
@@ -243,7 +248,11 @@ func (handler *Handler) migrateSwarmStack(r *http.Request, stack *portainer.Stac
 	}
 
 	// Deploy the stack
-	if err := swarmDeploymentConfig.Deploy(context.TODO()); err != nil {
+	if err := swarmDeploymentConfig.Deploy(context.WithoutCancel(r.Context())); err != nil {
+		if httpErr := imagepolicy.HTTPError(err); httpErr != nil {
+			return httpErr
+		}
+
 		return httperror.InternalServerError(err.Error(), err)
 	}
 
