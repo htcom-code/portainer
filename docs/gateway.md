@@ -506,7 +506,8 @@ Notes:
   comes through the gateway has the gateway's address for Portainer and **they all share one budget**:
   one client that asks too fast slows the others down until it stops. With the gateway declared
   (`--trusted-proxies <address of the gateway>`), Portainer takes the client's address from
-  `X-Forwarded-For`, which the rules above set, and each client has its own budget.
+  `X-Forwarded-For`, which the rules above set, and each client has its own budget. Settings > MCP
+  warns when it is opened through a gateway that is not declared.
 - What a connected application may do is never more than its user may do, and only reading unless the user
   ticks "allow changes" and the setting "Allow writes" is on. Its token is accepted by the MCP endpoint
   only, not by the rest of the API.
@@ -522,9 +523,9 @@ Notes:
   reachable from the internet for them, and their redirect address is `https://claude.ai/api/mcp/auth_callback`.
 - The number of client documents Portainer fetches is limited for the whole instance (30 a minute), and
   anyone can cause a fetch by starting a sign-in. A document that was fetched before stays in use for up
-  to a day when it cannot be fetched again, so clients that have been used keep working. A client whose
-  document has never been fetched has to wait while the limit is used up by someone else. Registered
-  clients need no fetch.
+  to a day when it cannot be fetched again, so clients that have been used keep working. After a
+  restart, the documents of clients that users have connected are fetched whatever the limit. Only a new
+  client has to wait while the limit is used up by someone else. Registered clients need no fetch.
 - The public URL cannot be removed, or changed to one that does not start with `https://`, while OAuth
   sign-in is on: switch OAuth off first.
 - Changing the public URL disconnects every application: its access was given for the old address of the

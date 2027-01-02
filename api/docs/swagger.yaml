@@ -7206,6 +7206,170 @@ definitions:
         example: true
         type: boolean
     type: object
+  settings.settingsInspectResponse:
+    properties:
+      AgentSecret:
+        description: Container environment parameter AGENT_SECRET
+        type: string
+      AllowBindMountsForRegularUsers:
+        type: boolean
+      AllowContainerCapabilitiesForRegularUsers:
+        type: boolean
+      AllowDeviceMappingForRegularUsers:
+        type: boolean
+      AllowHostNamespaceForRegularUsers:
+        type: boolean
+      AllowPrivilegedModeForRegularUsers:
+        type: boolean
+      AllowStackManagementForRegularUsers:
+        type: boolean
+      AllowVolumeBrowserForRegularUsers:
+        type: boolean
+      AuditLogRetentionDays:
+        description: AuditLogRetentionDays is for how many days authentication and
+          activity logs are kept, 0 means 90 days.
+        example: 90
+        type: integer
+      AuthenticationMethod:
+        allOf:
+        - $ref: '#/definitions/portainer.AuthenticationMethod'
+        description: 'Active authentication method for the Portainer instance. Valid
+          values are: 1 for internal, 2 for LDAP, or 3 for oauth'
+        example: 1
+      BlackListedLabels:
+        description: A list of label name & value that will be used to hide containers
+          when querying containers
+        items:
+          $ref: '#/definitions/portainer.Pair'
+        type: array
+      DisplayDonationHeader:
+        description: Deprecated fields
+        type: boolean
+      DisplayExternalContributors:
+        type: boolean
+      Edge:
+        $ref: '#/definitions/portainer.Edge'
+      EdgeAgentCheckinInterval:
+        description: The default check in interval for edge agent (in seconds)
+        example: 5
+        type: integer
+      EdgePortainerUrl:
+        description: EdgePortainerURL is the URL that is exposed to edge agents
+        type: string
+      EnableEdgeComputeFeatures:
+        description: Whether edge compute features are enabled
+        type: boolean
+      EnableHostManagementFeatures:
+        description: Deprecated fields v26
+        type: boolean
+      EnableMCPServer:
+        description: EnableMCPServer exposes the Model Context Protocol endpoint at
+          /api/mcp.
+        example: false
+        type: boolean
+      EnforceEdgeID:
+        description: EnforceEdgeID makes Portainer store the Edge ID instead of accepting
+          anyone
+        example: false
+        type: boolean
+      FeatureFlagSettings:
+        additionalProperties:
+          type: boolean
+        type: object
+      ForceSecureCookies:
+        description: |-
+          ForceSecureCookies forces the Secure attribute on auth cookies regardless of detected scheme.
+          Enable when Portainer runs behind a TLS-terminating proxy.
+        example: false
+        type: boolean
+      GlobalDeploymentOptions:
+        allOf:
+        - $ref: '#/definitions/portainer.GlobalDeploymentOptions'
+        description: Deployment options for encouraging git ops workflows
+      HelmRepositoryURL:
+        description: Helm repository URL, defaults to "https://charts.bitnami.com/bitnami"
+        example: https://charts.bitnami.com/bitnami
+        type: string
+      InternalAuthPolicy:
+        allOf:
+        - $ref: '#/definitions/portainer.InternalAuthPolicy'
+        description: 'Who may sign in with a username and password when OAuth is active:
+          everyone, admins or nobody'
+        example: nobody
+      InternalAuthSettings:
+        $ref: '#/definitions/portainer.InternalAuthSettings'
+      IsDockerDesktopExtension:
+        type: boolean
+      KubeconfigExpiry:
+        description: The expiry of a Kubeconfig
+        example: 24h
+        type: string
+      KubectlShellImage:
+        description: KubectlImage, defaults to portainer/kubectl-shell
+        example: portainer/kubectl-shell
+        type: string
+      LDAPSettings:
+        $ref: '#/definitions/portainer.LDAPSettings'
+      LogoURL:
+        description: URL to a logo that will be displayed on the login page as well
+          as on top of the sidebar. Will use default Portainer logo when value is
+          empty string
+        example: https://mycompany.mydomain.tld/logo.png
+        type: string
+      MCPSettings:
+        allOf:
+        - $ref: '#/definitions/portainer.MCPSettings'
+        description: MCPSettings configures what the MCP endpoint offers.
+      OAuthProviders:
+        description: OAuth providers offered on the login screen. OAuthSettings mirrors
+          the first entry for older clients
+        items:
+          $ref: '#/definitions/portainer.OAuthProvider'
+        type: array
+      OAuthSettings:
+        $ref: '#/definitions/portainer.OAuthSettings'
+      PublicURL:
+        description: |-
+          The address users reach Portainer at, behind a gateway included: scheme, host and optional path.
+          Empty when not configured. Read it through the publicurl package
+        example: https://gateway.example.com/portainer
+        type: string
+      RecordActivityValues:
+        description: RecordActivityValues records the values of requests in the activity
+          log, with their text masked.
+        example: false
+        type: boolean
+      SnapshotInterval:
+        description: The interval in which environment(endpoint) snapshots are created
+        example: 5m
+        type: string
+      TemplatesURL:
+        description: URL to the templates that will be displayed in the UI when navigating
+          to App Templates
+        example: https://raw.githubusercontent.com/portainer/templates/master/templates.json
+        type: string
+      TrustOnFirstConnect:
+        description: TrustOnFirstConnect makes Portainer accepting edge agent connection
+          by default
+        example: false
+        type: boolean
+      UndeclaredProxy:
+        description: 'UndeclaredProxy is true when this request came through a reverse
+          proxy that is not listed in --trusted-proxies: every client behind it has
+          the address of the proxy, and they share the limits that are counted per
+          address'
+        example: false
+        type: boolean
+      UserSessionTimeout:
+        description: The duration of a user session
+        example: 5m
+        type: string
+      WebhooksFromPrivateNetworksOnly:
+        description: WebhooksFromPrivateNetworksOnly refuses webhook calls from public
+          addresses.
+        example: false
+        type: boolean
+    type: object
   settings.settingsUpdatePayload:
     properties:
       AuditLogRetentionDays:
@@ -25875,7 +26039,7 @@ paths:
         "200":
           description: Success
           schema:
-            $ref: '#/definitions/portainer.Settings'
+            $ref: '#/definitions/settings.settingsInspectResponse'
         "500":
           description: Server error
       security:

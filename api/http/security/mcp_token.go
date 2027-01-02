@@ -72,3 +72,14 @@ func (bouncer *RequestBouncer) mcpTokenLookup(r *http.Request) (*portainer.Scope
 
 	return bouncer.mcpTokens.Verify(token)
 }
+
+// readOnlyRefusal tells the holder of a read-only credential why a change is
+// refused, and with that what to do about it: another key, or connecting the
+// application again.
+func readOnlyRefusal(token *portainer.ScopedTokenData) string {
+	if token.APIKeyID != 0 {
+		return "This API key is read-only"
+	}
+
+	return "This application was connected without permission to make changes"
+}

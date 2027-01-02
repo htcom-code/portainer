@@ -427,11 +427,12 @@ func (bouncer *RequestBouncer) mwAuthenticateFirst(tokenLookups []tokenLookup, n
 		// Before the checks below, so that a refused request is recorded with its user
 		audit.SetActor(r.Context(), token)
 
-		// The one place where a read-only API key is held to reading, for the
+		// The one place where a read-only API key, or an MCP access token
+		// without consent to changes, is held to reading, for the
 		// whole API: every authenticated route passes here.
 		if token.ReadOnly {
 			if err := CheckReadOnlyRequest(r); err != nil {
-				httperror.WriteError(w, http.StatusForbidden, "This API key is read-only", err)
+				httperror.WriteError(w, http.StatusForbidden, readOnlyRefusal(token), err)
 
 				return
 			}

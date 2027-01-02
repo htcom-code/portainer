@@ -2484,6 +2484,51 @@ export const zSettingsPublicSettingsResponse = z.object({
   TeamSync: z.boolean().optional(),
 });
 
+export const zSettingsSettingsInspectResponse = z.object({
+  AgentSecret: z.string().optional(),
+  AllowBindMountsForRegularUsers: z.boolean().optional(),
+  AllowContainerCapabilitiesForRegularUsers: z.boolean().optional(),
+  AllowDeviceMappingForRegularUsers: z.boolean().optional(),
+  AllowHostNamespaceForRegularUsers: z.boolean().optional(),
+  AllowPrivilegedModeForRegularUsers: z.boolean().optional(),
+  AllowStackManagementForRegularUsers: z.boolean().optional(),
+  AllowVolumeBrowserForRegularUsers: z.boolean().optional(),
+  AuditLogRetentionDays: z.int().optional(),
+  AuthenticationMethod: zPortainerAuthenticationMethod.optional(),
+  BlackListedLabels: z.array(zPortainerPair).optional(),
+  DisplayDonationHeader: z.boolean().optional(),
+  DisplayExternalContributors: z.boolean().optional(),
+  Edge: zPortainerEdge.optional(),
+  EdgeAgentCheckinInterval: z.int().optional(),
+  EdgePortainerUrl: z.string().optional(),
+  EnableEdgeComputeFeatures: z.boolean().optional(),
+  EnableHostManagementFeatures: z.boolean().optional(),
+  EnableMCPServer: z.boolean().optional(),
+  EnforceEdgeID: z.boolean().optional(),
+  FeatureFlagSettings: z.record(z.string(), z.boolean()).optional(),
+  ForceSecureCookies: z.boolean().optional(),
+  GlobalDeploymentOptions: zPortainerGlobalDeploymentOptions.optional(),
+  HelmRepositoryURL: z.string().optional(),
+  InternalAuthPolicy: zPortainerInternalAuthPolicy.optional(),
+  InternalAuthSettings: zPortainerInternalAuthSettings.optional(),
+  IsDockerDesktopExtension: z.boolean().optional(),
+  KubeconfigExpiry: z.string().optional(),
+  KubectlShellImage: z.string().optional(),
+  LDAPSettings: zPortainerLdapSettings.optional(),
+  LogoURL: z.string().optional(),
+  MCPSettings: zPortainerMcpSettings.optional(),
+  OAuthProviders: z.array(zPortainerOAuthProvider).optional(),
+  OAuthSettings: zPortainerOAuthSettings.optional(),
+  PublicURL: z.string().optional(),
+  RecordActivityValues: z.boolean().optional(),
+  SnapshotInterval: z.string().optional(),
+  TemplatesURL: z.string().optional(),
+  TrustOnFirstConnect: z.boolean().optional(),
+  UndeclaredProxy: z.boolean().optional(),
+  UserSessionTimeout: z.string().optional(),
+  WebhooksFromPrivateNetworksOnly: z.boolean().optional(),
+});
+
 export const zSettingsSettingsUpdatePayload = z.object({
   AuditLogRetentionDays: z.int().optional(),
   AuthenticationMethod: z.int().optional(),
@@ -7747,7 +7792,7 @@ export const zRoleListResponse = z.array(zPortainerRole);
 /**
  * Success
  */
-export const zSettingsInspectResponse = zPortainerSettings;
+export const zSettingsInspectResponse = zSettingsSettingsInspectResponse;
 
 /**
  * New settings

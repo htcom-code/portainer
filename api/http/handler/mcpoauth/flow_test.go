@@ -892,6 +892,11 @@ func TestReadOnlyAndWriteTokens(t *testing.T) {
 		})
 		require.NoError(t, err)
 
+		if response.StatusCode == http.StatusForbidden && accessToken == readOnly.AccessToken {
+			assert.Contains(t, string(response.Body), "This application was connected without permission to make changes")
+			assert.NotContains(t, string(response.Body), "API key")
+		}
+
 		return response.StatusCode
 	}
 

@@ -11,6 +11,10 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// WithProtect refuses requests that another site makes with the session of a user.
+//
+// A refused request is logged with its path and without its query, which can
+// hold what only the user may see: an authorization request, a code, a token.
 func WithProtect(handler http.Handler, trustedOrigins []string) (http.Handler, error) {
 	// DOCKER_EXTENSION=1 is set in build/docker-extension/docker-compose.yml
 	isDockerDesktopExtension := false
@@ -34,7 +38,7 @@ func WithProtect(handler http.Handler, trustedOrigins []string) (http.Handler, e
 
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		log.Error().Err(cop.Check(r)).
-			Str("request_url", r.URL.String()).
+			Str("request_path", r.URL.Path).
 			Str("host", r.Host).
 			Str("origin", r.Header.Get("Origin")).
 			Str("sec_fetch_site", r.Header.Get("Sec-Fetch-Site")).
@@ -55,7 +59,7 @@ func WithProtect(handler http.Handler, trustedOrigins []string) (http.Handler, e
 
 		if !allowNoOrigin && isUnsafeCookieRequestWithoutOrigin(r) {
 			log.Error().
-				Str("request_url", r.URL.String()).
+				Str("request_path", r.URL.Path).
 				Str("host", r.Host).
 				Str("method", r.Method).
 				Msg("CSRF check failed: unsafe cookie-authenticated request without Origin or Sec-Fetch-Site headers, set " + portainer.CSRFAllowNoOriginEnvVar + "=1 to allow such requests")
@@ -68,7 +72,7 @@ func WithProtect(handler http.Handler, trustedOrigins []string) (http.Handler, e
 		if isCookieWebSocketUpgrade(r) {
 			if err := trusted.CheckWebSocketOrigin(r); err != nil {
 				log.Error().Err(err).
-					Str("request_url", r.URL.String()).
+					Str("request_path", r.URL.Path).
 					Str("host", r.Host).
 					Str("origin", r.Header.Get("Origin")).
 					Str("sec_fetch_site", r.Header.Get("Sec-Fetch-Site")).

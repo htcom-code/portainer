@@ -91,6 +91,15 @@ export function McpOAuthSettings() {
                         The MCP endpoint is off, so this has no effect yet.
                       </TextTip>
                     )}
+                    {settingsQuery.data.UndeclaredProxy && values.enabled && (
+                      <TextTip color="orange">
+                        You reach Portainer through a reverse proxy that it was
+                        not told about. All MCP clients behind the proxy then
+                        share one request limit: one that asks too often keeps
+                        the others from renewing their access. Start Portainer
+                        with --trusted-proxies and the address of the proxy.
+                      </TextTip>
+                    )}
                     <p className="text-muted small mt-1">
                       Changing the public URL later disconnects every
                       application: their access is tied to the address of the

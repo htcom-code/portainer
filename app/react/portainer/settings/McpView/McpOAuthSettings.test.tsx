@@ -213,6 +213,18 @@ describe('McpOAuthSettings', () => {
     expect(screen.getByText(/The MCP endpoint is off/)).toBeVisible();
   });
 
+  it('warns about a reverse proxy that is not declared, while OAuth is on', async () => {
+    setup({ ...base, UndeclaredProxy: true });
+    const user = userEvent.setup();
+    await loaded();
+
+    expect(screen.queryByText(/--trusted-proxies/)).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole('checkbox', { name: 'Enable sign-in with OAuth' })
+    );
+    expect(screen.getByText(/--trusted-proxies/)).toBeVisible();
+  });
+
   it('lists every user’s connected applications', async () => {
     setup(base);
 
