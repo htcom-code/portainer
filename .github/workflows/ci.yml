@@ -25,10 +25,37 @@ jobs:
           persist-credentials: false
 
       # Go version comes from the `go` directive in go.mod. The action also
-      # caches the module and build caches, keyed on go.sum.
+      # caches the module and build caches, keyed on go.mod. Only runs on main
+      # save them: a cache saved by a pull request can be read by that pull
+      # request alone, and at about 1.4 GB each they push the caches of main
+      # out of the 10 GB the repository has.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: go
         with:
           go-version-file: go.mod
+          cache: ${{ github.event_name != 'pull_request' }}
+
+      # Pull requests restore what setup-go saved on main. The prefix and the
+      # order of the paths below are those of setup-go; if an update of the
+      # action changes them, pull requests find no cache and build from
+      # nothing, which is slower but not wrong.
+      - name: Name the Go cache of main
+        if: ${{ github.event_name == 'pull_request' }}
+        id: go-cache
+        run: echo "prefix=setup-go-$RUNNER_OS-${RUNNER_ARCH,,}-$ImageOS-go-$GO_VERSION-" >> "$GITHUB_OUTPUT"
+        env:
+          GO_VERSION: ${{ steps.go.outputs.go-version }}
+
+      # When go.mod differs from main, the newest cache of main is the start.
+      - name: Restore the Go cache of main
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go.outputs.GOMODCACHE }}
+            ${{ steps.go.outputs.GOCACHE }}
+          key: ${{ steps.go-cache.outputs.prefix }}${{ hashFiles('go.mod') }}
+          restore-keys: ${{ steps.go-cache.outputs.prefix }}
 
       # Same command a contributor runs locally. gotestsum exits non-zero when
       # any test fails, and make propagates that exit code.
