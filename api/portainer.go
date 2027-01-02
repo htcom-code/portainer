@@ -749,6 +749,27 @@ type (
 		AllowSecurityOptForRegularUsers bool `json:"allowSecurityOptForRegularUsers" example:"true" validate:"required"`
 		// Whether host management features are enabled
 		EnableHostManagementFeatures bool `json:"enableHostManagementFeatures" example:"true" validate:"required"`
+		// Which images may be started, by administrators too
+		ImagePolicy ImagePolicy `json:"imagePolicy"`
+	}
+
+	// ImagePolicyMode is what happens to an image that an image policy does not allow
+	ImagePolicyMode string
+
+	// ImagePolicy restricts from where the images come that are started in an environment(endpoint).
+	// The zero value is no restriction.
+	ImagePolicy struct {
+		// What happens to an image from another source. Empty is the same as off
+		Mode ImagePolicyMode `json:"mode,omitempty" example:"warn" enums:"off,warn,block"`
+		// Registry hosts with an optional path. A path also covers what is below it
+		AllowedSources []string `json:"allowedSources,omitempty" example:"registry.example.com:5000/team"`
+	}
+
+	// ImageReference is an image that is about to be started
+	ImageReference struct {
+		Name string
+		// Built tells that the image is built on the spot and not pulled
+		Built bool
 	}
 
 	// EndpointType represents the type of an environment(endpoint)
@@ -2114,6 +2135,8 @@ type (
 		Up(ctx context.Context, stack *Stack, endpoint *Endpoint, options ComposeUpOptions) error
 		Down(ctx context.Context, stack *Stack, endpoint *Endpoint) error
 		Pull(ctx context.Context, stack *Stack, endpoint *Endpoint, options ComposeOptions) error
+		// Images returns the images of the services that Up starts
+		Images(ctx context.Context, stack *Stack) ([]ImageReference, error)
 	}
 
 	// CryptoService represents a service for encrypting/hashing data
@@ -2494,7 +2517,18 @@ type (
 		Remove(ctx context.Context, stack *Stack, endpoint *Endpoint) error
 		NormalizeStackName(name string) string
 		CheckRunningStatus(ctx context.Context, stack *Stack, endpoint *Endpoint) (bool, error)
+		// Images returns the images of the services that Deploy creates
+		Images(stack *Stack) ([]ImageReference, error)
 	}
+)
+
+const (
+	// ImagePolicyOff allows every image
+	ImagePolicyOff ImagePolicyMode = "off"
+	// ImagePolicyWarn lets other images through, with a warning
+	ImagePolicyWarn ImagePolicyMode = "warn"
+	// ImagePolicyBlock refuses other images
+	ImagePolicyBlock ImagePolicyMode = "block"
 )
 
 const (

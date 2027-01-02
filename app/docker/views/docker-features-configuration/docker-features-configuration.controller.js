@@ -25,6 +25,7 @@ export default class DockerFeaturesConfigurationController {
       disableContainerCapabilitiesForRegularUsers: false,
       disableSysctlSettingForRegularUsers: false,
       disableSecurityOptForRegularUsers: false,
+      imagePolicy: { mode: 'off', allowedSources: [] },
     };
 
     this.isAgent = false;
@@ -50,6 +51,7 @@ export default class DockerFeaturesConfigurationController {
     this.onChangeDisableContainerCapabilitiesForRegularUsers = this.onChangeField('disableContainerCapabilitiesForRegularUsers');
     this.onChangeDisableSysctlSettingForRegularUsers = this.onChangeField('disableSysctlSettingForRegularUsers');
     this.onChangeDisableSecurityOptForRegularUsers = this.onChangeField('disableSecurityOptForRegularUsers');
+    this.onChangeImagePolicy = this.onChangeField('imagePolicy');
   }
 
   onToggleAutoUpdate(value) {
@@ -127,6 +129,7 @@ export default class DockerFeaturesConfigurationController {
           allowContainerCapabilitiesForRegularUsers: !this.formValues.disableContainerCapabilitiesForRegularUsers,
           allowSysctlSettingForRegularUsers: !this.formValues.disableSysctlSettingForRegularUsers,
           allowSecurityOptForRegularUsers: !this.formValues.disableSecurityOptForRegularUsers,
+          imagePolicy: this.formValues.imagePolicy,
           enableGPUManagement: this.state.enableGPUManagement,
           gpus,
         };
@@ -165,6 +168,10 @@ export default class DockerFeaturesConfigurationController {
       disableContainerCapabilitiesForRegularUsers: !securitySettings.allowContainerCapabilitiesForRegularUsers,
       disableSysctlSettingForRegularUsers: !securitySettings.allowSysctlSettingForRegularUsers,
       disableSecurityOptForRegularUsers: !securitySettings.allowSecurityOptForRegularUsers,
+      imagePolicy: {
+        mode: (securitySettings.imagePolicy && securitySettings.imagePolicy.mode) || 'off',
+        allowedSources: (securitySettings.imagePolicy && securitySettings.imagePolicy.allowedSources) || [],
+      },
     };
 
     // this.endpoint.Gpus could be null as it is Gpus: []Pair in the API

@@ -14690,6 +14690,11 @@ components:
           items:
             $ref: "#/components/schemas/portainer.Pair"
           type: array
+        imagePolicy:
+          allOf:
+            - $ref: "#/components/schemas/portainer.ImagePolicy"
+          description: Which images may be started, by administrators too. The policy
+            stays as it is when this is omitted
       type: object
     endpoints.endpointUpdatePayload:
       properties:
@@ -17852,6 +17857,10 @@ components:
           description: Whether host management features are enabled
           example: true
           type: boolean
+        imagePolicy:
+          allOf:
+            - $ref: "#/components/schemas/portainer.ImagePolicy"
+          description: Which images may be started, by administrators too
       required:
         - allowBindMountsForRegularUsers
         - allowContainerCapabilitiesForRegularUsers
@@ -18034,6 +18043,37 @@ components:
           example: 1
           type: integer
       type: object
+    portainer.ImagePolicy:
+      properties:
+        allowedSources:
+          description: Registry hosts with an optional path. A path also covers what is
+            below it
+          example:
+            - registry.example.com:5000/team
+          items:
+            type: string
+          type: array
+        mode:
+          allOf:
+            - $ref: "#/components/schemas/portainer.ImagePolicyMode"
+          description: What happens to an image from another source. Empty is the same as
+            off
+          enum:
+            - off
+            - warn
+            - block
+          example: warn
+      type: object
+    portainer.ImagePolicyMode:
+      enum:
+        - off
+        - warn
+        - block
+      type: string
+      x-enum-varnames:
+        - ImagePolicyOff
+        - ImagePolicyWarn
+        - ImagePolicyBlock
     portainer.InternalAuthPolicy:
       enum:
         - everyone

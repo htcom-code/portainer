@@ -247,3 +247,34 @@ func TestRecord_WithoutService(t *testing.T) {
 	Record(answer(http.StatusTeapot), nil, nil, nil).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/stacks", nil))
 	require.Equal(t, http.StatusTeapot, w.Code)
 }
+
+func TestRecord_EventsAndWarnings(t *testing.T) {
+	t.Parallel()
+
+	h, logs := newRecorded(t, user(), func(w http.ResponseWriter, r *http.Request) {
+		audit.RecordEvent(r.Context(), audit.ActivityLog{Action: "Image policy warning: nginx", Context: "production", Status: http.StatusOK})
+		audit.Warn(r.Context(), "nginx is 100% not allowed")
+		audit.Warn(r.Context(), "nginx is 100% not allowed")
+
+		_, _ = w.Write([]byte("{}"))
+
+		audit.Warn(r.Context(), "too late")
+	})
+
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/stacks", nil))
+
+	require.Equal(t, "nginx%20is%20100%25%20not%20allowed", w.Header().Get(WarningHeader))
+
+	recorded := logs()
+	require.Len(t, recorded, 2)
+	require.Equal(t, audit.ActivityLog{
+		UserID: 2, Username: "bob", Channel: audit.ChannelUI, Status: 200, Origin: "192.0.2.1",
+		Action: "Image policy warning: nginx", Context: "production",
+	}, recorded[0])
+
+	// Outside of a request
+	audit.RecordEvent(t.Context(), audit.ActivityLog{Action: "nothing"})
+	audit.Warn(t.Context(), "nothing")
+	require.Len(t, logs(), 2)
+}

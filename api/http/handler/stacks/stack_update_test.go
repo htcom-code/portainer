@@ -510,7 +510,7 @@ func Test_updateSwarmStack_Prune(t *testing.T) {
 	require.NotNil(t, stored.Option, "stack.Option should not be nil")
 	assert.True(t, stored.Option.Prune, "stack.Option.Prune should be persisted as true")
 
-	go stackDeploy(setup.store, setup.stack.ID, deploymentConfig, postDeploy)
+	go stackDeploy(t.Context(), setup.store, setup.stack.ID, deploymentConfig, postDeploy)
 
 	require.Eventually(t, func() bool {
 		return deployer.DeploySwarmCallCount == 1
@@ -553,7 +553,7 @@ func Test_updateComposeStack_Prune(t *testing.T) {
 	require.NotNil(t, stored.Option, "stack.Option should not be nil")
 	assert.True(t, stored.Option.Prune, "stack.Option.Prune should be persisted as true")
 
-	go stackDeploy(setup.store, setup.stack.ID, deploymentConfig, postDeploy)
+	go stackDeploy(t.Context(), setup.store, setup.stack.ID, deploymentConfig, postDeploy)
 
 	require.Eventually(t, func() bool {
 		return deployer.DeployComposeCallCount == 1

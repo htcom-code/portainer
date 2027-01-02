@@ -8,6 +8,7 @@ import (
 	portaineree "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/docker/consts"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	"github.com/portainer/portainer/api/docker/images"
 	"github.com/portainer/portainer/api/http/security"
 	"github.com/portainer/portainer/api/internal/authorization"
@@ -107,6 +108,11 @@ func (handler *Handler) endpointForceUpdateService(w http.ResponseWriter, r *htt
 
 	if payload.PullImage {
 		service.Spec.TaskTemplate.ContainerSpec.Image = strings.Split(service.Spec.TaskTemplate.ContainerSpec.Image, "@sha")[0]
+	}
+
+	// By name only: the nodes of the swarm have their own images
+	if err := imagepolicy.Enforce(r.Context(), endpoint, imagepolicy.OfService(&service.Spec), nil); err != nil {
+		return imagepolicy.HTTPError(err)
 	}
 
 	newService, err := dockerClient.ServiceUpdate(

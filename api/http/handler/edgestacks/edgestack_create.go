@@ -5,6 +5,7 @@ import (
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -28,10 +29,18 @@ func (handler *Handler) edgeStackCreate(w http.ResponseWriter, r *http.Request) 
 	var edgeStack *portainer.EdgeStack
 	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
 		edgeStack, err = handler.createSwarmStack(tx, method, dryrun, tokenData, r)
-		return err
+		if err != nil || dryrun {
+			return err
+		}
+
+		return handler.enforceImagePolicyOnCreate(r.Context(), tx, edgeStack)
 	}); err != nil {
 		if securityContext, secErr := security.RetrieveRestrictedRequestContext(r); secErr == nil {
 			handler.persistGitSyncFailure(securityContext, err)
+		}
+
+		if httpErr := imagepolicy.HTTPError(err); httpErr != nil {
+			return httpErr
 		}
 
 		switch {

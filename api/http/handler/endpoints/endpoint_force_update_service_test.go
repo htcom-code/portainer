@@ -314,3 +314,41 @@ func TestEndpointForceUpdateService(t *testing.T) {
 		})
 	}
 }
+
+func TestEndpointForceUpdateService_imagePolicy(t *testing.T) {
+	t.Parallel()
+
+	service := newForceUpdateService("web", "web", nil)
+	service.Spec.TaskTemplate.ContainerSpec = &swarm.ContainerSpec{Image: "nginx"}
+	dockerURL, updated := newSwarmMockServer(t, []swarm.Service{service})
+
+	_, store := datastore.MustNewTestStore(t, true, false)
+	require.NoError(t, store.User().Create(&portainer.User{ID: 1, Username: "admin", Role: portainer.AdministratorRole}))
+
+	h := NewHandler(testhelpers.NewTestRequestBouncer())
+	h.DataStore = store
+	h.DockerClientFactory = dockerclient.NewClientFactory(nil, nil)
+
+	call := func(id portainer.EndpointID, mode portainer.ImagePolicyMode) *httptest.ResponseRecorder {
+		t.Helper()
+
+		require.NoError(t, store.Endpoint().Create(&portainer.Endpoint{ID: id, Type: portainer.DockerEnvironment, URL: dockerURL,
+			SecuritySettings: portainer.EndpointSecuritySettings{ImagePolicy: portainer.ImagePolicy{Mode: mode, AllowedSources: []string{"registry.example.com"}}}}))
+
+		r := httptest.NewRequest(http.MethodPut, "/endpoints/"+strconv.Itoa(int(id))+"/forceupdateservice", strings.NewReader(`{"ServiceID":"web"}`))
+		r = r.WithContext(security.StoreRestrictedRequestContext(r, &security.RestrictedRequestContext{IsAdmin: true, UserID: 1}))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+
+		return w
+	}
+
+	w := call(1, portainer.ImagePolicyBlock)
+	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), "does not allow nginx")
+	require.Empty(t, updated())
+
+	w = call(2, portainer.ImagePolicyWarn)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.Equal(t, []string{"web"}, updated())
+}

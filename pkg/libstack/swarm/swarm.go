@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/pkg/libstack"
 
@@ -108,6 +109,21 @@ func (d *SwarmDeployer) Deploy(ctx context.Context, filePaths []string, options 
 func (d *SwarmDeployer) Validate(_ context.Context, filePaths []string, options Options) error {
 	_, err := getConfig(filePaths, options.WorkingDir, options.Env)
 	return err
+}
+
+// Images returns the images of the services that Deploy creates with the same options.
+func Images(filePaths []string, options Options) ([]portainer.ImageReference, error) {
+	config, err := getConfig(filePaths, options.WorkingDir, options.Env)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load compose file: %w", err)
+	}
+
+	images := make([]portainer.ImageReference, 0, len(config.Services))
+	for _, service := range config.Services {
+		images = append(images, portainer.ImageReference{Name: service.Image})
+	}
+
+	return images, nil
 }
 
 // Remove deletes all resources belonging to a Swarm stack and waits for tasks to terminate.

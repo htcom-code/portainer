@@ -1,11 +1,14 @@
 package edgestacks
 
 import (
+	"context"
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/docker/imagepolicy"
 	"github.com/portainer/portainer/api/internal/edge"
+	"github.com/portainer/portainer/api/internal/edge/edgestacks"
 	"github.com/portainer/portainer/api/set"
 	"github.com/portainer/portainer/api/stacks/stackutils"
 	httperror "github.com/portainer/portainer/pkg/libhttp/error"
@@ -68,7 +71,7 @@ func (handler *Handler) edgeStackUpdate(w http.ResponseWriter, r *http.Request) 
 
 	var stack *portainer.EdgeStack
 	if err := handler.DataStore.UpdateTx(func(tx dataservices.DataStoreTx) error {
-		stack, err = handler.updateEdgeStack(tx, portainer.EdgeStackID(stackID), payload)
+		stack, err = handler.updateEdgeStack(r.Context(), tx, portainer.EdgeStackID(stackID), payload)
 		return err
 	}); err != nil {
 		return response.TxErrorResponse(err)
@@ -81,7 +84,7 @@ func (handler *Handler) edgeStackUpdate(w http.ResponseWriter, r *http.Request) 
 	return response.JSON(w, stack)
 }
 
-func (handler *Handler) updateEdgeStack(tx dataservices.DataStoreTx, stackID portainer.EdgeStackID, payload updateEdgeStackPayload) (*portainer.EdgeStack, error) {
+func (handler *Handler) updateEdgeStack(ctx context.Context, tx dataservices.DataStoreTx, stackID portainer.EdgeStackID, payload updateEdgeStackPayload) (*portainer.EdgeStack, error) {
 	stack, err := tx.EdgeStack().EdgeStack(stackID)
 	if err != nil {
 		return nil, handlerDBErr(err, "Unable to find a stack with the specified identifier inside the database")
@@ -95,6 +98,22 @@ func (handler *Handler) updateEdgeStack(tx dataservices.DataStoreTx, stackID por
 	relatedEndpointIds, err := edge.EdgeStackRelatedEndpoints(stack.EdgeGroups, relationConfig.Endpoints, relationConfig.EndpointGroups, relationConfig.EdgeGroups)
 	if err != nil {
 		return nil, httperror.InternalServerError("Unable to retrieve edge stack related environments from database", err)
+	}
+
+	// Also without a new version, since the edge groups can bring in other environments
+	restricted, err := restrictedEndpoints(tx, payload.EdgeGroups)
+	if err != nil {
+		return nil, httperror.InternalServerError("Unable to retrieve edge stack related environments from database", err)
+	}
+
+	if len(restricted) > 0 {
+		if err := edgestacks.EnforceImagePolicyOnContent(ctx, stack, payload.DeploymentType, []byte(payload.StackFileContent), restricted); err != nil {
+			if httpErr := imagepolicy.HTTPError(err); httpErr != nil {
+				return nil, httpErr
+			}
+
+			return nil, httperror.InternalServerError("Unable to check the images of the edge stack", err)
+		}
 	}
 
 	groupsIds := stack.EdgeGroups

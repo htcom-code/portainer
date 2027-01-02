@@ -49,6 +49,10 @@ func (b *StackBuilder) deploy(ctx context.Context, _ *portainer.Endpoint) error 
 	return b.deploymentConfiger.Deploy(ctx)
 }
 
+func (b *StackBuilder) precheckImages(ctx context.Context) error {
+	return b.stackDeployer.PrecheckImages(ctx, b.stack, b.endpoint)
+}
+
 func (b *StackBuilder) postDeploy(_ context.Context, _ *portainer.Stack) error { return nil }
 
 func (b *StackBuilder) saveStack() (*portainer.Stack, error) {

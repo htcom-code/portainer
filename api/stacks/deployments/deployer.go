@@ -17,6 +17,9 @@ type BaseStackDeployer interface {
 	UndeployComposeStack(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint) error
 	DeployKubernetesStack(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint, user *portainer.User) error
 	GetDockerClientFactory() *dockerclient.ClientFactory
+	// PrecheckImages is for a request that deploys a stack in the background. The deployment
+	// checks the images itself, but then it is too late to refuse the request.
+	PrecheckImages(ctx context.Context, stack *portainer.Stack, endpoint *portainer.Endpoint) error
 }
 
 type StackDeployer interface {
@@ -55,6 +58,10 @@ func (d *stackDeployer) DeploySwarmStack(ctx context.Context, stack *portainer.S
 	d.lock.Lock()
 	defer d.lock.Unlock()
 
+	if err := d.enforceImagePolicy(ctx, stack, endpoint); err != nil {
+		return err
+	}
+
 	return d.swarmStackManager.Deploy(ctx, stack, prune, pullImage, endpoint, registries)
 }
 
@@ -69,6 +76,11 @@ func (d *stackDeployer) DeployComposeStack(ctx context.Context, stack *portainer
 		if err := d.composeStackManager.Pull(ctx, stack, endpoint, options); err != nil {
 			return err
 		}
+	}
+
+	// After the pull, which may have replaced an image that was only tagged with the name
+	if err := d.enforceImagePolicy(ctx, stack, endpoint); err != nil {
+		return err
 	}
 
 	return d.composeStackManager.Up(ctx, stack, endpoint, portainer.ComposeUpOptions{

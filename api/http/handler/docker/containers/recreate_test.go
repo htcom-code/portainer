@@ -185,3 +185,18 @@ func TestRecreate_InvalidPayload(t *testing.T) {
 	rr := serveRecreate(router, recreateOldContainerID, `not json`)
 	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 }
+
+func TestRecreate_ImagePolicy(t *testing.T) {
+	t.Parallel()
+
+	router, store := newRecreateRouter(t, http.StatusOK, recreateOwnerID)
+
+	endpoint, err := store.Endpoint().Endpoint(1)
+	require.NoError(t, err)
+	endpoint.SecuritySettings.ImagePolicy = portainer.ImagePolicy{Mode: portainer.ImagePolicyBlock, AllowedSources: []string{"registry.example.com"}}
+	require.NoError(t, store.Endpoint().UpdateEndpoint(1, endpoint))
+
+	rr := serveRecreate(router, recreateContainerName, `{}`)
+	require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+	require.Contains(t, rr.Body.String(), "Allowed image sources: registry.example.com")
+}
